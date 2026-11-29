@@ -481,6 +481,30 @@ function CourseDetail() {
                         ? 'Selesaikan seluruh tantangan mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test.'
                         : (prePostQuiz?.lock_reason || null);
 
+    // ✨ Menghitung jumlah soal riil yang akan muncul dikerjakan peserta (bukan sekadar total bank soal)
+    const getQuizDisplayQuestionCount = (quizObj) => {
+        if (!quizObj) return 0;
+        if (quizObj.display_question_count !== undefined && quizObj.display_question_count !== null && Number(quizObj.display_question_count) > 0) {
+            return Number(quizObj.display_question_count);
+        }
+        if (Array.isArray(quizObj.blueprint_rules) && quizObj.blueprint_rules.length > 0) {
+            const sumRules = quizObj.blueprint_rules.reduce((acc, r) => {
+                if (!r || typeof r !== 'object') return acc;
+                const count = Number(r.question_count) || (Number(r.end_num) - Number(r.start_num) + 1) || 0;
+                return acc + (count > 0 ? count : 0);
+            }, 0);
+            if (sumRules > 0) return sumRules;
+        }
+        if (quizObj.question_display_count !== undefined && quizObj.question_display_count !== null && Number(quizObj.question_display_count) > 0) {
+            const bankTotal = Array.isArray(quizObj.questions) ? quizObj.questions.length : (Number(quizObj.total_questions) || 0);
+            return bankTotal > 0 ? Math.min(Number(quizObj.question_display_count), bankTotal) : Number(quizObj.question_display_count);
+        }
+        if (Array.isArray(quizObj.questions) && quizObj.questions.length > 0) {
+            return quizObj.questions.length;
+        }
+        return Number(quizObj.total_questions) || 0;
+    };
+
     const handleStartPretest = () => {
         if (prePostQuiz) {
             setActiveTab('quiz');
@@ -2257,18 +2281,6 @@ function CourseDetail() {
                     });
                 }
             }
-        }
-
-        const isPreTestEmbedded = flattened.some(it => it.item_type === 'pre_test');
-        // Jika Pre-test TIDAK disisipkan di dalam bagian kurikulum, wajib selesai sebelum materi apa pun dibuka
-        if (!isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
-            Toast().fire({
-                icon: 'warning',
-                title: 'Kurikulum Terkunci 🔒',
-                text: 'Harap selesaikan Pre-test diagnostik terlebih dahulu untuk membuka akses kurikulum pembelajaran.',
-                timer: 4500
-            });
-            return;
         }
 
         // 2. Evaluasi Status Kuncian Sekuensial Kurikulum
@@ -4401,14 +4413,7 @@ function CourseDetail() {
         const isPreTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'pre_test'));
         const isPostTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'post_test'));
 
-        // 1. PRIORITAS 1: Pre-test default (hanya jika Pre-Test berada di posisi awal default, bukan disematkan di dalam bagian kurikulum)
-        if (!isPreTestEmbedded && hasPrePostTest && !hasCompletedPretest && prePostQuiz) {
-            console.log('[InitialAutoFocus] Priority 1: Opening Pre-Test (Default top position)');
-            handleStartPretest();
-            return;
-        }
-
-        // 2. PRIORITAS 2: Materi Pelajaran atau Kuis pertama dalam kurikulum yang belum diselesaikan
+        // 1. PRIORITAS 1: Materi Pelajaran atau Kuis pertama dalam kurikulum yang belum diselesaikan (Urutan paling atas ke paling akhir)
         let firstIncomplete = null;
         if (Array.isArray(course.curriculum)) {
             for (const section of course.curriculum) {
@@ -8939,13 +8944,38 @@ function CourseDetail() {
 
                                             <div className="col-lg-9 col-md-8 pe-lg-3">
 
-                                                <div className="d-flex align-items-start gap-2">
+                                                {/* Ambient blurred backdrop from course image */}
+                                                {course?.course?.image && (
+                                                    <div 
+                                                        className="course-hero-bg-ambient" 
+                                                        style={{ backgroundImage: `url(${course.course.image})` }} 
+                                                        aria-hidden="true" 
+                                                    />
+                                                )}
 
-                                                    <div className="course-hero-icon d-none d-sm-flex">
+                                                <div className="d-flex align-items-start gap-3 position-relative" style={{ zIndex: 2 }}>
 
-                                                        <i className="fas fa-book-reader"></i>
-
-                                                    </div>
+                                                    {/* Course Thumbnail Image or Fallback Icon */}
+                                                    {course?.course?.image ? (
+                                                        <div className="course-hero-thumbnail-wrapper flex-shrink-0 d-none d-sm-block">
+                                                            <img 
+                                                                src={course.course.image} 
+                                                                alt={course?.course?.title || "Sampul Kursus"} 
+                                                                className="course-hero-thumbnail-img"
+                                                                onError={(e) => {
+                                                                    e.target.style.display = 'none';
+                                                                    if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                                                                }}
+                                                            />
+                                                            <div className="course-hero-icon" style={{ display: 'none' }}>
+                                                                <i className="fas fa-book-reader"></i>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="course-hero-icon d-none d-sm-flex">
+                                                            <i className="fas fa-book-reader"></i>
+                                                        </div>
+                                                    )}
 
                                                     <div className="min-w-0 flex-grow-1">
 
@@ -9682,7 +9712,7 @@ function CourseDetail() {
 
                                                                             <i className="fas fa-question-circle"></i>
 
-                                                                            <span className="info-number">{selectedQuiz.total_questions || selectedQuiz.questions?.length || 0}</span>
+                                                                            <span className="info-number">{getQuizDisplayQuestionCount(selectedQuiz)}</span>
 
                                                                             <span className="info-label">Pertanyaan</span>
 
@@ -10831,7 +10861,7 @@ function CourseDetail() {
                                     {activeTab !== 'certificate' && activeTab !== 'review' && activeTab !== 'quiz' && activeTab !== 'gamification' && (
                                         <>
                                             {/* ✨ Deskripsi Ringkas Materi Pelajaran (Collapsible / Default Expanded) */}
-                                            {(!pretestRequired || hasCompletedPretest) && variantItem && variantItem.description && variantItem.description.trim() !== '' && (
+                                            {variantItem && variantItem.description && variantItem.description.trim() !== '' && (
                                                 <div 
                                                     ref={lessonDescriptionRef}
                                                     className={`lesson-brief-description-card ${isLessonDescriptionExpanded ? 'is-expanded' : 'is-collapsed'}`}
@@ -10904,131 +10934,82 @@ function CourseDetail() {
 
                                             >
 
-                                            {pretestRequired && !hasCompletedPretest ? (
+                                            {/* ✨ Player Utama: Menampilkan Materi Aktif Sesuai Alur Sekuensial Pembelajaran */}
+                                            <div style={{ display: variantItem ? 'block' : 'none', width: '100%', height: '100%' }}>
 
-                                                <div className="course-player-standby pretest-required-standby">
+                                                {variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
+
+                                                    <ScormPlayer
+
+                                                        variantItem={variantItem}
+
+                                                        courseId={course?.course?.id}
+
+                                                        course={course}
+
+                                                        onClose={handleVideoPlayerClose}
+
+                                                        handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
+
+                                                        onScoreUpdate={handleScormScoreUpdate}
+
+                                                        fetchCourseDetail={fetchCourseDetail}
+
+                                                    />
+
+                                                ) : (
+
+                                                    <VideoPlayer
+
+                                                        ref={videoPlayerRef}
+
+                                                        variantItem={variantItem}
+
+                                                        courseId={course?.course?.id}
+
+                                                        course={course}
+
+                                                        onClose={handleVideoPlayerClose}
+
+                                                        handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
+
+                                                        autoplay={autoplayVideo}
+
+                                                        onPlayingChange={setIsVideoPlaying}
+
+                                                        onProgress={handleVideoProgress}
+
+                                                        seekPosition={seekPosition}
+
+                                                    />
+
+                                                )}
+
+                                            </div>
+
+                                            {!variantItem && (
+
+                                                <div className="course-player-standby">
 
                                                     <div className="standby-content">
 
-                                                        <div className="standby-icon-circle pretest-circle">
+                                                        <div className="standby-icon-circle">
 
-                                                            <i className="fas fa-clipboard-check"></i>
+                                                            <i className="fas fa-play"></i>
 
                                                         </div>
 
-                                                        <h5 className="standby-title">Pre-test Diagnostik Wajib</h5>
+                                                        <h5 className="standby-title">Pilih Materi Pembelajaran</h5>
 
                                                         <p className="standby-subtitle">
 
-                                                            Akses kurikulum dan materi pembelajaran akan terbuka setelah Anda menyelesaikan Pre-test ini.
-
-                                                            Pre-test bertujuan menguji pemahaman awal sebelum memulai dan <strong>tidak memiliki syarat nilai kelulusan minimal</strong>.
+                                                            Silakan pilih salah satu materi pada Kurikulum Kursus di sebelah kanan untuk memulai pemutaran.
 
                                                         </p>
-
-                                                        <button
-
-                                                            type="button"
-
-                                                            className="btn btn-sm btn-teal mt-2 fw-bold px-3 py-2"
-
-                                                            onClick={handleStartPretest}
-
-                                                        >
-
-                                                            <i className="fas fa-play me-1"></i>
-
-                                                            Mulai Kerjakan Pre-test Sekarang
-
-                                                        </button>
 
                                                     </div>
 
                                                 </div>
-
-                                            ) : (
-
-                                                <>
-
-                                                    <div style={{ display: variantItem ? 'block' : 'none', width: '100%', height: '100%' }}>
-
-                                                        {variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
-
-                                                            <ScormPlayer
-
-                                                                variantItem={variantItem}
-
-                                                                courseId={course?.course?.id}
-
-                                                                course={course}
-
-                                                                onClose={handleVideoPlayerClose}
-
-                                                                handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
-
-                                                                onScoreUpdate={handleScormScoreUpdate}
-
-                                                                fetchCourseDetail={fetchCourseDetail}
-
-                                                            />
-
-                                                        ) : (
-
-                                                            <VideoPlayer
-
-                                                                ref={videoPlayerRef}
-
-                                                                variantItem={variantItem}
-
-                                                                courseId={course?.course?.id}
-
-                                                                course={course}
-
-                                                                onClose={handleVideoPlayerClose}
-
-                                                                handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
-
-                                                                autoplay={autoplayVideo}
-
-                                                                onPlayingChange={setIsVideoPlaying}
-
-                                                                onProgress={handleVideoProgress}
-
-                                                                seekPosition={seekPosition}
-
-                                                            />
-
-                                                        )}
-
-                                                    </div>
-
-                                                    {!variantItem && (
-
-                                                        <div className="course-player-standby">
-
-                                                            <div className="standby-content">
-
-                                                                <div className="standby-icon-circle">
-
-                                                                    <i className="fas fa-play"></i>
-
-                                                                </div>
-
-                                                                <h5 className="standby-title">Pilih Materi Pembelajaran</h5>
-
-                                                                <p className="standby-subtitle">
-
-                                                                    Silakan pilih salah satu materi pada Kurikulum Kursus di sebelah kanan untuk memulai pemutaran.
-
-                                                                </p>
-
-                                                            </div>
-
-                                                        </div>
-
-                                                    )}
-
-                                                </>
 
                                             )}
 
@@ -11083,12 +11064,8 @@ function CourseDetail() {
                                                 <button className="nav-link" id="gamification-tab" data-bs-toggle="tab" data-bs-target="#gamification" type="button" role="tab">
                                                     <i className="fas fa-gamepad me-1"></i>
                                                     <span>Gamifikasi</span>
-                                                    {pretestRequired && !hasCompletedPretest ? (
-                                                        <i className="fas fa-lock text-warning ms-1" title="Terkunci - Selesaikan Pre-test terlebih dahulu" style={{ fontSize: '0.75rem' }}></i>
-                                                    ) : (
-                                                        (course?.course?.games?.length > 0 || course?.games?.length > 0) && (
-                                                            <span className="tab-pill-counter">{course?.course?.games?.length || course?.games?.length}</span>
-                                                        )
+                                                    {(course?.course?.games?.length > 0 || course?.games?.length > 0) && (
+                                                        <span className="tab-pill-counter">{course?.course?.games?.length || course?.games?.length}</span>
                                                     )}
                                                 </button>
                                             </li>

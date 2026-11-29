@@ -384,6 +384,27 @@ const LecturesTab = ({
     const isPreTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPreTest);
     const isPostTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPostTest);
 
+    // ✨ Temukan index bagian (section) yang memuat materi / kuis yang sedang aktif
+    const activeSectionIndex = (course?.curriculum || []).findIndex(sec => {
+        const items = sec.variant_items || sec.items || [];
+        return items.some(it => {
+            const isLessonActive = Boolean(
+                variantItem && (
+                    String(it.variant_item_id) === String(variantItem.variant_item_id) ||
+                    String(it.id) === String(variantItem.id) ||
+                    String(it.variant_item_id) === String(variantItem.id) ||
+                    String(it.id) === String(variantItem.variant_item_id)
+                )
+            );
+            const isQuiz = it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
+            const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (typeof it.quiz === 'string' ? it.quiz : null));
+            const isQuizActive = Boolean(selectedQuiz && isQuiz && (String(selectedQuiz.quiz_id) === String(qId) || String(selectedQuiz.id) === String(qId)));
+            const isPreTestActive = Boolean(it.item_type === 'pre_test' && selectedQuiz && (String(selectedQuiz.quiz_id) === String(prePostQuiz?.quiz_id) || selectedQuiz.current_mode === 'pre_test'));
+            const isPostTestActive = Boolean(it.item_type === 'post_test' && selectedQuiz && (String(selectedQuiz.quiz_id) === String(prePostQuiz?.quiz_id) || selectedQuiz.current_mode === 'post_test'));
+            return isLessonActive || isQuizActive || isPreTestActive || isPostTestActive;
+        });
+    });
+
     const isItemCompletedOrPassed = (flatItem) => {
         if (!flatItem) return true;
         if (flatItem.isPreTest) {
@@ -397,6 +418,34 @@ const LecturesTab = ({
             return Boolean(q?.is_passed || flatItem.raw?.quiz_detail?.is_passed || flatItem.raw?.is_completed);
         }
         return isLessonCompleted(flatItem.raw || { variant_item_id: flatItem.variant_item_id });
+    };
+
+    // ✨ Menghitung jumlah soal riil yang akan muncul dikerjakan peserta (bukan sekadar total bank soal)
+    const getQuizDisplayQuestionCount = (quizObj) => {
+        if (!quizObj) return 0;
+        // 1. Prioritaskan display_question_count dari backend API jika tersedia dan > 0
+        if (quizObj.display_question_count !== undefined && quizObj.display_question_count !== null && Number(quizObj.display_question_count) > 0) {
+            return Number(quizObj.display_question_count);
+        }
+        // 2. Jika blueprint_rules tersedia (Pre-Test / Post-Test yang mengambil soal dari kuis lain)
+        if (Array.isArray(quizObj.blueprint_rules) && quizObj.blueprint_rules.length > 0) {
+            const sumRules = quizObj.blueprint_rules.reduce((acc, r) => {
+                if (!r || typeof r !== 'object') return acc;
+                const count = Number(r.question_count) || (Number(r.end_num) - Number(r.start_num) + 1) || 0;
+                return acc + (count > 0 ? count : 0);
+            }, 0);
+            if (sumRules > 0) return sumRules;
+        }
+        // 3. Jika question_display_count diset untuk pengambilan acak dari bank soal kuis modul
+        if (quizObj.question_display_count !== undefined && quizObj.question_display_count !== null && Number(quizObj.question_display_count) > 0) {
+            const bankTotal = Array.isArray(quizObj.questions) ? quizObj.questions.length : (Number(quizObj.total_questions) || 0);
+            return bankTotal > 0 ? Math.min(Number(quizObj.question_display_count), bankTotal) : Number(quizObj.question_display_count);
+        }
+        // 4. Fallback ke total questions array atau total_questions
+        if (Array.isArray(quizObj.questions) && quizObj.questions.length > 0) {
+            return quizObj.questions.length;
+        }
+        return Number(quizObj.total_questions) || 0;
     };
 
     // Video player handlers
@@ -1385,55 +1434,37 @@ const LecturesTab = ({
                     // Set initial state based on whether collapse has 'show' class
                     const isExpanded = collapseElement.classList.contains("show");
                     button.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+                    const btnLink = button.querySelector('.btn-link');
+                    if (btnLink) btnLink.setAttribute("aria-expanded", isExpanded ? "true" : "false");
                     
                     // Listen for Bootstrap collapse events
-                    collapseElement.addEventListener("show.bs.collapse", () => {
+                    const onShow = () => {
                         button.setAttribute("aria-expanded", "true");
-                    });
-                    
-                    collapseElement.addEventListener("hide.bs.collapse", () => {
+                        if (btnLink) btnLink.setAttribute("aria-expanded", "true");
+                    };
+                    const onHide = () => {
                         button.setAttribute("aria-expanded", "false");
-                    });
+                        if (btnLink) btnLink.setAttribute("aria-expanded", "false");
+                    };
+                    collapseElement.addEventListener("show.bs.collapse", onShow);
+                    collapseElement.addEventListener("hide.bs.collapse", onHide);
                 }
             }
         });
-    }, [course?.curriculum]);
+    }, [course?.curriculum, activeSectionIndex]);
 
     return (
         <div className="tab-pane fade show active" id="lectures" role="tabpanel">
-            <div className="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom flex-wrap gap-2 curriculum-tab-topbar">
-                <div className="d-flex align-items-center gap-2">
-                    <h5 className="mb-0 fw-bold curriculum-heading-title">
-                        <i className="fas fa-list-check me-2 text-teal"></i>Kurikulum Kursus
-                    </h5>
-                    {course?.curriculum?.length > 0 && (() => {
-                        const { sectionsCount, lessonsCount, quizzesCount } = getCourseCurriculumSummary(course);
-                        return (
-                            <span className="badge curriculum-count-badge">
-                                {sectionsCount} Bagian • {lessonsCount} Pelajaran{quizzesCount > 0 ? ` • ${quizzesCount} Kuis` : ''}
-                            </span>
-                        );
-                    })()}
-                </div>
+            <div className="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2 curriculum-tab-topbar">
+                <h5 className="mb-0 fw-bold curriculum-heading-title text-nowrap">
+                    <i className="fas fa-list-check me-2 text-teal"></i>Kurikulum Kursus
+                </h5>
                 {course?.curriculum?.length > 0 && (() => {
-                    const { lessonsCount } = getCourseCurriculumSummary(course);
-                    const totalLessons = lessonsCount;
-                    const completedLessons = getCompletedLessonsCount() || 0;
-                    const progressPercentage = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
-                    
+                    const { sectionsCount, lessonsCount, quizzesCount } = getCourseCurriculumSummary(course);
                     return (
-                        <div className="curriculum-mini-progress ms-auto">
-                            <span className="curriculum-mini-progress-text">
-                                <i className="fas fa-circle-check text-emerald me-1"></i>
-                                {completedLessons}/{totalLessons} Selesai ({progressPercentage}%)
-                            </span>
-                            <div className="curriculum-mini-progress-track">
-                                <div 
-                                    className="curriculum-mini-progress-fill" 
-                                    style={{ width: `${progressPercentage}%` }}
-                                ></div>
-                            </div>
-                        </div>
+                        <span className="badge curriculum-count-badge text-nowrap ms-auto">
+                            {sectionsCount} Bagian • {lessonsCount} Pelajaran{quizzesCount > 0 ? ` • ${quizzesCount} Kuis` : ''}
+                        </span>
                     );
                 })()}
             </div>
@@ -1462,7 +1493,7 @@ const LecturesTab = ({
                                     <h6 className="mb-0 fw-bold text-dark" style={{ fontSize: '0.92rem' }}>Pre-Test Diagnostik</h6>
                                 </div>
                                 <small className="text-muted d-block mt-1">
-                                    {prePostQuiz.title} &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal
+                                    {prePostQuiz.title} &bull; {getQuizDisplayQuestionCount(prePostQuiz)} Soal
                                 </small>
                             </div>
                         </div>
@@ -1517,19 +1548,20 @@ const LecturesTab = ({
                 course.curriculum.map((c, index) => {
                     // Check if Section is locked
                     const isSectionLocked = (() => {
-                        if (pretestRequired && !hasCompletedPretest) {
-                            return { locked: true, reason: "Selesaikan Pre-test terlebih dahulu untuk membuka kurikulum pembelajaran." };
-                        }
                         if (index === 0) return { locked: false, reason: "" };
-                        // Check if all lessons in all previous sections are completed
+                        // Check if all lessons, quizzes, and tests in all previous sections are completed
                         for (let prevIdx = 0; prevIdx < index; prevIdx++) {
                             const prevSection = course.curriculum[prevIdx];
                             const prevItems = prevSection?.variant_items || prevSection?.items || [];
                             const allPrevCompleted = prevItems.length === 0 || prevItems.every(it => {
+                                const isPreTest = it.item_type === 'pre_test';
+                                if (isPreTest) return Boolean(hasCompletedPretest);
+                                const isPostTest = it.item_type === 'post_test';
+                                if (isPostTest) return Boolean(hasCompletedPosttest);
                                 const isQuiz = it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
                                 const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : null);
                                 if (isQuiz) {
-                                    const q = quizzes?.find(qz => qz.quiz_id === qId);
+                                    const q = quizzes?.find(qz => qz.quiz_id === qId || String(qz.id) === String(qId));
                                     return Boolean(q?.is_passed || it.quiz_detail?.is_passed || it.is_completed);
                                 }
                                 return isLessonCompleted(it);
@@ -1544,6 +1576,10 @@ const LecturesTab = ({
                         return { locked: false, reason: "" };
                     })();
 
+                    // ✨ Requirement: seluruh lecture-card-locked retracted secara default kecuali Bagian yang pelajarannya sedang aktif
+                    const isSectionActive = activeSectionIndex === index;
+                    const isSectionExpanded = isSectionActive || (!isSectionLocked.locked && (activeSectionIndex === -1 && index === 0));
+
                     return (
                     <div key={c.variant_id || index} className={`lecture-card ${isSectionLocked.locked ? 'lecture-card-locked' : ''}`}>
                         <div 
@@ -1551,7 +1587,7 @@ const LecturesTab = ({
                             style={{ cursor: 'pointer' }}
                             data-bs-toggle="collapse"
                             data-bs-target={`#collapse-${c.variant_id || index}`}
-                            aria-expanded="true"
+                            aria-expanded={isSectionExpanded ? "true" : "false"}
                             aria-controls={`collapse-${c.variant_id || index}`}
                         >
                             <div className="lecture-header-content">
@@ -1581,6 +1617,7 @@ const LecturesTab = ({
                                     <div
                                         className="btn btn-link text-white p-0"
                                         title="Tombol bagian"
+                                        aria-expanded={isSectionExpanded ? "true" : "false"}
                                     >
                                         <i className="fas fa-chevron-down fa-lg"></i>
                                     </div>
@@ -1588,7 +1625,7 @@ const LecturesTab = ({
                             </div>
                         </div>
                         
-                        <div id={`collapse-${c.variant_id || index}`} className="collapse show">
+                        <div id={`collapse-${c.variant_id || index}`} className={`collapse ${isSectionExpanded ? 'show' : ''}`}>
                             {c.variant_items?.map((l, lessonIndex) => {
                                 // Get detailed progress status
                                 const progressStatus = getLessonProgressStatus(l);
@@ -1609,9 +1646,6 @@ const LecturesTab = ({
                                 const isPostTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test'));
 
                                 const lessonLockStatus = (() => {
-                                    if (!isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
-                                        return { locked: true, reason: "Selesaikan Pre-test terlebih dahulu untuk membuka kurikulum pembelajaran." };
-                                    }
                                     if (isSectionLocked.locked) {
                                         return { locked: true, reason: isSectionLocked.reason };
                                     }
@@ -1677,7 +1711,7 @@ const LecturesTab = ({
                                                         </span>
                                                     </div>
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Pertanyaan Diagnostik</span>
+                                                        <span>{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Diagnostik</span>
                                                     </div>
                                                 </div>
 
@@ -1741,7 +1775,7 @@ const LecturesTab = ({
                                                         </span>
                                                     </div>
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Pertanyaan Evaluasi</span>
+                                                        <span>{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Evaluasi</span>
                                                         <span>&bull;</span>
                                                         <span>Skor Minimal: {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}</span>
                                                     </div>
@@ -1807,7 +1841,7 @@ const LecturesTab = ({
                                                         </span>
                                                     </div>
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{matchedQuiz?.total_questions || matchedQuiz?.questions?.length || 0} Pertanyaan</span>
+                                                        <span>{getQuizDisplayQuestionCount(matchedQuiz || l.quiz_detail || l.quiz)} Pertanyaan</span>
                                                         <span>&bull;</span>
                                                         <span>Skor Minimal: {matchedQuiz?.passing_score !== undefined ? formatScoreValue(matchedQuiz.passing_score) : 70}</span>
                                                     </div>
@@ -2058,7 +2092,7 @@ const LecturesTab = ({
                                     <h6 className="mb-0 fw-bold text-dark" style={{ fontSize: '0.92rem' }}>Post-Test Evaluasi Akhir</h6>
                                 </div>
                                 <small className="text-muted d-block mt-1">
-                                    {prePostQuiz.title} &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal
+                                    {prePostQuiz.title} &bull; {getQuizDisplayQuestionCount(prePostQuiz)} Soal
                                 </small>
                                 {postTestLockReason && !canTakePostTest && !hasCompletedPosttest && (
                                     <small className="text-danger d-block mt-1 fw-semibold" style={{ fontSize: '11px' }}>

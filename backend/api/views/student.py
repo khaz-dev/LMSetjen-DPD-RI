@@ -277,26 +277,28 @@ class StudentCourseCompletedCreateAPIView(generics.CreateAPIView):
                 return Response({"error": "VariantItem not found"}, status=status.HTTP_404_NOT_FOUND)
             print(f"   ✅ Found variant_item: {variant_item.title}")
 
-            # Check if course has a pre_post_test quiz and if student has completed pre-test
+            # Check sequential progression: previous items in curriculum must be completed
             pre_post_quiz = api_models.Quiz.objects.filter(course=course, quiz_type='pre_post_test', is_active=True).first()
-            if pre_post_quiz:
-                has_pre_test = api_models.QuizAttempt.objects.filter(user=user, quiz=pre_post_quiz).exists()
-                if not has_pre_test:
-                    return Response({
-                        "error": "Akses materi terkunci. Anda harus menyelesaikan Pre-test terlebih dahulu sebelum menyelesaikan materi pelajaran.",
-                        "is_pretest_required": True
-                    }, status=status.HTTP_403_FORBIDDEN)
-
-            # Check sequential progression: previous lesson in curriculum must be completed
             course_items = list(api_models.VariantItem.objects.filter(variant__course=course).order_by('variant__id', 'id'))
             try:
                 curr_idx = next(i for i, item in enumerate(course_items) if item.variant_item_id == variant_item.variant_item_id)
                 if curr_idx > 0:
                     prev_item = course_items[curr_idx - 1]
-                    prev_completed = api_models.CompletedLesson.objects.filter(user=user, course=course, variant_item=prev_item).exists()
-                    if not prev_completed:
+                    prev_done = False
+                    if prev_item.item_type == 'pre_test':
+                        prev_done = api_models.QuizAttempt.objects.filter(user=user, quiz=pre_post_quiz, attempt_type='pre_test').exists() if pre_post_quiz else True
+                    elif prev_item.item_type == 'post_test':
+                        prev_done = api_models.QuizAttempt.objects.filter(user=user, quiz=pre_post_quiz, attempt_type='post_test').exists() if pre_post_quiz else True
+                    elif prev_item.item_type == 'quiz' or prev_item.quiz_id:
+                        target_quiz_id = prev_item.quiz_id or (prev_item.quiz.id if prev_item.quiz else None)
+                        prev_done = api_models.QuizAttempt.objects.filter(user=user, quiz_id=target_quiz_id, is_passed=True).exists() if target_quiz_id else True
+                    else:
+                        prev_done = api_models.CompletedLesson.objects.filter(user=user, course=course, variant_item=prev_item).exists()
+
+                    if not prev_done:
+                        lock_title = "Pre-test diagnostik" if prev_item.item_type == 'pre_test' else f"materi pelajaran sebelumnya ({prev_item.title})"
                         return Response({
-                            "error": f"Harap selesaikan materi pelajaran sebelumnya ({prev_item.title}) terlebih dahulu.",
+                            "error": f"Harap selesaikan {lock_title} terlebih dahulu.",
                             "is_sequential_locked": True
                         }, status=status.HTTP_403_FORBIDDEN)
             except StopIteration:
@@ -2330,10 +2332,7 @@ class StudentQuizListAPIView(generics.ListAPIView):
                     quiz_data['best_score'] = best_attempt.score if best_attempt else 0
                     quiz_data['is_passed'] = best_attempt.is_passed if best_attempt else False
                     quiz_data['current_mode'] = 'quiz'
-                    if pre_post_quiz and not pre_test_completed:
-                        quiz_data['is_locked'] = True
-                        quiz_data['lock_reason'] = "Selesaikan Pre-test terlebih dahulu untuk membuka kuis kursus"
-                    elif not prev_regular_passed:
+                    if not prev_regular_passed:
                         quiz_data['is_locked'] = True
                         quiz_data['lock_reason'] = "Selesaikan dan lulus kuis sebelumnya terlebih dahulu"
                     else:

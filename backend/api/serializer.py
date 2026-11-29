@@ -2498,6 +2498,7 @@ class QuizQuestionSerializer(serializers.ModelSerializer):
 class QuizSerializer(serializers.ModelSerializer):
     questions = QuizQuestionSerializer(many=True, read_only=True)
     total_questions = serializers.ReadOnlyField()
+    display_question_count = serializers.SerializerMethodField()
     course_title = serializers.SerializerMethodField()
     
     class Meta:
@@ -2505,9 +2506,21 @@ class QuizSerializer(serializers.ModelSerializer):
         fields = [
             'quiz_id', 'title', 'description', 'quiz_type', 
             'scoring_mode', 'passing_score', 'duration_minutes', 'blueprint_rules',
-            'question_display_count', 'default_choice_count', 'presentation_mode', 'is_active', 'date', 
+            'question_display_count', 'display_question_count', 'default_choice_count', 'presentation_mode', 'is_active', 'date', 
             'questions', 'total_questions', 'course_title'
         ]
+
+    def get_display_question_count(self, obj):
+        if obj.blueprint_rules and isinstance(obj.blueprint_rules, list) and len(obj.blueprint_rules) > 0:
+            total_blueprint_q = sum(
+                int(r.get('question_count') or (int(r.get('end_num', 1)) - int(r.get('start_num', 1)) + 1))
+                for r in obj.blueprint_rules if isinstance(r, dict)
+            )
+            return total_blueprint_q
+        elif getattr(obj, 'question_display_count', 0) and obj.question_display_count > 0:
+            bank_count = obj.questions.count()
+            return min(obj.question_display_count, bank_count) if bank_count > 0 else obj.question_display_count
+        return obj.questions.count()
 
     def get_course_title(self, obj):
         return obj.course.title if obj.course else None

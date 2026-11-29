@@ -7,6 +7,7 @@
 /* Top bar in LecturesTab */
 .curriculum-tab-topbar {
     border-color: #e2e8f0 !important;
+    flex-wrap: nowrap !important;
 }
 
 .curriculum-heading-title {
@@ -14,6 +15,7 @@
     font-weight: 700;
     color: #0f172a;
     letter-spacing: -0.2px;
+    white-space: nowrap !important;
 }
 
 .curriculum-heading-title i {
@@ -25,9 +27,12 @@
     color: #0f766e !important;
     border: 1px solid rgba(15, 118, 110, 0.2) !important;
     font-weight: 600 !important;
-    font-size: 0.75rem !important;
+    font-size: 0.74rem !important;
     padding: 0.28rem 0.65rem !important;
     border-radius: 20px !important;
+    white-space: nowrap !important;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
 }
 
 /* Mini Progress Indicator */
@@ -173,8 +178,14 @@
     transition: transform 0.25s ease;
 }
 
-.lecture-header .btn-link[aria-expanded="false"] i {
+.lecture-header .btn-link[aria-expanded="false"] i,
+.lecture-header[aria-expanded="false"] .btn-link i {
     transform: rotate(-90deg);
+}
+
+.lecture-header .btn-link[aria-expanded="true"] i,
+.lecture-header[aria-expanded="true"] .btn-link i {
+    transform: rotate(0deg);
 }
 
 /* ==========================================================================
