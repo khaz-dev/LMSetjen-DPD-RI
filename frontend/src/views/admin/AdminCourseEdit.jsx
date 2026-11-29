@@ -10,6 +10,7 @@ import { getImageUrl } from "../../utils/courseUtils";
 import { getMediaUrl, getApiUrl } from "../../utils/constants";
 import TagSelector from "../instructor/components/TagSelector";
 import LessonCompletionQuestionEditor from "../../components/CourseEdit/LessonCompletionQuestionEditor";
+import CourseCertificateStudio from "../../components/CourseEdit/CourseCertificateStudio";
 import "./AdminCourseEdit.css";
 
 // Lazy load CKEditor component for rich course descriptions
@@ -977,6 +978,14 @@ function AdminCourseEdit() {
     const [questions, setQuestions] = useState([]);
     const [loadingQuestions, setLoadingQuestions] = useState(false);
 
+    // ✨ Pre/Post Test & Regular Quizzes detection
+    const prePostQuiz = useMemo(() => {
+        return (quizzes || []).find(q => q.quiz_type === "pre_post_test" || q.has_pre_test || q.has_post_test) || null;
+    }, [quizzes]);
+    const regularQuizzes = useMemo(() => {
+        return (quizzes || []).filter(q => q.quiz_type !== "pre_post_test" && !q.has_pre_test && !q.has_post_test);
+    }, [quizzes]);
+
     // Quiz Modal state
     const [showQuizModal, setShowQuizModal] = useState(false);
     const [editingQuiz, setEditingQuiz] = useState(null);
@@ -984,9 +993,101 @@ function AdminCourseEdit() {
         title: "",
         description: "",
         quiz_type: "quiz",
+        scoring_mode: "standard",
+        passing_score: 70.0,
+        duration_minutes: 15,
+        blueprint_rules: [],
+        question_display_count: 0,
+        default_choice_count: 4,
         presentation_mode: "ordered",
         is_active: true
     });
+
+    // Candidate source quizzes for Pre/Post-Test random sampling (other modular quizzes)
+    const candidateSourceQuizzes = useMemo(() => {
+        return (quizzes || []).filter(q => {
+            if (editingQuiz && (String(q.quiz_id) === String(editingQuiz.quiz_id) || String(q.id) === String(editingQuiz.id))) {
+                return false;
+            }
+            if (q.quiz_type === "pre_post_test") return false;
+            return true;
+        });
+    }, [quizzes, editingQuiz]);
+
+    // Blueprint Rules Helpers for Pre-Test & Post-Test
+    const addBlueprintRule = () => {
+        const currentRules = quizForm.blueprint_rules || [];
+        const nextStart = currentRules.length > 0
+            ? Math.max(...currentRules.map(r => parseInt(r.end_num || 0) || 0)) + 1
+            : 1;
+        const nextEnd = nextStart + 1;
+        const firstQuiz = candidateSourceQuizzes[0];
+        const newRule = {
+            rule_id: `rule_${Date.now()}`,
+            source_quiz_id: firstQuiz?.quiz_id || firstQuiz?.id || "",
+            source_quiz_title: firstQuiz?.title || "",
+            start_num: nextStart,
+            end_num: nextEnd,
+            question_count: (nextEnd - nextStart + 1)
+        };
+        setQuizForm({
+            ...quizForm,
+            blueprint_rules: [...currentRules, newRule]
+        });
+    };
+
+    const updateBlueprintRule = (index, field, value) => {
+        const updated = [...(quizForm.blueprint_rules || [])];
+        updated[index] = { ...updated[index], [field]: value };
+        if (field === 'start_num' || field === 'end_num') {
+            const s = parseInt(field === 'start_num' ? value : updated[index].start_num) || 1;
+            const e = parseInt(field === 'end_num' ? value : updated[index].end_num) || s;
+            updated[index].question_count = Math.max(1, e - s + 1);
+        }
+        if (field === 'source_quiz_id') {
+            const selQuiz = candidateSourceQuizzes.find(q => String(q.quiz_id) === String(value) || String(q.id) === String(value));
+            if (selQuiz) {
+                updated[index].source_quiz_title = selQuiz.title;
+            }
+        }
+        setQuizForm({ ...quizForm, blueprint_rules: updated });
+    };
+
+    const removeBlueprintRule = (index) => {
+        const updated = (quizForm.blueprint_rules || []).filter((_, i) => i !== index);
+        setQuizForm({ ...quizForm, blueprint_rules: updated });
+    };
+
+    const autoGenerateBlueprint = () => {
+        if (!candidateSourceQuizzes || candidateSourceQuizzes.length === 0) {
+            Toast().fire({
+                icon: "warning",
+                title: "Belum Ada Kuis Modul",
+                text: "Soal Pre-Test & Post-Test diambil secara acak dari Bank Soal Kuis Modul yang sudah ada. Silakan buat kuis modul terlebih dahulu pada kursus ini."
+            });
+            return;
+        }
+        let currentNum = 1;
+        const generated = candidateSourceQuizzes.map((qItem, idx) => {
+            const count = 2; // Default 2 questions per source quiz bank
+            const s = currentNum;
+            const e = currentNum + count - 1;
+            currentNum = e + 1;
+            return {
+                rule_id: `rule_auto_${idx}_${Date.now()}`,
+                source_quiz_id: qItem.quiz_id || qItem.id,
+                source_quiz_title: qItem.title,
+                start_num: s,
+                end_num: e,
+                question_count: count
+            };
+        });
+        setQuizForm({ ...quizForm, blueprint_rules: generated });
+        Toast().fire({
+            icon: "success",
+            title: `Berhasil membuat ${generated.length} aturan kombinasi dari Bank Kuis!`
+        });
+    };
 
     // Question Form state
     const [isAddingQuestion, setIsAddingQuestion] = useState(false);
@@ -994,10 +1095,10 @@ function AdminCourseEdit() {
     const [questionForm, setQuestionForm] = useState({
         question_text: "",
         choices: [
-            { choice_text: "", is_correct: true },
-            { choice_text: "", is_correct: false },
-            { choice_text: "", is_correct: false },
-            { choice_text: "", is_correct: false }
+            { choice_text: "", is_correct: true, point_weight: 0 },
+            { choice_text: "", is_correct: false, point_weight: 0 },
+            { choice_text: "", is_correct: false, point_weight: 0 },
+            { choice_text: "", is_correct: false, point_weight: 0 }
         ]
     });
 
@@ -1110,7 +1211,7 @@ function AdminCourseEdit() {
                                 duration: itm.duration || "",
                                 content_type: detectedType,
                                 file_type: itm.file_type || detectedType,
-                                item_type: detectedType === "quiz" ? "quiz" : "lesson",
+                                item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test") ? itm.item_type : (detectedType === "quiz" ? "quiz" : "lesson"),
                                 quiz_id: itm.quiz_id || (itm.quiz && typeof itm.quiz === "object" ? itm.quiz.quiz_id : (itm.quiz || "")),
                                 learning_module_id: lmId,
                                 learning_module_info: lmInfo,
@@ -1606,6 +1707,12 @@ function AdminCourseEdit() {
             title: "",
             description: "",
             quiz_type: "quiz",
+            scoring_mode: "standard",
+            passing_score: 70.0,
+            duration_minutes: 15,
+            blueprint_rules: [],
+            question_display_count: 0,
+            default_choice_count: 4,
             presentation_mode: "ordered",
             is_active: true
         });
@@ -1618,6 +1725,17 @@ function AdminCourseEdit() {
             title: quiz.title || "",
             description: quiz.description || "",
             quiz_type: quiz.quiz_type || "quiz",
+            scoring_mode: quiz.scoring_mode || "standard",
+            passing_score: quiz.passing_score !== undefined ? parseFloat(quiz.passing_score) : 70.0,
+            duration_minutes: quiz.duration_minutes !== undefined ? parseInt(quiz.duration_minutes) : 15,
+            blueprint_rules: Array.isArray(quiz.blueprint_rules)
+                ? quiz.blueprint_rules.map(r => ({
+                    ...r,
+                    source_quiz_id: r.source_quiz_id || r.quiz_id || ""
+                }))
+                : [],
+            question_display_count: quiz.question_display_count !== undefined ? parseInt(quiz.question_display_count) || 0 : 0,
+            default_choice_count: quiz.default_choice_count !== undefined ? parseInt(quiz.default_choice_count) || 4 : 4,
             presentation_mode: quiz.presentation_mode || "ordered",
             is_active: quiz.is_active !== undefined ? quiz.is_active : true
         });
@@ -1634,9 +1752,21 @@ function AdminCourseEdit() {
             return;
         }
 
+        if (quizForm.quiz_type === "quiz" && parseInt(quizForm.question_display_count || 0) > 0) {
+            const totalBank = editingQuiz ? (editingQuiz.total_questions || questions.length || 0) : 0;
+            if (editingQuiz && totalBank > 0 && parseInt(quizForm.question_display_count) > totalBank) {
+                Toast().fire({
+                    icon: "warning",
+                    title: `Jumlah soal tampil (${quizForm.question_display_count}) tidak boleh melebihi jumlah bank soal (${totalBank})`
+                });
+                return;
+            }
+        }
+
         try {
             const payload = {
                 ...quizForm,
+                passing_score: parseFloat(String(quizForm.passing_score).replace(',', '.')) || 0,
                 course_id: course_id
             };
 
@@ -1746,17 +1876,20 @@ function AdminCourseEdit() {
         if (existingChoices.length >= 4) {
             formChoices = existingChoices.slice(0, 4).map(c => ({
                 choice_text: c.choice_text || "",
-                is_correct: Boolean(c.is_correct)
+                is_correct: Boolean(c.is_correct),
+                point_weight: c.point_weight !== undefined ? parseFloat(c.point_weight) : 0
             }));
         } else {
             formChoices = [
                 ...existingChoices.map(c => ({
                     choice_text: c.choice_text || "",
-                    is_correct: Boolean(c.is_correct)
+                    is_correct: Boolean(c.is_correct),
+                    point_weight: c.point_weight !== undefined ? parseFloat(c.point_weight) : 0
                 })),
                 ...Array(Math.max(0, 4 - existingChoices.length)).fill(null).map(() => ({
                     choice_text: "",
-                    is_correct: false
+                    is_correct: false,
+                    point_weight: 0
                 }))
             ];
         }
@@ -1836,6 +1969,7 @@ function AdminCourseEdit() {
                     question_id: savedQuestion.question_id,
                     choice_text: choice.choice_text.trim(),
                     is_correct: Boolean(choice.is_correct),
+                    point_weight: parseFloat(String(choice.point_weight || 0).replace(',', '.')) || 0,
                     order: index + 1
                 });
             }
@@ -1850,10 +1984,10 @@ function AdminCourseEdit() {
             setQuestionForm({
                 question_text: "",
                 choices: [
-                    { choice_text: "", is_correct: true },
-                    { choice_text: "", is_correct: false },
-                    { choice_text: "", is_correct: false },
-                    { choice_text: "", is_correct: false }
+                    { choice_text: "", is_correct: true, point_weight: 0 },
+                    { choice_text: "", is_correct: false, point_weight: 0 },
+                    { choice_text: "", is_correct: false, point_weight: 0 },
+                    { choice_text: "", is_correct: false, point_weight: 0 }
                 ]
             });
 
@@ -2410,6 +2544,128 @@ function AdminCourseEdit() {
         });
     };
 
+    const addPreTestItem = (secIndex) => {
+        if (!prePostQuiz) {
+            Swal.fire({
+                icon: "info",
+                title: "Pre/Post-Test Belum Ada",
+                text: "Kursus ini belum memiliki Pre/Post-Test. Silakan buat Pre & Post-Test terlebih dahulu di Tab Kuis Terlampir.",
+                confirmButtonText: "Buka Tab Kuis",
+                showCancelButton: true,
+                cancelButtonText: "Tutup"
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    setActiveTab("quizzes");
+                }
+            });
+            return;
+        }
+
+        let alreadyEmbedded = false;
+        (curriculum || []).forEach(sec => {
+            (sec.items || []).forEach(it => {
+                if (it.item_type === 'pre_test') alreadyEmbedded = true;
+            });
+        });
+
+        if (alreadyEmbedded) {
+            Toast().fire({
+                icon: "warning",
+                title: "Pre-Test Sudah Disisipkan",
+                text: "Pre-Test sudah ada di dalam kurikulum kursus. Setiap tes hanya dapat disisipkan 1 kali.",
+            });
+            return;
+        }
+
+        setCurriculum(prev => {
+            const next = [...prev];
+            const sec = next[secIndex];
+            sec.items = [
+                ...sec.items,
+                {
+                    variant_item_id: null,
+                    title: `${prePostQuiz.title} (Pre-Test)`,
+                    description: prePostQuiz.description || "Pre-test diagnostik untuk mengukur pemahaman awal sebelum memulai materi kursus.",
+                    duration: prePostQuiz.duration_minutes ? `${prePostQuiz.duration_minutes}:00` : "15:00",
+                    content_type: "quiz",
+                    file_type: "quiz",
+                    item_type: "pre_test",
+                    quiz_id: prePostQuiz.quiz_id,
+                    quiz_detail: prePostQuiz,
+                    preview: false,
+                    order: sec.items.length
+                }
+            ];
+            return next;
+        });
+
+        Toast().fire({
+            icon: "success",
+            title: `Pre-Test berhasil disisipkan ke Bagian ${secIndex + 1}!`,
+        });
+    };
+
+    const addPostTestItem = (secIndex) => {
+        if (!prePostQuiz) {
+            Swal.fire({
+                icon: "info",
+                title: "Pre/Post-Test Belum Ada",
+                text: "Kursus ini belum memiliki Pre/Post-Test. Silakan buat Pre & Post-Test terlebih dahulu di Tab Kuis Terlampir.",
+                confirmButtonText: "Buka Tab Kuis",
+                showCancelButton: true,
+                cancelButtonText: "Tutup"
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    setActiveTab("quizzes");
+                }
+            });
+            return;
+        }
+
+        let alreadyEmbedded = false;
+        (curriculum || []).forEach(sec => {
+            (sec.items || []).forEach(it => {
+                if (it.item_type === 'post_test') alreadyEmbedded = true;
+            });
+        });
+
+        if (alreadyEmbedded) {
+            Toast().fire({
+                icon: "warning",
+                title: "Post-Test Sudah Disisipkan",
+                text: "Post-Test sudah ada di dalam kurikulum kursus. Setiap tes hanya dapat disisipkan 1 kali.",
+            });
+            return;
+        }
+
+        setCurriculum(prev => {
+            const next = [...prev];
+            const sec = next[secIndex];
+            sec.items = [
+                ...sec.items,
+                {
+                    variant_item_id: null,
+                    title: `${prePostQuiz.title} (Post-Test)`,
+                    description: prePostQuiz.description || "Evaluasi akhir untuk mengukur peningkatan kompetensi setelah materi diselesaikan.",
+                    duration: prePostQuiz.duration_minutes ? `${prePostQuiz.duration_minutes}:00` : "15:00",
+                    content_type: "quiz",
+                    file_type: "quiz",
+                    item_type: "post_test",
+                    quiz_id: prePostQuiz.quiz_id,
+                    quiz_detail: prePostQuiz,
+                    preview: false,
+                    order: sec.items.length
+                }
+            ];
+            return next;
+        });
+
+        Toast().fire({
+            icon: "success",
+            title: `Post-Test berhasil disisipkan ke Bagian ${secIndex + 1}!`,
+        });
+    };
+
     const addScormItem = (secIndex) => {
         setCurriculum(prev => {
             const next = [...prev];
@@ -2750,7 +3006,7 @@ function AdminCourseEdit() {
                                         duration: itm.duration || "",
                                         content_type: detectedType,
                                         file_type: itm.file_type || detectedType,
-                                        item_type: detectedType === "quiz" ? "quiz" : "lesson",
+                                        item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test") ? itm.item_type : (detectedType === "quiz" ? "quiz" : "lesson"),
                                         quiz_id: itm.quiz_id || (itm.quiz && typeof itm.quiz === "object" ? itm.quiz.quiz_id : (itm.quiz || "")),
                                         learning_module_id: lmId,
                                         learning_module_info: lmInfo,
@@ -2899,6 +3155,28 @@ function AdminCourseEdit() {
                                                 placeholder={`Pilihan ${String.fromCharCode(65 + cIdx)}...`}
                                                 required={cIdx < 2}
                                             />
+                                            {currentQuiz?.scoring_mode === "weighted" && (
+                                                <div className="d-flex align-items-center gap-1" title="Bobot poin jika peserta memilih opsi ini">
+                                                    <input
+                                                        type="number"
+                                                        step="0.1"
+                                                        className="form-control form-control-sm text-center py-0 px-1 fw-bold"
+                                                        style={{ width: "55px", height: "30px", fontSize: "0.75rem" }}
+                                                        value={choice.point_weight !== undefined ? choice.point_weight : 0}
+                                                        onChange={(e) => {
+                                                            const val = parseFloat(e.target.value) || 0;
+                                                            setQuestionForm(prev => ({
+                                                                ...prev,
+                                                                choices: prev.choices.map((c, idx) =>
+                                                                    idx === cIdx ? { ...c, point_weight: val } : c
+                                                                )
+                                                            }));
+                                                        }}
+                                                        placeholder="0"
+                                                    />
+                                                    <span className="text-muted small" style={{ fontSize: "0.68rem" }}>Poin</span>
+                                                </div>
+                                            )}
                                             {isChoiceCorrect && (
                                                 <span
                                                     className="badge bg-teal bg-opacity-15 text-teal border border-teal border-opacity-25 py-1 px-1 d-none d-sm-inline-flex align-items-center gap-1"
@@ -3121,6 +3399,14 @@ function AdminCourseEdit() {
                         >
                             <i className="fas fa-sliders"></i>
                             <span>Status & Kontrol</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={`ace-tab-btn ${activeTab === "certificate" ? "active" : ""}`}
+                            onClick={() => setActiveTab("certificate")}
+                        >
+                            <i className="fas fa-certificate"></i>
+                            <span>Editor Sertifikat</span>
                         </button>
                     </div>
 
@@ -3934,6 +4220,26 @@ function AdminCourseEdit() {
                                                     </button>
                                                     <button
                                                         type="button"
+                                                        className="btn btn-sm btn-outline-light text-white fw-semibold d-inline-flex align-items-center gap-1"
+                                                        onClick={() => addPreTestItem(secIdx)}
+                                                        title="Sisipkan Pre-Test ke bagian ini"
+                                                        style={{ borderColor: "rgba(255,255,255,0.4)" }}
+                                                    >
+                                                        <i className="fas fa-graduation-cap"></i>
+                                                        <span>Pre-Test</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-outline-light text-white fw-semibold d-inline-flex align-items-center gap-1"
+                                                        onClick={() => addPostTestItem(secIdx)}
+                                                        title="Sisipkan Post-Test ke bagian ini"
+                                                        style={{ borderColor: "rgba(255,255,255,0.4)" }}
+                                                    >
+                                                        <i className="fas fa-award"></i>
+                                                        <span>Post-Test</span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
                                                         className="btn btn-sm btn-outline-light"
                                                         onClick={() => confirmRemoveSection(secIdx)}
                                                         title="Hapus Bagian ini"
@@ -4025,7 +4331,17 @@ function AdminCourseEdit() {
 
                                                                             {/* Item Badge */}
                                                                             <span className="ace-item-badge">
-                                                                                {isItemQuiz ? (
+                                                                                {itm.item_type === "pre_test" ? (
+                                                                                    <>
+                                                                                        <i className="fas fa-graduation-cap text-danger"></i>
+                                                                                        <span>Pre-Test {secIdx + 1}.{itmIdx + 1}</span>
+                                                                                    </>
+                                                                                ) : itm.item_type === "post_test" ? (
+                                                                                    <>
+                                                                                        <i className="fas fa-award text-primary"></i>
+                                                                                        <span>Post-Test {secIdx + 1}.{itmIdx + 1}</span>
+                                                                                    </>
+                                                                                ) : isItemQuiz ? (
                                                                                     <>
                                                                                         <i className="fas fa-clipboard-check text-warning"></i>
                                                                                         <span>Kuis {secIdx + 1}.{itmIdx + 1}</span>
@@ -4039,15 +4355,25 @@ function AdminCourseEdit() {
                                                                             </span>
 
                                                                             {/* Type Badge */}
-                                                                            <span className={`ace-type-badge ${effectiveBadgeType}`}>
-                                                                                {isItemVideo && <><i className="fas fa-video"></i> Video</>}
-                                                                                {isItemDoc && <><i className="fas fa-file-pdf"></i> Dokumen PDF</>}
-                                                                                {isItemPpt && <><i className="fas fa-file-powerpoint"></i> Slide Presentasi</>}
-                                                                                {isItemAudio && <><i className="fas fa-headphones"></i> Audio Podcast</>}
-                                                                                {isItemWebLink && <><i className="fas fa-globe text-primary"></i> Halaman Web</>}
-                                                                                {isItemScorm && <><i className="fas fa-boxes-stacked text-teal"></i> Modul SCORM</>}
-                                                                                {isItemQuiz && <><i className="fas fa-clipboard-question"></i> Kuis Terlampir</>}
-                                                                            </span>
+                                                                            {itm.item_type === "pre_test" ? (
+                                                                                <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                                    <i className="fas fa-graduation-cap me-1"></i> Pre-Test Diagnostik
+                                                                                </span>
+                                                                            ) : itm.item_type === "post_test" ? (
+                                                                                <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                                    <i className="fas fa-award me-1"></i> Post-Test Kelulusan
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className={`ace-type-badge ${effectiveBadgeType}`}>
+                                                                                    {isItemVideo && <><i className="fas fa-video"></i> Video</>}
+                                                                                    {isItemDoc && <><i className="fas fa-file-pdf"></i> Dokumen PDF</>}
+                                                                                    {isItemPpt && <><i className="fas fa-file-powerpoint"></i> Slide Presentasi</>}
+                                                                                    {isItemAudio && <><i className="fas fa-headphones"></i> Audio Podcast</>}
+                                                                                    {isItemWebLink && <><i className="fas fa-globe text-primary"></i> Halaman Web</>}
+                                                                                    {isItemScorm && <><i className="fas fa-boxes-stacked text-teal"></i> Modul SCORM</>}
+                                                                                    {isItemQuiz && <><i className="fas fa-clipboard-question"></i> Kuis Terlampir</>}
+                                                                                </span>
+                                                                            )}
 
                                                                             {/* Free Preview Switch */}
                                                                             <label className="form-check form-switch mb-0 d-inline-flex align-items-center gap-1 cursor-pointer" title="Izinkan peserta mengakses materi ini secara gratis sebelum mendaftar">
@@ -4194,31 +4520,81 @@ function AdminCourseEdit() {
                                                                         <div className="row g-2 mb-2 align-items-center">
                                                                             {isItemQuiz ? (
                                                                                 <div className="col-12">
-                                                                                    <div className="d-flex align-items-center gap-2 p-2 bg-light rounded border">
-                                                                                        <span className="small fw-bold text-dark text-nowrap">
-                                                                                            <i className="fas fa-clipboard-question text-warning me-1"></i> Tautkan Kuis:
-                                                                                        </span>
-                                                                                        <select
-                                                                                            className="ace-select flex-grow-1"
-                                                                                            value={itm.quiz_id || ""}
-                                                                                            onChange={(e) => updateLectureField(secIdx, itmIdx, "quiz_id", e.target.value)}
-                                                                                        >
-                                                                                            <option value="">-- Pilih Kuis Terlampir --</option>
-                                                                                            {(course?.quizzes || []).map((q, qIdx) => (
-                                                                                                <option key={q.quiz_id || q.id || qIdx} value={q.quiz_id || q.id}>
-                                                                                                    {q.title || `Kuis #${q.quiz_id || q.id}`} ({q.questions?.length || q.questions_count || 0} Pertanyaan)
-                                                                                                </option>
-                                                                                            ))}
-                                                                                        </select>
-                                                                                        <button
-                                                                                            type="button"
-                                                                                            onClick={() => setActiveTab("quizzes")}
-                                                                                            className="btn btn-sm btn-outline-teal text-nowrap"
-                                                                                            title="Buka Bank Kuis"
-                                                                                        >
-                                                                                            <i className="fas fa-external-link-alt me-1"></i> Bank Kuis
-                                                                                        </button>
-                                                                                    </div>
+                                                                                    {itm.item_type === "pre_test" || itm.item_type === "post_test" ? (
+                                                                                        <div className="p-2 bg-light rounded border" style={{ borderLeft: itm.item_type === "pre_test" ? "4px solid #ef4444" : "4px solid #3b82f6" }}>
+                                                                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                                                    <span className={`badge ${itm.item_type === "pre_test" ? "bg-danger text-white" : "bg-primary text-white"}`}>
+                                                                                                        <i className={`fas ${itm.item_type === "pre_test" ? "fa-graduation-cap" : "fa-award"} me-1`}></i>
+                                                                                                        {itm.item_type === "pre_test" ? "Pre-Test Diagnostik" : "Post-Test Kelulusan"}
+                                                                                                    </span>
+                                                                                                    <span className="small fw-bold text-dark">
+                                                                                                        {prePostQuiz ? prePostQuiz.title : "Kuis Pre/Post-Test"}
+                                                                                                    </span>
+                                                                                                    {prePostQuiz?.blueprint_rules && prePostQuiz.blueprint_rules.length > 0 ? (
+                                                                                                        <span className="badge bg-teal-subtle text-teal border px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                                                            <i className="fas fa-random me-1"></i>Blueprint: {prePostQuiz.blueprint_rules.length} Modul Sumber
+                                                                                                        </span>
+                                                                                                    ) : prePostQuiz?.questions?.length > 0 ? (
+                                                                                                        <span className="badge bg-secondary-subtle text-dark border px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                                                            {prePostQuiz.questions.length} Butir Soal Terpasang
+                                                                                                        </span>
+                                                                                                    ) : null}
+                                                                                                </div>
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    onClick={() => setActiveTab("quizzes")}
+                                                                                                    className="btn btn-xs btn-outline-secondary"
+                                                                                                    style={{ fontSize: "0.74rem" }}
+                                                                                                    title="Atur Blueprint & Bank Soal di Tab Kuis"
+                                                                                                >
+                                                                                                    <i className="fas fa-sliders-h me-1"></i> Atur Blueprint Kuis
+                                                                                                </button>
+                                                                                            </div>
+                                                                                            <div className="small text-muted mt-1" style={{ fontSize: "0.74rem" }}>
+                                                                                                {itm.item_type === "pre_test"
+                                                                                                    ? "Soal Pre-Test akan disajikan kepada peserta sebelum mempelajari materi ini. Soal diacak secara otomatis dari bank kuis modul sesuai aturan blueprint."
+                                                                                                    : "Soal Post-Test disajikan di akhir untuk evaluasi kelulusan. Nilai kelulusan ditentukan berdasarkan KKM kuis."}
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    ) : (
+                                                                                        <div className="d-flex align-items-center gap-2 p-2 bg-light rounded border">
+                                                                                            <span className="small fw-bold text-dark text-nowrap">
+                                                                                                <i className="fas fa-clipboard-question text-warning me-1"></i> Tautkan Kuis:
+                                                                                            </span>
+                                                                                            <select
+                                                                                                className="ace-select flex-grow-1"
+                                                                                                value={itm.quiz_id || ""}
+                                                                                                onChange={(e) => updateLectureField(secIdx, itmIdx, "quiz_id", e.target.value)}
+                                                                                            >
+                                                                                                <option value="">-- Pilih Kuis Terlampir --</option>
+                                                                                                {(quizzes.length > 0 ? quizzes : course?.quizzes || []).map((q, qIdx) => (
+                                                                                                    <option key={q.quiz_id || q.id || qIdx} value={q.quiz_id || q.id}>
+                                                                                                        {q.title || `Kuis #${q.quiz_id || q.id}`} ({q.questions?.length || q.questions_count || q.total_questions || 0} Pertanyaan{q.question_display_count > 0 ? ` - 🎲 Acak ${q.question_display_count}` : ''})
+                                                                                                    </option>
+                                                                                                ))}
+                                                                                            </select>
+                                                                                            {(() => {
+                                                                                                const selQuiz = (quizzes.length > 0 ? quizzes : course?.quizzes || []).find(q => String(q.quiz_id) === String(itm.quiz_id));
+                                                                                                if (selQuiz?.question_display_count > 0) {
+                                                                                                    return (
+                                                                                                        <span className="badge bg-teal-subtle text-teal border px-2 py-1 text-nowrap" style={{ fontSize: "0.72rem" }}>
+                                                                                                            <i className="fas fa-dice me-1"></i> Acak {selQuiz.question_display_count} / {selQuiz.total_questions || selQuiz.questions?.length || 0}
+                                                                                                        </span>
+                                                                                                    );
+                                                                                                }
+                                                                                                return null;
+                                                                                            })()}
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => setActiveTab("quizzes")}
+                                                                                                className="btn btn-sm btn-outline-teal text-nowrap"
+                                                                                                title="Buka Bank Kuis"
+                                                                                            >
+                                                                                                <i className="fas fa-external-link-alt me-1"></i> Bank Kuis
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    )}
                                                                                 </div>
                                                                             ) : isItemScorm ? (
                                                                                 <div className="col-12">
@@ -4611,6 +4987,26 @@ function AdminCourseEdit() {
                                                         >
                                                             <i className="fas fa-clipboard-question"></i>
                                                             <span>Tautkan Kuis</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-danger text-danger fw-semibold d-inline-flex align-items-center gap-1"
+                                                            onClick={() => addPreTestItem(secIdx)}
+                                                            style={{ fontSize: "0.8rem", padding: "0.35rem 0.75rem", borderRadius: "6px" }}
+                                                            title="Sisipkan Pre-Test ke bagian ini"
+                                                        >
+                                                            <i className="fas fa-graduation-cap"></i>
+                                                            <span>+ Pre-Test</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-primary text-primary fw-semibold d-inline-flex align-items-center gap-1"
+                                                            onClick={() => addPostTestItem(secIdx)}
+                                                            style={{ fontSize: "0.8rem", padding: "0.35rem 0.75rem", borderRadius: "6px" }}
+                                                            title="Sisipkan Post-Test ke bagian ini"
+                                                        >
+                                                            <i className="fas fa-award"></i>
+                                                            <span>+ Post-Test</span>
                                                         </button>
                                                     </div>
                                                 </div>
@@ -5455,6 +5851,20 @@ function AdminCourseEdit() {
                                                                     <i className={`fas ${quiz.presentation_mode === "random" ? "fa-random" : "fa-sort-numeric-down"} me-1`}></i>
                                                                     {quiz.presentation_mode === "random" ? "Acak" : "Urut"}
                                                                 </span>
+                                                                <span className={`badge-quiz-mode ${quiz.scoring_mode === "weighted" ? "bg-primary-subtle text-primary border" : ""}`}>
+                                                                    <i className={`fas ${quiz.scoring_mode === "weighted" ? "fa-balance-scale" : "fa-check-double"} me-1`}></i>
+                                                                    {quiz.scoring_mode === "weighted" ? "Bobot Poin" : "Standar"}
+                                                                </span>
+                                                                {quiz.quiz_type === "pre_post_test" && quiz.blueprint_rules && quiz.blueprint_rules.length > 0 && (
+                                                                    <span className="badge-quiz-blueprint">
+                                                                        <i className="fas fa-random me-1"></i>Blueprint ({quiz.blueprint_rules.length} Modul)
+                                                                    </span>
+                                                                )}
+                                                                {quiz.quiz_type === "quiz" && quiz.question_display_count > 0 && (
+                                                                    <span className="badge-quiz-blueprint">
+                                                                        <i className="fas fa-dice me-1"></i>Acak {quiz.question_display_count} / {quiz.questions?.length || quiz.total_questions || 0}
+                                                                    </span>
+                                                                )}
                                                             </div>
 
                                                             <h5 className="quiz-title" title={quiz.title}>{quiz.title}</h5>
@@ -5465,8 +5875,20 @@ function AdminCourseEdit() {
                                                             <div className="quiz-stats">
                                                                 <span className="quiz-stat-pill">
                                                                     <i className="fas fa-question text-teal"></i>
-                                                                    <span>{quiz.questions?.length || quiz.total_questions || 0} Pertanyaan</span>
+                                                                    <span>{quiz.question_display_count > 0 ? `${quiz.question_display_count} Tampil (${quiz.questions?.length || quiz.total_questions || 0} Bank)` : `${quiz.questions?.length || quiz.total_questions || 0} Pertanyaan`}</span>
                                                                 </span>
+                                                                {quiz.passing_score !== undefined && (
+                                                                    <span className="quiz-stat-pill">
+                                                                        <i className="fas fa-award text-amber-500"></i>
+                                                                        <span>KKM: {quiz.passing_score}</span>
+                                                                    </span>
+                                                                )}
+                                                                {quiz.duration_minutes !== undefined && (
+                                                                    <span className="quiz-stat-pill">
+                                                                        <i className="fas fa-stopwatch text-teal"></i>
+                                                                        <span>{quiz.duration_minutes > 0 ? `${quiz.duration_minutes}m` : 'Bebas'}</span>
+                                                                    </span>
+                                                                )}
                                                                 <span className="quiz-stat-pill">
                                                                     <i className="fas fa-calendar-alt text-muted"></i>
                                                                     <span>{quiz.date ? new Date(quiz.date).toLocaleDateString() : 'Baru'}</span>
@@ -5679,6 +6101,11 @@ function AdminCourseEdit() {
                                                                     <span className="choice-text flex-grow-1">
                                                                         {choice.choice_text}
                                                                     </span>
+                                                                    {currentQuiz?.scoring_mode === "weighted" && (
+                                                                        <span className="badge bg-primary-subtle text-primary border px-1.5 py-0.5 ms-auto me-1" style={{ fontSize: "0.7rem" }}>
+                                                                            {choice.point_weight || 0} Poin
+                                                                        </span>
+                                                                    )}
                                                                     {choice.is_correct && (
                                                                         <span className="correct-pill">
                                                                             <i className="fas fa-check me-1"></i>Kunci Benar
@@ -5737,43 +6164,315 @@ function AdminCourseEdit() {
                                                     />
                                                 </div>
 
-                                                <div className="row g-3 mb-3">
-                                                    <div className="col-md-6">
-                                                        <label className="ace-form-label fw-bold">Tipe Kuis</label>
-                                                        <select
-                                                            className="ace-select"
-                                                            value={quizForm.quiz_type}
-                                                            onChange={(e) => setQuizForm(prev => ({ ...prev, quiz_type: e.target.value }))}
-                                                        >
-                                                            <option value="quiz">Kuis Pembelajaran Biasa</option>
-                                                            <option value="pre_post_test">Pre-Test & Post-Test Modul</option>
-                                                        </select>
+                                                {/* Baris Tipe Kuis */}
+                                                <div className="mb-3">
+                                                    <label className="ace-form-label fw-bold">Tipe Kuis</label>
+                                                    <select
+                                                        className="ace-select"
+                                                        value={quizForm.quiz_type}
+                                                        onChange={(e) => setQuizForm(prev => ({ ...prev, quiz_type: e.target.value }))}
+                                                    >
+                                                        <option value="quiz">Kuis Pembelajaran Biasa (Modular)</option>
+                                                        <option value="pre_post_test">Pre-Test & Post-Test Modul (Evaluasi Komprehensif)</option>
+                                                    </select>
+                                                </div>
+
+                                                {/* Baris Mode Penilaian & Penyajian Pertanyaan */}
+                                                <div className="row g-2 mb-3">
+                                                    <div className="col-12 col-md-6">
+                                                        <label className="ace-form-label fw-bold mb-1" style={{ fontSize: "0.78rem" }}>
+                                                            <i className="fas fa-sliders-h text-teal me-1"></i>Mode Penilaian *
+                                                        </label>
+                                                        <div className="btn-group w-100" role="group">
+                                                            <button
+                                                                type="button"
+                                                                className={`btn btn-sm ${quizForm.scoring_mode === "standard" ? "btn-teal text-white" : "btn-outline-secondary"}`}
+                                                                onClick={() => setQuizForm(prev => ({ ...prev, scoring_mode: "standard" }))}
+                                                                title="1 jawaban benar per soal, skor proporsional terhadap total pertanyaan"
+                                                                style={{ fontSize: "0.75rem" }}
+                                                            >
+                                                                <i className="fas fa-check-double me-1"></i>Standar (Benar/Salah)
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`btn btn-sm ${quizForm.scoring_mode === "weighted" ? "btn-teal text-white" : "btn-outline-secondary"}`}
+                                                                onClick={() => setQuizForm(prev => ({ ...prev, scoring_mode: "weighted" }))}
+                                                                title="Tiap pilihan memiliki bobot poin tersendiri"
+                                                                style={{ fontSize: "0.75rem" }}
+                                                            >
+                                                                <i className="fas fa-balance-scale me-1"></i>Bobot Poin
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="col-md-6">
-                                                        <label className="ace-form-label fw-bold">Urutan Penyajian Soal</label>
-                                                        <select
-                                                            className="ace-select"
-                                                            value={quizForm.presentation_mode}
-                                                            onChange={(e) => setQuizForm(prev => ({ ...prev, presentation_mode: e.target.value }))}
-                                                        >
-                                                            <option value="ordered">Sesuai Urutan Dibuat</option>
-                                                            <option value="random">Acak untuk Setiap Peserta</option>
-                                                        </select>
+                                                    <div className="col-12 col-md-6">
+                                                        <label className="ace-form-label fw-bold mb-1" style={{ fontSize: "0.78rem" }}>
+                                                            <i className="fas fa-sort-numeric-down text-teal me-1"></i>Penyajian Soal *
+                                                        </label>
+                                                        <div className="btn-group w-100" role="group">
+                                                            <button
+                                                                type="button"
+                                                                className={`btn btn-sm ${quizForm.presentation_mode === "ordered" ? "btn-teal text-white" : "btn-outline-secondary"}`}
+                                                                onClick={() => setQuizForm(prev => ({ ...prev, presentation_mode: "ordered" }))}
+                                                                title="Soal disajikan berurutan nomor 1, 2, 3..."
+                                                                style={{ fontSize: "0.75rem" }}
+                                                            >
+                                                                <i className="fas fa-sort-numeric-down me-1"></i>Sesuai Urutan
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`btn btn-sm ${quizForm.presentation_mode === "random" ? "btn-teal text-white" : "btn-outline-secondary"}`}
+                                                                onClick={() => setQuizForm(prev => ({ ...prev, presentation_mode: "random" }))}
+                                                                title="Urutan soal diacak untuk setiap peserta"
+                                                                style={{ fontSize: "0.75rem" }}
+                                                            >
+                                                                <i className="fas fa-random me-1"></i>Acak Urutan
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 </div>
 
-                                                <div className="form-check form-switch mt-2">
-                                                    <input
-                                                        className="form-check-input"
-                                                        type="checkbox"
-                                                        id="quizActiveSwitch"
-                                                        checked={quizForm.is_active}
-                                                        onChange={(e) => setQuizForm(prev => ({ ...prev, is_active: e.target.checked }))}
-                                                    />
-                                                    <label className="form-check-label fw-semibold" htmlFor="quizActiveSwitch">
-                                                        Aktifkan kuis ini langsung untuk peserta kursus
-                                                    </label>
+                                                {/* Baris Parameter Kelulusan, Durasi, Pilihan Default, & Status Aktif */}
+                                                <div className="row g-2 mb-3 align-items-end">
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="ace-form-label fw-bold mb-1" style={{ fontSize: "0.75rem" }}>
+                                                            <i className="fas fa-award text-amber-500 me-1"></i>Skor Min. Lulus *
+                                                        </label>
+                                                        <div className="input-group input-group-sm">
+                                                            <input
+                                                                type="number"
+                                                                step="0.01"
+                                                                min="0"
+                                                                max="100"
+                                                                className="form-control form-control-sm text-center fw-bold"
+                                                                value={quizForm.passing_score !== undefined ? quizForm.passing_score : 70}
+                                                                onChange={(e) => setQuizForm(prev => ({ ...prev, passing_score: e.target.value }))}
+                                                                placeholder="70.00"
+                                                                required
+                                                            />
+                                                            <span className="input-group-text bg-light text-muted fw-semibold" style={{ fontSize: "0.72rem" }}>Skor</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="ace-form-label fw-bold mb-1" style={{ fontSize: "0.75rem" }}>
+                                                            <i className="fas fa-stopwatch text-teal me-1"></i>Durasi Waktu *
+                                                        </label>
+                                                        <div className="input-group input-group-sm">
+                                                            <input
+                                                                type="number"
+                                                                step="1"
+                                                                min="0"
+                                                                className="form-control form-control-sm text-center fw-bold"
+                                                                value={quizForm.duration_minutes !== undefined ? quizForm.duration_minutes : 15}
+                                                                onChange={(e) => setQuizForm(prev => ({ ...prev, duration_minutes: parseInt(e.target.value) || 0 }))}
+                                                                placeholder="15"
+                                                                required
+                                                            />
+                                                            <span className="input-group-text bg-light text-muted fw-semibold" style={{ fontSize: "0.72rem" }}>Menit</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="ace-form-label fw-bold mb-1" style={{ fontSize: "0.75rem" }}>
+                                                            <i className="fas fa-list-ol text-teal me-1"></i>Pilihan Default *
+                                                        </label>
+                                                        <select
+                                                            className="form-select form-select-sm fw-bold"
+                                                            value={quizForm.default_choice_count || 4}
+                                                            onChange={(e) => setQuizForm(prev => ({ ...prev, default_choice_count: parseInt(e.target.value) || 4 }))}
+                                                        >
+                                                            <option value={2}>2 Opsi (A - B)</option>
+                                                            <option value={3}>3 Opsi (A - C)</option>
+                                                            <option value={4}>4 Opsi (A - D)</option>
+                                                            <option value={5}>5 Opsi (A - E)</option>
+                                                            <option value={6}>6 Opsi (A - F)</option>
+                                                            <option value={7}>7 Opsi (A - G)</option>
+                                                            <option value={8}>8 Opsi (A - H)</option>
+                                                        </select>
+                                                    </div>
+                                                    <div className="col-6 col-md-3">
+                                                        <div className="form-check form-switch pb-1">
+                                                            <input
+                                                                className="form-check-input"
+                                                                type="checkbox"
+                                                                id="quizActiveSwitch"
+                                                                checked={quizForm.is_active}
+                                                                onChange={(e) => setQuizForm(prev => ({ ...prev, is_active: e.target.checked }))}
+                                                            />
+                                                            <label className="form-check-label fw-semibold small" htmlFor="quizActiveSwitch">
+                                                                {quizForm.is_active ? "Kuis Aktif" : "Nonaktif"}
+                                                            </label>
+                                                        </div>
+                                                    </div>
                                                 </div>
+
+                                                {/* Fitur Kondisional: Bank Soal Kuis Modul */}
+                                                {quizForm.quiz_type === "quiz" && (
+                                                    <div className="p-2 mb-3 border rounded bg-light">
+                                                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                                                            <div className="d-flex align-items-center gap-1">
+                                                                <span className="badge bg-teal text-white px-2 py-0.5" style={{ fontSize: "0.7rem" }}>
+                                                                    <i className="fas fa-database me-1"></i>Bank Soal
+                                                                </span>
+                                                                <strong className="text-dark small">Mekanisme Acak Soal Modul</strong>
+                                                            </div>
+                                                            {editingQuiz && (
+                                                                <span className="badge bg-white text-dark border px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                    Total Bank: <strong>{editingQuiz.total_questions || questions.length || 0} Soal</strong>
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="row g-2 align-items-center">
+                                                            <div className="col-12 col-md-6">
+                                                                <div className="d-flex align-items-center gap-2">
+                                                                    <span className="text-muted small" style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}>
+                                                                        Tampilkan Acak:
+                                                                    </span>
+                                                                    <div className="input-group input-group-sm" style={{ width: "130px" }}>
+                                                                        <input
+                                                                            type="number"
+                                                                            min="0"
+                                                                            className="form-control form-control-sm text-center fw-bold"
+                                                                            value={quizForm.question_display_count || 0}
+                                                                            onChange={(e) => {
+                                                                                const val = parseInt(e.target.value) || 0;
+                                                                                setQuizForm(prev => ({ ...prev, question_display_count: Math.max(0, val) }));
+                                                                            }}
+                                                                            placeholder="0"
+                                                                        />
+                                                                        <span className="input-group-text" style={{ fontSize: "0.72rem" }}>Soal</span>
+                                                                    </div>
+                                                                </div>
+                                                                <small className="text-muted d-block mt-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                    * Masukkan <strong>0</strong> jika ingin menyajikan seluruh bank soal tanpa acakan sampel.
+                                                                </small>
+                                                            </div>
+                                                            <div className="col-12 col-md-6">
+                                                                <div className={`p-1.5 px-2 rounded border ${parseInt(quizForm.question_display_count || 0) > 0 ? "bg-teal-subtle text-teal border-teal-subtle" : "bg-white text-muted"}`} style={{ fontSize: "0.74rem" }}>
+                                                                    {parseInt(quizForm.question_display_count || 0) > 0 ? (
+                                                                        <span>
+                                                                            <i className="fas fa-dice text-teal me-1"></i>
+                                                                            Peserta disajikan <strong>{quizForm.question_display_count} butir soal acak</strong> per attempt.
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span>
+                                                                            <i className="fas fa-layer-group me-1"></i>
+                                                                            <strong>Mode Penuh:</strong> Seluruh soal di kuis ini akan disajikan.
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {/* Fitur Kondisional: Blueprint Pre/Post-Test */}
+                                                {quizForm.quiz_type === "pre_post_test" && (
+                                                    <div className="p-2 mb-3 border rounded bg-light">
+                                                        <div className="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
+                                                            <div className="d-flex align-items-center gap-1">
+                                                                <span className="badge bg-primary text-white px-2 py-0.5" style={{ fontSize: "0.7rem" }}>
+                                                                    <i className="fas fa-random me-1"></i>Blueprint Pre/Post-Test
+                                                                </span>
+                                                                <strong className="text-dark small">Kombinasi Soal dari Bank Kuis Modul</strong>
+                                                            </div>
+                                                            <div className="d-flex gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-xs btn-outline-teal px-2 py-0.5"
+                                                                    style={{ fontSize: "0.72rem" }}
+                                                                    onClick={autoGenerateBlueprint}
+                                                                    title="Generate otomatis sebaran nomor dari seluruh bank kuis modul"
+                                                                >
+                                                                    <i className="fas fa-magic me-1"></i>Auto Blueprint
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-xs btn-primary px-2 py-0.5 text-white"
+                                                                    style={{ fontSize: "0.72rem" }}
+                                                                    onClick={addBlueprintRule}
+                                                                >
+                                                                    <i className="fas fa-plus me-1"></i>Tambah Slot
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                        <small className="text-muted d-block mb-1.5" style={{ fontSize: "0.71rem", lineHeight: "1.25" }}>
+                                                            Tentukan nomor urut soal dan pilih <strong>Bank Soal Kuis Asal</strong>. Misalnya Soal 1-2 diacak dari Kuis Modul 1, Soal 3-4 diacak dari Kuis Modul 2, dst.
+                                                        </small>
+
+                                                        {(!quizForm.blueprint_rules || quizForm.blueprint_rules.length === 0) ? (
+                                                            <div className="text-center py-2 px-3 border border-dashed rounded bg-white">
+                                                                <p className="text-muted mb-1" style={{ fontSize: "0.76rem" }}>
+                                                                    Belum ada aturan bank kuis. Klik <strong>Auto Blueprint</strong> untuk memetakan nomor soal secara otomatis dari bank kuis modul yang tersedia.
+                                                                </p>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-xs btn-outline-primary py-0.5 px-2"
+                                                                    style={{ fontSize: "0.72rem" }}
+                                                                    onClick={autoGenerateBlueprint}
+                                                                >
+                                                                    <i className="fas fa-magic me-1"></i>Generate Otomatis dari Bank Kuis
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="d-flex flex-column gap-1 mt-1">
+                                                                {quizForm.blueprint_rules.map((rule, rIdx) => (
+                                                                    <div key={rule.rule_id || rIdx} className="p-1.5 px-2 border rounded bg-white d-flex align-items-center gap-2 flex-wrap flex-sm-nowrap">
+                                                                        <span className="badge bg-secondary-subtle text-dark px-1.5 py-0.5" style={{ fontSize: "0.7rem", minWidth: "48px" }}>
+                                                                            Slot #{rIdx + 1}
+                                                                        </span>
+                                                                        <div className="d-flex align-items-center gap-1">
+                                                                            <span className="text-muted" style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>No.</span>
+                                                                            <input
+                                                                                type="number"
+                                                                                min="1"
+                                                                                className="form-control form-control-sm text-center py-0 px-1"
+                                                                                style={{ width: "48px", height: "26px", fontSize: "0.78rem" }}
+                                                                                value={rule.start_num || 1}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "start_num", e.target.value)}
+                                                                            />
+                                                                            <span className="text-muted">-</span>
+                                                                            <input
+                                                                                type="number"
+                                                                                min="1"
+                                                                                className="form-control form-control-sm text-center py-0 px-1"
+                                                                                style={{ width: "48px", height: "26px", fontSize: "0.78rem" }}
+                                                                                value={rule.end_num || 2}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "end_num", e.target.value)}
+                                                                            />
+                                                                        </div>
+                                                                        <div className="flex-grow-1">
+                                                                            <select
+                                                                                className="form-select form-select-sm py-0 px-2"
+                                                                                style={{ height: "26px", fontSize: "0.76rem" }}
+                                                                                value={rule.source_quiz_id || rule.quiz_id || ""}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "source_quiz_id", e.target.value)}
+                                                                            >
+                                                                                <option value="">-- Pilih Bank Kuis Asal --</option>
+                                                                                {candidateSourceQuizzes.map((qItem, qIdx) => (
+                                                                                    <option key={qItem.quiz_id || qItem.id || qIdx} value={qItem.quiz_id || qItem.id}>
+                                                                                        {qItem.title} ({qItem.total_questions || qItem.questions_count || qItem.questions?.length || 0} Soal di Bank)
+                                                                                    </option>
+                                                                                ))}
+                                                                            </select>
+                                                                        </div>
+                                                                        <span className="badge bg-teal-subtle text-teal border px-1.5 py-0.5 text-nowrap" style={{ fontSize: "0.7rem" }}>
+                                                                            <i className="fas fa-dice me-1"></i>{rule.question_count || (Math.max(1, (rule.end_num || 1) - (rule.start_num || 1) + 1))} Acak
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn btn-xs btn-outline-danger p-0 d-flex align-items-center justify-content-center"
+                                                                            style={{ width: "24px", height: "24px", minWidth: "24px" }}
+                                                                            onClick={() => removeBlueprintRule(rIdx)}
+                                                                            title="Hapus Aturan Ini"
+                                                                        >
+                                                                            <i className="fas fa-times" style={{ fontSize: "0.7rem" }}></i>
+                                                                        </button>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
                                             <div className="quiz-modal-footer">
                                                 <button
@@ -6184,6 +6883,18 @@ function AdminCourseEdit() {
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    )}
+
+                    {/* TAB 6: EDITOR SERTIFIKAT KURSUS */}
+                    {activeTab === "certificate" && (
+                        <div className="ace-certificate-tab-wrapper">
+                            <CourseCertificateStudio
+                                courseId={course_id}
+                                courseData={course}
+                                isAdmin={true}
+                                isEmbedded={true}
+                            />
                         </div>
                     )}
                 </div>

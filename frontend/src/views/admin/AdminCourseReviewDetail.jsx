@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import apiInstance from "../../utils/axios";
 import Toast from "../plugin/Toast";
@@ -6,9 +7,10 @@ import Swal from "sweetalert2";
 import Footer from "../partials/Footer";
 import AdminHeader from "../partials/AdminHeader";
 import { getImageUrl, getLevelText, calculateCourseJP } from "../../utils/courseUtils";
-import { DEFAULT_IMAGE_URL, DEFAULT_AVATAR_URL, getMediaUrl } from "../../utils/constants";
+import { DEFAULT_IMAGE_URL, DEFAULT_AVATAR_URL, getMediaUrl, getApiUrl } from "../../utils/constants";
 import PptxRenderer from "../../components/Common/PptxRenderer";
 import PdfRenderer from "../../components/Common/PdfRenderer";
+import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
 import "./AdminCourseReviewDetail.css";
 
 /**
@@ -222,20 +224,32 @@ function AdminCourseReviewDetail() {
 
     const [loading, setLoading] = useState(true);
     const [course, setCourse] = useState(null);
-    const [activeTab, setActiveTab] = useState("curriculum"); // 'curriculum' | 'quizzes' | 'games' | 'overview' | 'all'
+    const [activeTab, setActiveTab] = useState("curriculum"); // 'curriculum' | 'quizzes' | 'games' | 'certificate' | 'overview' | 'all'
     const [expandedSections, setExpandedSections] = useState({});
     const [expandedQuizzes, setExpandedQuizzes] = useState({});
     const [expandedGames, setExpandedGames] = useState({});
     const [approving, setApproving] = useState(false);
     const [showIntroVideoInline, setShowIntroVideoInline] = useState(false);
     const [expandedLecturePreview, setExpandedLecturePreview] = useState({});
+    const [fullscreenWebUrl, setFullscreenWebUrl] = useState(null);
 
-    // Close inline video / lecture preview on Escape key
+    // Certificate Review States
+    const [certTemplateData, setCertTemplateData] = useState(null);
+    const [certLoading, setCertLoading] = useState(false);
+    const [certActivePage, setCertActivePage] = useState(1);
+    const [certPreviewScale, setCertPreviewScale] = useState(0.48);
+    const [downloadingCertPptx, setDownloadingCertPptx] = useState(false);
+    const [certFullscreen, setCertFullscreen] = useState(false);
+    const certStageRef = useRef(null);
+    const certCardRef = useRef(null);
+
+    // Close inline video / lecture preview / web fullscreen on Escape key
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === "Escape") {
                 setShowIntroVideoInline(false);
                 setExpandedLecturePreview({});
+                setFullscreenWebUrl(null);
             }
         };
         window.addEventListener("keydown", handleKeyDown);
@@ -244,6 +258,7 @@ function AdminCourseReviewDetail() {
 
     useEffect(() => {
         fetchCourseDetail();
+        fetchCertificateTemplate();
     }, [course_id]);
 
     const fetchCourseDetail = async () => {
@@ -279,6 +294,123 @@ function AdminCourseReviewDetail() {
             setLoading(false);
         }
     };
+
+    const fetchCertificateTemplate = async () => {
+        try {
+            setCertLoading(true);
+            const response = await apiInstance.get(`teacher/course/${course_id}/certificate-template/`);
+            console.log("[AdminCourseReviewDetail] Certificate Template Data:", response.data);
+            setCertTemplateData(response.data);
+        } catch (error) {
+            console.error("Error fetching certificate template:", error);
+        } finally {
+            setCertLoading(false);
+        }
+    };
+
+    const handleDownloadCertPptx = async () => {
+        try {
+            setDownloadingCertPptx(true);
+            const response = await apiInstance.get(`teacher/course/${course_id}/certificate-template/download-pptx/`, {
+                responseType: 'blob'
+            });
+            const blob = new Blob([response.data], {
+                type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+            });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            const safeTitle = course?.title ? course.title.replace(/[^a-zA-Z0-9_-]/g, '_') : course_id;
+            a.download = `Master_Sertifikat_${safeTitle}.pptx`;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+            Toast().fire({
+                icon: "success",
+                title: "Unduh Berhasil",
+                text: "Master template PPTX sertifikat kursus berhasil diunduh."
+            });
+        } catch (err) {
+            console.error("Download PPTX error:", err);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal Mengunduh PPTX",
+                text: "Master PPTX belum tersedia atau terjadi kesalahan saat generate berkas."
+            });
+        } finally {
+            setDownloadingCertPptx(false);
+        }
+    };
+
+    const handleFitCertScale = useCallback(() => {
+        if (certStageRef.current) {
+            const availableWidth = certStageRef.current.clientWidth - 40;
+            const availableHeight = certStageRef.current.clientHeight - 40;
+            const scaleX = availableWidth / 1414;
+            const scaleY = availableHeight / 1000;
+            let bestScale = Math.min(scaleX, scaleY > 0 ? scaleY : scaleX);
+            bestScale = Math.max(0.22, Math.min(1.0, +bestScale.toFixed(2)));
+            setCertPreviewScale(bestScale);
+        } else {
+            setCertPreviewScale(0.48);
+        }
+    }, []);
+
+    const toggleCertFullscreen = () => {
+        if (!certCardRef.current) return;
+        if (!document.fullscreenElement) {
+            certCardRef.current.requestFullscreen().then(() => {
+                setCertFullscreen(true);
+                setTimeout(() => handleFitCertScale(), 150);
+            }).catch(err => {
+                console.error("Fullscreen error:", err);
+            });
+        } else {
+            document.exitFullscreen().then(() => {
+                setCertFullscreen(false);
+                setTimeout(() => handleFitCertScale(), 150);
+            }).catch(err => {
+                console.error("Exit fullscreen error:", err);
+            });
+        }
+    };
+
+    // Fullscreen change listener
+    useEffect(() => {
+        const handleFullscreenChange = () => {
+            const active = !!document.fullscreenElement;
+            setCertFullscreen(active);
+            setTimeout(() => handleFitCertScale(), 150);
+        };
+        document.addEventListener("fullscreenchange", handleFullscreenChange);
+        return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    }, [handleFitCertScale]);
+
+    const effectiveTemplateConfig = useMemo(() => {
+        if (!certTemplateData) return null;
+        return certTemplateData.effective_template || (certTemplateData.use_system_default ? certTemplateData.system_default : certTemplateData.template) || null;
+    }, [certTemplateData]);
+
+    const dummyCertificate = useMemo(() => {
+        if (!course) return null;
+        const computedJP = calculateCourseJP(course?.curriculum) || course?.total_jam_pelatihan || 4;
+        return {
+            id: 999,
+            certificate_id: "202736",
+            formatted_certificate_id: "KP.04/LMS/202736/DPDRI/XI/2026",
+            validation_token: "dpdri2026demo",
+            student_name: "Khairil Azmi Ashari, S.Kom",
+            student_nip: "199701182025061001",
+            student_position: "Penata Kelola Sistem dan Teknologi Informasi",
+            student_organization_unit: "Sekretariat Jenderal DPD RI",
+            course_title: course?.title || "Program Pelatihan Kompetensi Aparatur",
+            course_category: typeof course?.category === 'object' ? course.category?.title : (course?.category || "Teknis & Fungsional"),
+            instructor_name: course?.teacher?.full_name || "Instruktur Pengampu Kursus",
+            total_jp: computedJP,
+            date: "29 November 2026"
+        };
+    }, [course]);
 
     // Calculate real live metrics dynamically from raw data
     const liveStats = useMemo(() => {
@@ -335,6 +467,8 @@ function AdminCourseReviewDetail() {
                 const isItemPpt = !isItemScorm && !isItemVideo && (type === "presentation" || ['ppt', 'pptx', 'odp'].includes(ext) || fileLower.includes("docs.google.com/presentation"));
                 const isItemPdf = !isItemScorm && !isItemVideo && !isItemPpt && (type === "pdf" || ext === "pdf");
                 const isItemAud = !isItemScorm && !isItemVideo && !isItemPpt && !isItemPdf && (type === "audio" || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext));
+                const isItemDoc = !isItemScorm && !isItemVideo && !isItemPpt && !isItemPdf && !isItemAud && (type === "document" || ['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext));
+                const isItemWeb = !isItemScorm && !isItemVideo && !isItemPpt && !isItemPdf && !isItemAud && !isItemDoc && (type === "website" || type === "url" || type === "link" || Boolean(rawF && rawF.startsWith("http")));
 
                 if (isItemScorm) {
                     scormCount++;
@@ -359,11 +493,19 @@ function AdminCourseReviewDetail() {
         const quizzes = Array.isArray(course.quizzes) ? course.quizzes : [];
         const quizzesCount = Math.max(quizzes.length, curriculumQuizzesCount);
         let totalQuestions = 0;
+        let prePostCount = 0;
+        let randomBankCount = 0;
         quizzes.forEach((q) => {
             if (Array.isArray(q.questions)) {
                 totalQuestions += q.questions.length;
             } else if (q.total_questions) {
                 totalQuestions += Number(q.total_questions);
+            }
+            if (q.quiz_type === 'pre_post_test' || (Array.isArray(q.blueprint_rules) && q.blueprint_rules.length > 0)) {
+                prePostCount++;
+            }
+            if (q.quiz_type === 'quiz' && parseInt(q.question_display_count || 0) > 0) {
+                randomBankCount++;
             }
         });
 
@@ -411,6 +553,8 @@ function AdminCourseReviewDetail() {
             compliancePercent,
             quizzesCount,
             totalQuestions,
+            prePostCount,
+            randomBankCount,
             gamesCount,
             totalGameXP,
             featuresCount: course.features?.length || 0,
@@ -902,6 +1046,20 @@ function AdminCourseReviewDetail() {
                                     </button>
                                     <button
                                         type="button"
+                                        className={`nav-link ${activeTab === "certificate" ? "active" : ""}`}
+                                        onClick={() => {
+                                            setActiveTab("certificate");
+                                            setTimeout(() => handleFitCertScale(), 100);
+                                        }}
+                                    >
+                                        <i className="fas fa-certificate me-1"></i>
+                                        Sertifikat
+                                        <span className="badge ms-1" style={{ backgroundColor: "#fef3c7", color: "#b45309" }}>
+                                            {effectiveTemplateConfig?.page_count === 2 ? "2 Hal" : "1 Hal"}
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
                                         className={`nav-link ${activeTab === "overview" ? "active" : ""}`}
                                         onClick={() => setActiveTab("overview")}
                                     >
@@ -1017,6 +1175,12 @@ function AdminCourseReviewDetail() {
                                                                             const itemTitle = lecture.title || targetQuiz?.title || (isQuiz ? "Kuis" : "Materi");
                                                                             const itemDescription = lecture.description || targetQuiz?.description || "";
                                                                             const questionCount = targetQuiz?.questions?.length || targetQuiz?.total_questions || targetQuiz?.question_count || 0;
+                                                                            const isPrePost = lecture.item_type === "pre_test" || lecture.item_type === "post_test" || targetQuiz?.quiz_type === "pre_post_test" || (itemTitle && (itemTitle.toLowerCase().includes("pre-test") || itemTitle.toLowerCase().includes("post-test") || itemTitle.toLowerCase().includes("pre test") || itemTitle.toLowerCase().includes("post test")));
+                                                                            const isPreTest = lecture.item_type === "pre_test" || (isPrePost && itemTitle?.toLowerCase().includes("pre"));
+                                                                            const isPostTest = lecture.item_type === "post_test" || (isPrePost && itemTitle?.toLowerCase().includes("post"));
+                                                                            const blueprintRules = Array.isArray(targetQuiz?.blueprint_rules) ? targetQuiz.blueprint_rules : [];
+                                                                            const questionDisplayCount = parseInt(targetQuiz?.question_display_count || 0);
+                                                                            const hasRandomBank = !isPrePost && questionDisplayCount > 0 && questionCount > 0;
 
                                                                             const rawFile = lecture.file || lecture.youtubeLink || lecture.gdriveLink || lecture.uploadedFile || "";
                                                                             const fileUrl = rawFile.startsWith("http") || rawFile.startsWith("blob:") || rawFile.startsWith("data:")
@@ -1065,6 +1229,13 @@ function AdminCourseReviewDetail() {
                                                                                 ['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)
                                                                             );
 
+                                                                            const isWebLink = !isQuiz && !isScorm && !isVideo && !isPresentation && !isPdf && !isAudio && !isWordDoc && (
+                                                                                fileType === "website" ||
+                                                                                fileType === "url" ||
+                                                                                fileType === "link" ||
+                                                                                Boolean(rawFile && rawFile.startsWith("http"))
+                                                                            );
+
                                                                             const durText = formatLectureDuration(lecture);
 
                                                                             return (
@@ -1093,13 +1264,45 @@ function AdminCourseReviewDetail() {
                                                                                             {/* Media Type Badge */}
                                                                                             {isQuiz ? (
                                                                                                 <>
-                                                                                                    <span className="badge small py-1" style={{ backgroundColor: "#fffbeb", color: "#b45309", border: "1px solid #fde68a" }}>
-                                                                                                        <i className="fas fa-clipboard-check me-1"></i> Kuis
-                                                                                                    </span>
-                                                                                                    <span className="badge bg-light text-dark border small py-1">
-                                                                                                        <i className="fas fa-question-circle text-warning me-1"></i> {questionCount} Soal
-                                                                                                    </span>
-                                                                                                    {targetQuiz?.passing_score && (
+                                                                                                    {isPreTest ? (
+                                                                                                        <span className="badge small py-1" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe" }}>
+                                                                                                            <i className="fas fa-graduation-cap me-1"></i> Pre-Test
+                                                                                                        </span>
+                                                                                                    ) : isPostTest ? (
+                                                                                                        <span className="badge small py-1" style={{ backgroundColor: "#e0f2fe", color: "#0369a1", border: "1px solid #bae6fd" }}>
+                                                                                                            <i className="fas fa-user-graduate me-1"></i> Post-Test
+                                                                                                        </span>
+                                                                                                    ) : isPrePost ? (
+                                                                                                        <span className="badge small py-1" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe" }}>
+                                                                                                            <i className="fas fa-graduation-cap me-1"></i> Pre/Post-Test
+                                                                                                        </span>
+                                                                                                    ) : (
+                                                                                                        <span className="badge small py-1" style={{ backgroundColor: "#fffbeb", color: "#b45309", border: "1px solid #fde68a" }}>
+                                                                                                            <i className="fas fa-clipboard-check me-1"></i> Kuis Modul
+                                                                                                        </span>
+                                                                                                    )}
+
+                                                                                                    {isPrePost ? (
+                                                                                                        blueprintRules.length > 0 ? (
+                                                                                                            <span className="badge small py-1" style={{ backgroundColor: "#fdf4ff", color: "#a21caf", border: "1px solid #f5d0fe" }} title={`Soal diundi acak dari ${blueprintRules.length} modul kuis sumber`}>
+                                                                                                                <i className="fas fa-random me-1"></i> Blueprint ({blueprintRules.length} Modul)
+                                                                                                            </span>
+                                                                                                        ) : (
+                                                                                                            <span className="badge bg-warning-subtle text-warning border small py-1" title="Pre/Post-Test ini belum memiliki konfigurasi blueprint bank modul">
+                                                                                                                <i className="fas fa-exclamation-triangle me-1"></i> Tanpa Blueprint
+                                                                                                            </span>
+                                                                                                        )
+                                                                                                    ) : hasRandomBank ? (
+                                                                                                        <span className="badge small py-1" style={{ backgroundColor: "#ccfbf1", color: "#0f766e", border: "1px solid #99f6e4" }} title={`Sistem Bank Soal Acak: menyajikan ${questionDisplayCount} butir acak dari total ${questionCount} soal di bank`}>
+                                                                                                            <i className="fas fa-dice me-1"></i> Acak: {questionDisplayCount} / {questionCount} Soal
+                                                                                                        </span>
+                                                                                                    ) : (
+                                                                                                        <span className="badge bg-light text-dark border small py-1">
+                                                                                                            <i className="fas fa-question-circle text-warning me-1"></i> {questionCount} Soal
+                                                                                                        </span>
+                                                                                                    )}
+
+                                                                                                    {targetQuiz?.passing_score !== undefined && (
                                                                                                         <span className="badge bg-light text-secondary border small py-1" title="Nilai Kelulusan Minimum">
                                                                                                             <i className="fas fa-award text-success me-1"></i> Min Skor: {Number(targetQuiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1')}
                                                                                                         </span>
@@ -1133,6 +1336,10 @@ function AdminCourseReviewDetail() {
                                                                                             ) : isWordDoc ? (
                                                                                                 <span className="badge small py-1" style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe" }}>
                                                                                                     <i className="fas fa-file-word me-1"></i> Naskah / Dokumen
+                                                                                                </span>
+                                                                                            ) : isWebLink ? (
+                                                                                                <span className="badge small py-1" style={{ backgroundColor: "#f8fafc", color: "#334155", border: "1px solid #cbd5e1" }}>
+                                                                                                    <i className="fas fa-globe me-1 text-primary"></i> Halaman Web
                                                                                                 </span>
                                                                                             ) : (
                                                                                                 <span className="badge bg-light text-secondary border small py-1">
@@ -1261,7 +1468,31 @@ function AdminCourseReviewDetail() {
                                                                                                         </button>
                                                                                                     )}
 
-                                                                                                    {rawFile && (
+                                                                                                    {isWebLink && rawFile && (
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            className={`btn btn-xs ${isPreviewOpen ? "btn-secondary text-white" : "btn-outline-secondary"}`}
+                                                                                                            onClick={() => toggleLecturePreview(lectureId)}
+                                                                                                            style={{ fontSize: "0.75rem", padding: "2px 8px" }}
+                                                                                                            title={isPreviewOpen ? "Tutup Pratinjau Halaman Web" : "Buka Pratinjau Halaman Web"}
+                                                                                                        >
+                                                                                                            <i className={`fas ${isPreviewOpen ? "fa-eye-slash" : "fa-globe"} me-1 text-primary`}></i>
+                                                                                                            {isPreviewOpen ? "Tutup" : "Pratinjau"}
+                                                                                                        </button>
+                                                                                                    )}
+
+                                                                                                    {isWebLink ? (
+                                                                                                        <a
+                                                                                                            href={fileUrl}
+                                                                                                            target="_blank"
+                                                                                                            rel="noopener noreferrer"
+                                                                                                            className="btn btn-xs btn-outline-primary"
+                                                                                                            style={{ fontSize: "0.75rem", padding: "2px 8px" }}
+                                                                                                            title="Buka tautan website langsung di tab baru"
+                                                                                                        >
+                                                                                                            <i className="fas fa-external-link-alt me-1"></i> Tab Baru
+                                                                                                        </a>
+                                                                                                    ) : rawFile ? (
                                                                                                         <a
                                                                                                             href={fileUrl}
                                                                                                             target="_blank"
@@ -1273,7 +1504,7 @@ function AdminCourseReviewDetail() {
                                                                                                         >
                                                                                                             <i className="fas fa-download me-1"></i> Unduh
                                                                                                         </a>
-                                                                                                    )}
+                                                                                                    ) : null}
                                                                                                 </>
                                                                                             )}
                                                                                         </div>
@@ -1607,14 +1838,90 @@ function AdminCourseReviewDetail() {
                                                                                         </div>
                                                                                     )}
 
+                                                                                    {/* Inline Website / Web Link Preview Box */}
+                                                                                    {isPreviewOpen && isWebLink && rawFile && (
+                                                                                        <div className="acrd-lecture-preview-box acrd-web-preview-box mt-2 p-2 rounded bg-white border border-secondary-subtle shadow-sm">
+                                                                                            <div className="bg-light px-2.5 py-1.5 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 rounded-top">
+                                                                                                <div className="d-flex align-items-center gap-1.5 overflow-hidden me-2">
+                                                                                                    <span className="badge bg-secondary-subtle text-dark border py-1 px-1.5" style={{ fontSize: "10px" }}>
+                                                                                                        <i className="fas fa-globe me-1 text-primary"></i>Halaman Web
+                                                                                                    </span>
+                                                                                                    <strong className="small text-dark text-truncate" style={{ maxWidth: "340px", fontSize: "0.8rem" }}>
+                                                                                                        {lecture.title || "Materi Halaman Web"}
+                                                                                                    </strong>
+                                                                                                    <span className="small text-muted font-monospace text-truncate d-none d-md-inline" style={{ maxWidth: "300px", fontSize: "0.75rem" }} title={fileUrl}>
+                                                                                                        ({fileUrl})
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                                <div className="d-flex align-items-center gap-1">
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        className="btn btn-xs btn-outline-secondary py-0.5 px-2 d-inline-flex align-items-center gap-1"
+                                                                                                        style={{ fontSize: "0.725rem" }}
+                                                                                                        onClick={() => setFullscreenWebUrl({ url: fileUrl, title: lecture.title })}
+                                                                                                        title="Tampilkan Pratinjau Layar Penuh"
+                                                                                                    >
+                                                                                                        <i className="fas fa-expand"></i>
+                                                                                                        <span>Layar Penuh</span>
+                                                                                                    </button>
+                                                                                                    <a
+                                                                                                        href={fileUrl}
+                                                                                                        target="_blank"
+                                                                                                        rel="noopener noreferrer"
+                                                                                                        className="btn btn-xs btn-outline-primary py-0.5 px-2 d-inline-flex align-items-center gap-1"
+                                                                                                        style={{ fontSize: "0.725rem" }}
+                                                                                                        title="Buka tautan web di tab baru"
+                                                                                                    >
+                                                                                                        <i className="fas fa-external-link-alt"></i>
+                                                                                                        <span>Tab Baru</span>
+                                                                                                    </a>
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        className="btn btn-xs btn-secondary py-0.5 px-2 d-inline-flex align-items-center gap-1"
+                                                                                                        style={{ fontSize: "0.725rem" }}
+                                                                                                        onClick={() => toggleLecturePreview(lectureId)}
+                                                                                                        title="Tutup Pratinjau"
+                                                                                                    >
+                                                                                                        <i className="fas fa-times"></i>
+                                                                                                        <span>Tutup</span>
+                                                                                                    </button>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div className="position-relative rounded-bottom overflow-hidden border" style={{ height: "480px", backgroundColor: "#f8fafc" }}>
+                                                                                                <iframe
+                                                                                                    src={getApiUrl(`course/web-preview/?url=${encodeURIComponent(fileUrl)}`)}
+                                                                                                    title={lecture.title || "Pratinjau Halaman Web"}
+                                                                                                    className="w-100 h-100 border-0"
+                                                                                                    sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads"
+                                                                                                    allow="fullscreen"
+                                                                                                    loading="lazy"
+                                                                                                />
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    )}
+
                                                                                     {/* Inline Quiz Question List Preview */}
                                                                                     {isPreviewOpen && isQuiz && (
                                                                                         <div className="acrd-lecture-preview-box acrd-quiz-preview-box mt-2 p-3 rounded bg-white border border-warning-subtle shadow-sm">
                                                                                             <div className="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
                                                                                                 <div className="d-flex align-items-center gap-2">
-                                                                                                    <span className="badge" style={{ backgroundColor: "#fffbeb", color: "#b45309", border: "1px solid #fde68a", fontSize: "0.75rem" }}>
-                                                                                                        <i className="fas fa-clipboard-check me-1"></i> Pratinjau Kuis
-                                                                                                    </span>
+                                                                                                    {isPreTest ? (
+                                                                                                        <span className="badge" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "0.75rem" }}>
+                                                                                                            <i className="fas fa-graduation-cap me-1"></i> Pratinjau Pre-Test
+                                                                                                        </span>
+                                                                                                    ) : isPostTest ? (
+                                                                                                        <span className="badge" style={{ backgroundColor: "#e0f2fe", color: "#0369a1", border: "1px solid #bae6fd", fontSize: "0.75rem" }}>
+                                                                                                            <i className="fas fa-user-graduate me-1"></i> Pratinjau Post-Test
+                                                                                                        </span>
+                                                                                                    ) : isPrePost ? (
+                                                                                                        <span className="badge" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "0.75rem" }}>
+                                                                                                            <i className="fas fa-graduation-cap me-1"></i> Pratinjau Pre/Post-Test
+                                                                                                        </span>
+                                                                                                    ) : (
+                                                                                                        <span className="badge" style={{ backgroundColor: "#fffbeb", color: "#b45309", border: "1px solid #fde68a", fontSize: "0.75rem" }}>
+                                                                                                            <i className="fas fa-clipboard-check me-1"></i> Pratinjau Kuis Modul
+                                                                                                        </span>
+                                                                                                    )}
                                                                                                     <strong className="small text-dark text-truncate" style={{ maxWidth: "340px" }}>
                                                                                                         {itemTitle}
                                                                                                     </strong>
@@ -1639,6 +1946,60 @@ function AdminCourseReviewDetail() {
                                                                                                 <div className="alert alert-light border small py-2 px-3 mb-2 text-muted">
                                                                                                     <i className="fas fa-info-circle text-warning me-1"></i>
                                                                                                     <strong>Petunjuk:</strong> {itemDescription}
+                                                                                                </div>
+                                                                                            )}
+
+                                                                                            {/* Informative Alert for Pre/Post-Test with Blueprint Rules */}
+                                                                                            {isPrePost && (
+                                                                                                <div className="alert border small py-2 px-3 mb-2" style={{ backgroundColor: "#fdf4ff", borderColor: "#f5d0fe", color: "#7e22ce" }}>
+                                                                                                    <div className="d-flex align-items-center gap-1 mb-1 fw-bold">
+                                                                                                        <i className="fas fa-random text-purple"></i>
+                                                                                                        <span>Sistem Blueprint: Soal Acak Diambil Dari Bank Kuis Modul Lain</span>
+                                                                                                    </div>
+                                                                                                    <p className="mb-1 text-muted" style={{ fontSize: "0.8rem" }}>
+                                                                                                        Peserta yang mengerjakan ujian ini akan menerima kombinasi butir soal yang diundi otomatis dari bank kuis modul materi berdasarkan aturan <em>blueprint</em>:
+                                                                                                    </p>
+                                                                                                    {blueprintRules.length > 0 ? (
+                                                                                                        <div className="table-responsive mt-1">
+                                                                                                            <table className="table table-sm table-bordered mb-0 bg-white" style={{ fontSize: "0.75rem" }}>
+                                                                                                                <thead className="table-light">
+                                                                                                                    <tr>
+                                                                                                                        <th style={{ width: "35px" }} className="text-center">No</th>
+                                                                                                                        <th>Sumber Modul Kuis</th>
+                                                                                                                        <th className="text-center" style={{ width: "120px" }}>Nomor Soal Ujian</th>
+                                                                                                                        <th className="text-center" style={{ width: "110px" }}>Jumlah Diambil</th>
+                                                                                                                    </tr>
+                                                                                                                </thead>
+                                                                                                                <tbody>
+                                                                                                                    {blueprintRules.map((rule, rIdx) => (
+                                                                                                                        <tr key={rule.rule_id || rIdx}>
+                                                                                                                            <td className="text-center">{rIdx + 1}</td>
+                                                                                                                            <td className="fw-medium text-dark">{rule.source_quiz_title || `Kuis ID: ${rule.source_quiz_id}`}</td>
+                                                                                                                            <td className="text-center font-monospace">Soal {rule.start_num} - {rule.end_num}</td>
+                                                                                                                            <td className="text-center fw-bold text-teal">{rule.question_count || (parseInt(rule.end_num) - parseInt(rule.start_num) + 1)} Soal</td>
+                                                                                                                        </tr>
+                                                                                                                    ))}
+                                                                                                                </tbody>
+                                                                                                            </table>
+                                                                                                        </div>
+                                                                                                    ) : (
+                                                                                                        <div className="alert alert-warning py-1 px-2 mb-0 mt-1 small">
+                                                                                                            <i className="fas fa-exclamation-triangle me-1"></i> Perhatian: Belum ada aturan blueprint yang ditautkan ke bank kuis modul untuk ujian ini.
+                                                                                                        </div>
+                                                                                                    )}
+                                                                                                </div>
+                                                                                            )}
+
+                                                                                            {/* Informative Alert for Quiz with Random Question Bank */}
+                                                                                            {!isPrePost && hasRandomBank && (
+                                                                                                <div className="alert border small py-2 px-3 mb-2" style={{ backgroundColor: "#f0fdfa", borderColor: "#ccfbf1", color: "#0f766e" }}>
+                                                                                                    <div className="d-flex align-items-center gap-1 mb-1 fw-bold">
+                                                                                                        <i className="fas fa-dice text-teal"></i>
+                                                                                                        <span>Sistem Bank Soal Acak ({questionDisplayCount} Tampil dari {questionCount} Total Bank)</span>
+                                                                                                    </div>
+                                                                                                    <p className="mb-0 text-muted" style={{ fontSize: "0.8rem" }}>
+                                                                                                        Daftar di bawah ini merupakan <strong>seluruh bank soal ({questionCount} butir)</strong> yang disiapkan instruktur. Ketika peserta memulai kuis, sistem LMS akan mengundi dan menyajikan <strong>{questionDisplayCount} butir soal secara acak</strong> kepada masing-masing peserta.
+                                                                                                    </p>
                                                                                                 </div>
                                                                                             )}
 
@@ -1683,6 +2044,10 @@ function AdminCourseReviewDetail() {
                                                                                                             )}
                                                                                                         </div>
                                                                                                     ))}
+                                                                                                </div>
+                                                                                            ) : isPrePost ? (
+                                                                                                <div className="text-center py-3 text-muted small fst-italic bg-light rounded border">
+                                                                                                    <i className="fas fa-info-circle me-1 text-primary"></i> Butir soal ujian ini ditarik dinamis dari modul kuis sumber berdasarkan aturan blueprint saat peserta memulai ujian.
                                                                                                 </div>
                                                                                             ) : (
                                                                                                 <div className="text-center py-3 text-muted small fst-italic">
@@ -1772,6 +2137,13 @@ function AdminCourseReviewDetail() {
                                                 const quizId = quiz.quiz_id || quiz.id || `quiz-${qIdx}`;
                                                 const isExpanded = !!expandedQuizzes[quizId];
                                                 const qCount = quiz.questions?.length || quiz.total_questions || 0;
+                                                const isPrePost = quiz.quiz_type === "pre_post_test" || quiz.title?.toLowerCase().includes("pre-test") || quiz.title?.toLowerCase().includes("post-test") || quiz.title?.toLowerCase().includes("pre test") || quiz.title?.toLowerCase().includes("post test");
+                                                const isPreTest = isPrePost && quiz.title?.toLowerCase().includes("pre");
+                                                const isPostTest = isPrePost && quiz.title?.toLowerCase().includes("post");
+                                                const blueprintRules = Array.isArray(quiz.blueprint_rules) ? quiz.blueprint_rules : [];
+                                                const questionDisplayCount = parseInt(quiz.question_display_count || 0);
+                                                const hasRandomBank = quiz.quiz_type === "quiz" && questionDisplayCount > 0 && qCount > 0;
+                                                const totalBlueprintQuestions = blueprintRules.reduce((sum, r) => sum + (parseInt(r.question_count) || (parseInt(r.end_num) - parseInt(r.start_num) + 1) || 0), 0);
 
                                                 return (
                                                     <div key={quizId} className="acrd-quiz-block mb-2">
@@ -1782,17 +2154,48 @@ function AdminCourseReviewDetail() {
                                                             tabIndex={0}
                                                         >
                                                             <div className="d-flex align-items-center gap-2 flex-grow-1 overflow-hidden">
-                                                                <span className="badge bg-teal text-white fw-bold" style={{ fontSize: "0.7rem" }}>
-                                                                    Kuis {qIdx + 1}
-                                                                </span>
+                                                                {isPreTest ? (
+                                                                    <span className="badge" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "0.7rem" }}>
+                                                                        <i className="fas fa-graduation-cap me-1"></i> Pre-Test
+                                                                    </span>
+                                                                ) : isPostTest ? (
+                                                                    <span className="badge" style={{ backgroundColor: "#e0f2fe", color: "#0369a1", border: "1px solid #bae6fd", fontSize: "0.7rem" }}>
+                                                                        <i className="fas fa-user-graduate me-1"></i> Post-Test
+                                                                    </span>
+                                                                ) : isPrePost ? (
+                                                                    <span className="badge" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "0.7rem" }}>
+                                                                        <i className="fas fa-graduation-cap me-1"></i> Pre/Post-Test
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="badge bg-teal text-white fw-bold" style={{ fontSize: "0.7rem" }}>
+                                                                        Kuis {qIdx + 1}
+                                                                    </span>
+                                                                )}
                                                                 <strong className="acrd-quiz-title text-truncate">
                                                                     {quiz.title || "Kuis Tanpa Judul"}
                                                                 </strong>
                                                             </div>
                                                             <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                                                                <span className="badge bg-light text-dark border small">
-                                                                    <i className="fas fa-question-circle text-teal me-1"></i> {qCount} Soal
-                                                                </span>
+                                                                {isPrePost ? (
+                                                                    blueprintRules.length > 0 ? (
+                                                                        <span className="badge small py-1" style={{ backgroundColor: "#fdf4ff", color: "#a21caf", border: "1px solid #f5d0fe" }} title={`Soal diundi acak dari ${blueprintRules.length} modul kuis sumber`}>
+                                                                            <i className="fas fa-random me-1"></i> Blueprint ({blueprintRules.length} Modul Sumber)
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="badge bg-warning-subtle text-warning border small py-1" title="Belum ada blueprint modul kuis sumber">
+                                                                            <i className="fas fa-exclamation-triangle me-1"></i> Tanpa Blueprint
+                                                                        </span>
+                                                                    )
+                                                                ) : hasRandomBank ? (
+                                                                    <span className="badge small py-1" style={{ backgroundColor: "#ccfbf1", color: "#0f766e", border: "1px solid #99f6e4" }} title={`Sistem Bank Soal Acak: menyajikan ${questionDisplayCount} butir acak dari total ${qCount} bank soal`}>
+                                                                        <i className="fas fa-dice me-1"></i> Bank Acak: {questionDisplayCount} / {qCount} Soal
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="badge bg-light text-dark border small">
+                                                                        <i className="fas fa-question-circle text-teal me-1"></i> {qCount} Soal
+                                                                    </span>
+                                                                )}
+
                                                                 {quiz.is_active !== undefined && (
                                                                     <span className={`badge ${quiz.is_active ? "bg-success-subtle text-success border border-success-subtle" : "bg-light text-muted border"} small`}>
                                                                         {quiz.is_active ? "Aktif" : "Nonaktif"}
@@ -1804,6 +2207,31 @@ function AdminCourseReviewDetail() {
 
                                                         {isExpanded && (
                                                             <div className="acrd-quiz-body">
+                                                                {/* Quiz Meta Badges Row */}
+                                                                <div className="acrd-quiz-meta-row mb-2">
+                                                                    <span className="acrd-quiz-meta-item">
+                                                                        <i className={`fas ${isPrePost ? "fa-graduation-cap text-purple" : "fa-clipboard-check text-teal"}`}></i>
+                                                                        <span><strong>Tipe:</strong> {isPreTest ? "Pre-Test" : isPostTest ? "Post-Test" : isPrePost ? "Pre/Post-Test" : "Kuis Modul"}</span>
+                                                                    </span>
+                                                                    <span className="acrd-quiz-meta-item">
+                                                                        <i className={`fas ${quiz.presentation_mode === "random" ? "fa-random text-primary" : "fa-sort-numeric-down text-secondary"}`}></i>
+                                                                        <span><strong>Penyajian:</strong> {quiz.presentation_mode === "random" ? "Soal Diacak" : "Sesuai Urutan"}</span>
+                                                                    </span>
+                                                                    <span className="acrd-quiz-meta-item">
+                                                                        <i className={`fas ${quiz.scoring_mode === "weighted" ? "fa-balance-scale text-warning-emphasis" : "fa-check-double text-success"}`}></i>
+                                                                        <span><strong>Penilaian:</strong> {quiz.scoring_mode === "weighted" ? "Bobot Poin" : "Standar (Jumlah Benar)"}</span>
+                                                                    </span>
+                                                                    <span className="acrd-quiz-meta-item">
+                                                                        <i className="fas fa-award text-warning"></i>
+                                                                        <span><strong>Min Kelulusan:</strong> Skor {quiz.passing_score !== undefined ? Number(quiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1') : 70}</span>
+                                                                    </span>
+                                                                    <span className="acrd-quiz-meta-item">
+                                                                        <i className="fas fa-clock text-info"></i>
+                                                                        <span><strong>Durasi:</strong> {quiz.duration_minutes ? `${quiz.duration_minutes} Menit` : "Tanpa Batas Waktu"}</span>
+                                                                    </span>
+                                                                </div>
+
+                                                                {/* Description / Instructions */}
                                                                 {quiz.description && (
                                                                     <div className="small text-muted p-2 rounded bg-light mb-2 border">
                                                                         <i className="fas fa-info-circle text-teal me-1"></i>
@@ -1811,8 +2239,98 @@ function AdminCourseReviewDetail() {
                                                                     </div>
                                                                 )}
 
+                                                                {/* Blueprint Box for Pre/Post-Test */}
+                                                                {isPrePost && (
+                                                                    <div className="p-3 mb-3 rounded-2 border" style={{ backgroundColor: "#fdf4ff", borderColor: "#f5d0fe" }}>
+                                                                        <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                <span className="badge" style={{ backgroundColor: "#9333ea", color: "#ffffff" }}>
+                                                                                    <i className="fas fa-random me-1"></i> Sistem Blueprint Soal Acak
+                                                                                </span>
+                                                                                <strong className="small" style={{ color: "#7e22ce" }}>
+                                                                                    Distribusi Soal Acak Pre/Post-Test Lintas Modul
+                                                                                </strong>
+                                                                            </div>
+                                                                            {blueprintRules.length > 0 && (
+                                                                                <span className="badge bg-white text-dark border small fw-bold">
+                                                                                    Total {totalBlueprintQuestions} Soal Diundi
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <p className="small text-muted mb-2">
+                                                                            Ujian ini memperoleh pertanyaan secara acak dari bank soal kuis-kuis modul lain. Setiap kali peserta memulai ujian, sistem akan mengacak dan mengambil butir pertanyaan berdasarkan aturan distribusi di bawah:
+                                                                        </p>
+                                                                        {blueprintRules.length > 0 ? (
+                                                                            <div className="table-responsive bg-white rounded border">
+                                                                                <table className="table table-sm table-hover mb-0" style={{ fontSize: "0.8rem" }}>
+                                                                                    <thead className="table-light">
+                                                                                        <tr>
+                                                                                            <th style={{ width: "40px" }} className="text-center">#</th>
+                                                                                            <th>Sumber Modul Kuis</th>
+                                                                                            <th className="text-center" style={{ width: "140px" }}>Nomor Soal Ujian</th>
+                                                                                            <th className="text-center" style={{ width: "130px" }}>Jumlah Butir Acak</th>
+                                                                                        </tr>
+                                                                                    </thead>
+                                                                                    <tbody>
+                                                                                        {blueprintRules.map((rule, idx) => (
+                                                                                            <tr key={rule.rule_id || idx}>
+                                                                                                <td className="text-center text-muted">{idx + 1}</td>
+                                                                                                <td>
+                                                                                                    <div className="fw-semibold text-dark">{rule.source_quiz_title || `Kuis ID #${rule.source_quiz_id}`}</div>
+                                                                                                    <span className="text-muted" style={{ fontSize: "0.7rem" }}>ID Kuis Sumber: {rule.source_quiz_id}</span>
+                                                                                                </td>
+                                                                                                <td className="text-center font-monospace">
+                                                                                                    <span className="badge bg-light text-dark border">
+                                                                                                        Soal {rule.start_num} - {rule.end_num}
+                                                                                                    </span>
+                                                                                                </td>
+                                                                                                <td className="text-center">
+                                                                                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle fw-bold">
+                                                                                                        {rule.question_count || (parseInt(rule.end_num) - parseInt(rule.start_num) + 1)} Butir
+                                                                                                    </span>
+                                                                                                </td>
+                                                                                            </tr>
+                                                                                        ))}
+                                                                                    </tbody>
+                                                                                </table>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <div className="alert alert-warning py-2 px-3 mb-0 small">
+                                                                                <i className="fas fa-exclamation-triangle me-1"></i>
+                                                                                <strong>Perhatian Admin:</strong> Belum ada aturan blueprint bank modul yang dikonfigurasi pada ujian ini. Peserta tidak akan menerima butir soal saat ujian dimulai sebelum blueprint diatur.
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                )}
+
+                                                                {/* Random Bank Box for Regular Modular Quiz */}
+                                                                {!isPrePost && hasRandomBank && (
+                                                                    <div className="p-3 mb-3 rounded-2 border" style={{ backgroundColor: "#f0fdfa", borderColor: "#ccfbf1" }}>
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-dice text-teal fs-5"></i>
+                                                                            <strong className="small" style={{ color: "#0f766e" }}>
+                                                                                Sistem Bank Soal Acak: Menyajikan {questionDisplayCount} Soal Tampil dari {qCount} Total Bank
+                                                                            </strong>
+                                                                        </div>
+                                                                        <p className="small text-muted mb-0">
+                                                                            Kuis modul ini memiliki total <strong>{qCount} butir pertanyaan</strong> di bank soal. Saat peserta memulai kuis, sistem LMS akan mengundi <strong>{questionDisplayCount} butir pertanyaan secara acak</strong> untuk dikerjakan. Seluruh bank soal ({qCount} butir) dapat direview oleh Admin di bawah ini.
+                                                                        </p>
+                                                                    </div>
+                                                                )}
+
+                                                                {/* Questions List */}
                                                                 {quiz.questions && quiz.questions.length > 0 ? (
                                                                     <div className="acrd-questions-list">
+                                                                        <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                            <span className="small text-muted fw-semibold">
+                                                                                <i className="fas fa-list-ol me-1"></i> Daftar Pertanyaan ({quiz.questions.length} Butir Soal Tersimpan):
+                                                                            </span>
+                                                                            {hasRandomBank && (
+                                                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle small">
+                                                                                    Diacak {questionDisplayCount} per Peserta
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
                                                                         {quiz.questions.map((question, quIdx) => (
                                                                             <div key={question.question_id || quIdx} className="acrd-question-card mb-2 p-2 rounded border bg-white">
                                                                                 <div className="d-flex align-items-start gap-2 mb-2">
@@ -1853,6 +2371,10 @@ function AdminCourseReviewDetail() {
                                                                                 )}
                                                                             </div>
                                                                         ))}
+                                                                    </div>
+                                                                ) : isPrePost ? (
+                                                                    <div className="text-center py-3 text-muted small fst-italic bg-light rounded border">
+                                                                        <i className="fas fa-info-circle me-1 text-primary"></i> Butir soal ujian ini ditarik dinamis dari modul kuis sumber berdasarkan aturan blueprint saat peserta memulai ujian.
                                                                     </div>
                                                                 ) : (
                                                                     <div className="text-center py-3 text-muted small fst-italic">
@@ -2059,6 +2581,238 @@ function AdminCourseReviewDetail() {
                                             <p className="small mb-0">Belum ada modul gamifikasi pada kursus ini.</p>
                                         </div>
                                     )}
+                                </div>
+                            )}
+
+                            {/* TAB: CERTIFICATE TEMPLATE REVIEW */}
+                            {(activeTab === "certificate" || activeTab === "all") && (
+                                <div className="acrd-card mb-3" ref={certCardRef}>
+                                    {/* Header */}
+                                    <div className="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom flex-wrap gap-2">
+                                        <div className="d-flex align-items-center gap-2">
+                                            <i className="fas fa-certificate text-warning fs-5"></i>
+                                            <div>
+                                                <h3 className="acrd-card-title mb-0">Template Sertifikat Kursus</h3>
+                                                <div className="d-flex align-items-center gap-2 mt-0.5 flex-wrap">
+                                                    {certTemplateData?.use_system_default ? (
+                                                        <span className="badge bg-primary-subtle text-primary border border-primary-subtle small">
+                                                            <i className="fas fa-shield-alt me-1"></i> Master Default Sistem Setjen DPD RI
+                                                        </span>
+                                                    ) : (
+                                                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle small">
+                                                            <i className="fas fa-paint-brush me-1"></i> Template Khusus Kursus (Kustom Instruktur)
+                                                        </span>
+                                                    )}
+                                                    <span className="badge bg-light text-dark border small">
+                                                        <i className="fas fa-file-alt me-1"></i> {effectiveTemplateConfig?.page_count === 2 ? "Format 2 Halaman (Depan + Transkrip Materi)" : "Format 1 Halaman (Depan Saja)"}
+                                                    </span>
+                                                    {effectiveTemplateConfig?.show_instructor_signature ? (
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle small">
+                                                            <i className="fas fa-signature me-1"></i> TTD Instruktur: Aktif
+                                                        </span>
+                                                    ) : (
+                                                        <span className="badge bg-light text-muted border small">
+                                                            <i className="fas fa-user-tie me-1"></i> Pengesahan: Pejabat OKK
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                                            <button
+                                                type="button"
+                                                className="btn btn-xs btn-outline-danger d-inline-flex align-items-center"
+                                                onClick={handleDownloadCertPptx}
+                                                disabled={downloadingCertPptx}
+                                                style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                                                title="Unduh berkas PPTX master sertifikat untuk verifikasi dokumen asli"
+                                            >
+                                                <i className={`fas ${downloadingCertPptx ? "fa-spinner fa-spin" : "fa-file-powerpoint"} me-1`}></i>
+                                                <span>{downloadingCertPptx ? "Mengunduh..." : "Unduh Master PPTX"}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-xs btn-outline-secondary d-inline-flex align-items-center"
+                                                onClick={toggleCertFullscreen}
+                                                style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                                                title={certFullscreen ? "Keluar dari Layar Penuh" : "Pratinjau Layar Penuh"}
+                                            >
+                                                <i className={`fas ${certFullscreen ? "fa-compress" : "fa-expand"} me-1`}></i>
+                                                <span>{certFullscreen ? "Normal" : "Fullscreen"}</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Preview Toolbar */}
+                                    <div className="d-flex align-items-center justify-content-between p-2 mb-2 bg-light rounded border flex-wrap gap-2">
+                                        <div className="d-flex align-items-center gap-1">
+                                            <span className="small text-muted fw-semibold me-1">
+                                                <i className="fas fa-eye me-1 text-teal"></i> Halaman:
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className={`btn btn-xs ${certActivePage === 1 ? "btn-teal" : "btn-outline-secondary"}`}
+                                                onClick={() => setCertActivePage(1)}
+                                                style={{ fontSize: "0.725rem", padding: "2px 8px" }}
+                                            >
+                                                1. Depan (Sertifikat)
+                                            </button>
+                                            {effectiveTemplateConfig?.page_count === 2 && (
+                                                <button
+                                                    type="button"
+                                                    className={`btn btn-xs ${certActivePage === 2 ? "btn-teal" : "btn-outline-secondary"}`}
+                                                    onClick={() => setCertActivePage(2)}
+                                                    style={{ fontSize: "0.725rem", padding: "2px 8px" }}
+                                                >
+                                                    2. Belakang (Transkrip Materi & JP)
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        <div className="d-flex align-items-center gap-1">
+                                            <span className="small text-muted fw-semibold me-1">
+                                                <i className="fas fa-search-plus me-1"></i> Skala:
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className="btn btn-xs btn-outline-secondary"
+                                                onClick={() => setCertPreviewScale(prev => Math.max(0.2, +(prev - 0.05).toFixed(2)))}
+                                                style={{ fontSize: "0.725rem", padding: "2px 7px" }}
+                                                title="Perkecil"
+                                            >
+                                                <i className="fas fa-minus"></i>
+                                            </button>
+                                            <span className="badge bg-white text-dark border font-monospace small px-2">
+                                                {Math.round(certPreviewScale * 100)}%
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className="btn btn-xs btn-outline-secondary"
+                                                onClick={() => setCertPreviewScale(prev => Math.min(1.2, +(prev + 0.05).toFixed(2)))}
+                                                style={{ fontSize: "0.725rem", padding: "2px 7px" }}
+                                                title="Perbesar"
+                                            >
+                                                <i className="fas fa-plus"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-xs btn-outline-teal ms-1"
+                                                onClick={handleFitCertScale}
+                                                style={{ fontSize: "0.725rem", padding: "2px 8px" }}
+                                                title="Sesuaikan otomatis dengan lebar layar"
+                                            >
+                                                <i className="fas fa-expand-arrows-alt me-1"></i> Fit
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Interactive Certificate Canvas Stage */}
+                                    <div
+                                        className="cert-preview-stage"
+                                        ref={certStageRef}
+                                    >
+                                        <div
+                                            className="cert-preview-viewport"
+                                            style={{
+                                                width: `${1414 * certPreviewScale}px`,
+                                                height: `${1000 * certPreviewScale}px`,
+                                                overflow: "hidden",
+                                                position: "relative",
+                                                borderRadius: "4px"
+                                            }}
+                                        >
+                                            <div
+                                                className="cert-preview-wrapper"
+                                                style={{
+                                                    transform: `scale(${certPreviewScale})`,
+                                                    transformOrigin: "top left",
+                                                    width: "1414px",
+                                                    height: "1000px"
+                                                }}
+                                            >
+                                                <ModernCertificateDocument
+                                                    certificate={dummyCertificate}
+                                                    course={course}
+                                                    templateConfig={effectiveTemplateConfig}
+                                                    activePage={certActivePage}
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Certificate Audit Breakdown Details */}
+                                    <div className="cert-audit-grid mt-3">
+                                        {/* Card 1: Konfigurasi Sertifikat & Tipografi */}
+                                        <div className="cert-audit-card">
+                                            <div className="cert-audit-card-title">
+                                                <i className="fas fa-sliders-h text-teal"></i>
+                                                <span>Pengaturan Template & Desain</span>
+                                            </div>
+                                            <div className="small text-muted mb-2">
+                                                <div><strong>Nama Template:</strong> {effectiveTemplateConfig?.template_name || "Template Resmi Setjen DPD RI"}</div>
+                                                <div><strong>Judul:</strong> <span className="text-dark fw-semibold">{effectiveTemplateConfig?.certificate_title || "SERTIFIKAT KELULUSAN"}</span></div>
+                                                <div><strong>Subjudul:</strong> {effectiveTemplateConfig?.certificate_subtitle || "Certificate of Completion"}</div>
+                                                <div className="d-flex align-items-center gap-2 mt-1">
+                                                    <span><strong>Warna:</strong></span>
+                                                    <span className="badge border d-inline-flex align-items-center gap-1" style={{ backgroundColor: "#ffffff" }}>
+                                                        <span style={{ width: "12px", height: "12px", borderRadius: "50%", backgroundColor: effectiveTemplateConfig?.primary_color || "#0d5c3a", display: "inline-block" }}></span>
+                                                        <span className="font-monospace" style={{ fontSize: "0.65rem" }}>{effectiveTemplateConfig?.primary_color || "#0d5c3a"}</span>
+                                                    </span>
+                                                    <span className="badge border d-inline-flex align-items-center gap-1" style={{ backgroundColor: "#ffffff" }}>
+                                                        <span style={{ width: "12px", height: "12px", borderRadius: "50%", backgroundColor: effectiveTemplateConfig?.accent_color || "#c59b27", display: "inline-block" }}></span>
+                                                        <span className="font-monospace" style={{ fontSize: "0.65rem" }}>{effectiveTemplateConfig?.accent_color || "#c59b27"}</span>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div className="p-2 rounded bg-light border small text-muted">
+                                                <strong>Pernyataan:</strong> <em>"{effectiveTemplateConfig?.statement_text || "Telah berhasil dan berintegritas menyelesaikan seluruh materi pembelajaran mandiri..."}"</em>
+                                            </div>
+                                        </div>
+
+                                        {/* Card 2: Pengesahan & Pejabat Kedinasan */}
+                                        <div className="cert-audit-card">
+                                            <div className="cert-audit-card-title">
+                                                <i className="fas fa-stamp text-danger"></i>
+                                                <span>Pejabat Pengesah Kedinasan</span>
+                                            </div>
+                                            <div className="small text-muted mb-2">
+                                                <div><strong>Instansi:</strong> {effectiveTemplateConfig?.agency_main || "DEWAN PERWAKILAN DAERAH RI"}</div>
+                                                <div><strong>Biro:</strong> {effectiveTemplateConfig?.agency_sub || "BIRO ORGANISASI KEANGGOTAAN DAN KEPEGAWAIAN"}</div>
+                                                <div><strong>Nama Pejabat:</strong> <span className="text-dark fw-bold">{effectiveTemplateConfig?.signatory_name || "Dr. Fitriani, A.P., M.Si."}</span></div>
+                                                <div><strong>NIP:</strong> <span className="font-monospace">{effectiveTemplateConfig?.signatory_nip || "19741017 199311 2 001"}</span></div>
+                                                <div><strong>Jabatan:</strong> {effectiveTemplateConfig?.signatory_title || "Kepala Biro OKK Setjen DPD RI"}</div>
+                                            </div>
+                                            <div className="d-flex align-items-center gap-1 flex-wrap">
+                                                <span className="badge bg-success-subtle text-success border border-success-subtle small">
+                                                    <i className="fas fa-check-circle me-1"></i> Tanda Tangan Digital Pejabat
+                                                </span>
+                                                <span className="badge bg-success-subtle text-success border border-success-subtle small">
+                                                    <i className="fas fa-check-circle me-1"></i> Stempel Kedinasan Resmi
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {/* Card 3: Instruktur & Keamanan */}
+                                        <div className="cert-audit-card">
+                                            <div className="cert-audit-card-title">
+                                                <i className="fas fa-shield-alt text-primary"></i>
+                                                <span>Instruktur & Elemen Keabsahan</span>
+                                            </div>
+                                            <div className="small text-muted mb-2">
+                                                <div><strong>Instruktur Pengampu:</strong> <span className="text-dark fw-semibold">{course?.teacher?.full_name || "Instruktur Pengampu Kursus"}</span></div>
+                                                <div><strong>TTD Instruktur di Sertifikat:</strong> {effectiveTemplateConfig?.show_instructor_signature ? <span className="badge bg-success text-white py-0 px-1">Aktif</span> : <span className="badge bg-light text-muted border py-0 px-1">Nonaktif</span>}</div>
+                                                <div><strong>Total Jam Pelatihan (JP):</strong> <span className="text-teal fw-bold font-monospace">{dummyCertificate?.total_jp || 4} JP</span></div>
+                                                <div><strong>Jumlah Halaman:</strong> {effectiveTemplateConfig?.page_count === 2 ? "2 Halaman (Sertifikat + Transkrip Materi)" : "1 Halaman (Depan Saja)"}</div>
+                                            </div>
+                                            <div className="d-flex align-items-center gap-1 flex-wrap mt-2">
+                                                <span className="badge bg-light text-dark border small" title="Watermark Resmi Garuda & DPD RI"><i className="fas fa-check text-success me-1"></i> Watermark</span>
+                                                <span className="badge bg-light text-dark border small" title="Segel Emas Kelulusan"><i className="fas fa-check text-success me-1"></i> Gold Seal</span>
+                                                <span className="badge bg-light text-dark border small" title="Logo BPSDM Kementerian Hukum & HAM / LAN"><i className="fas fa-check text-success me-1"></i> Logo BPSDM</span>
+                                                <span className="badge bg-light text-dark border small" title="QR Code Token Verifikasi Keabsahan"><i className="fas fa-check text-success me-1"></i> QR Verifikasi</span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             )}
 
@@ -2474,6 +3228,75 @@ function AdminCourseReviewDetail() {
                         </div>
                     </div>
                 </div>
+
+                {/* Fullscreen Portal for Web Preview */}
+                {fullscreenWebUrl && createPortal(
+                    <div
+                        className="modal fade show"
+                        style={{
+                            display: "block",
+                            backgroundColor: "rgba(15, 23, 42, 0.8)",
+                            backdropFilter: "blur(4px)",
+                            zIndex: 99999,
+                            position: "fixed",
+                            top: 0,
+                            left: 0,
+                            width: "100vw",
+                            height: "100vh",
+                            overscrollBehavior: "contain",
+                            overflow: "hidden"
+                        }}
+                        tabIndex="-1"
+                        role="dialog"
+                    >
+                        <div className="d-flex flex-column w-100 h-100 bg-white">
+                            <div className="bg-light px-3 py-2 border-bottom d-flex align-items-center justify-content-between flex-shrink-0">
+                                <div className="d-flex align-items-center gap-2 overflow-hidden me-2">
+                                    <span className="badge bg-primary text-white py-1 px-2" style={{ fontSize: "11px" }}>
+                                        <i className="fas fa-globe me-1"></i>Halaman Web Pembelajaran
+                                    </span>
+                                    <span className="fw-semibold text-truncate text-dark" style={{ maxWidth: "450px", fontSize: "0.9rem" }}>
+                                        {fullscreenWebUrl.title || "Pratinjau Halaman Web"}
+                                    </span>
+                                    <span className="small text-muted font-monospace text-truncate d-none d-md-inline" style={{ maxWidth: "350px", fontSize: "0.8rem" }}>
+                                        ({fullscreenWebUrl.url})
+                                    </span>
+                                </div>
+                                <div className="d-flex align-items-center gap-2">
+                                    <a
+                                        href={fullscreenWebUrl.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="btn btn-sm btn-outline-primary py-1 px-2 d-inline-flex align-items-center gap-1"
+                                        style={{ fontSize: "0.8rem" }}
+                                    >
+                                        <i className="fas fa-external-link-alt"></i>
+                                        <span>Buka di Tab Baru</span>
+                                    </a>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-danger py-1 px-2 d-inline-flex align-items-center gap-1"
+                                        style={{ fontSize: "0.8rem" }}
+                                        onClick={() => setFullscreenWebUrl(null)}
+                                    >
+                                        <i className="fas fa-compress"></i>
+                                        <span>Tutup Layar Penuh</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="flex-grow-1 w-100 position-relative bg-light">
+                                <iframe
+                                    src={getApiUrl(`course/web-preview/?url=${encodeURIComponent(fullscreenWebUrl.url)}`)}
+                                    title={fullscreenWebUrl.title || "Pratinjau Halaman Web"}
+                                    className="w-100 h-100 border-0"
+                                    sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads"
+                                    allow="fullscreen"
+                                />
+                            </div>
+                        </div>
+                    </div>,
+                    document.body
+                )}
             </main>
             <Footer />
         </div>
