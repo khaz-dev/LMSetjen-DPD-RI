@@ -831,6 +831,8 @@ class VariantItemSerializer(serializers.ModelSerializer):
                 'is_active': quiz.is_active,
                 'is_passed': best_attempt.is_passed if best_attempt else False,
                 'best_score': best_attempt.score if best_attempt else 0,
+                'passing_score': float(quiz.passing_score) if quiz.passing_score is not None else 70.0,
+                'duration_minutes': quiz.duration_minutes,
             }
         return None
 

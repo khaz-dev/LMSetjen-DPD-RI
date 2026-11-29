@@ -141,9 +141,25 @@ const LecturesTab = ({
         return iconMap[extension] || "fas fa-file";
     };
 
+    const isWebLink = (fileUrl, variantItem = null) => {
+        if (variantItem?.file_type === 'link' || variantItem?.file_type === 'web') return true;
+        if (!fileUrl || typeof fileUrl !== 'string') return false;
+        const trimmed = fileUrl.trim().toLowerCase();
+        if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+        if (trimmed.includes('youtube.com') || trimmed.includes('youtu.be') || trimmed.includes('drive.google.com')) return false;
+        const ext = trimmed.split('.').pop().split('?')[0];
+        const mediaExts = ['mp4', 'avi', 'mov', 'mkv', 'webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac', 'pdf', 'doc', 'docx', 'ppt', 'pptx', 'zip', 'h5p', 'jpg', 'jpeg', 'png', 'gif'];
+        return !mediaExts.includes(ext);
+    };
+
     const getFileTypeIcon = (fileUrl, variantItem = null) => {
         if (variantItem?.learning_module_info || variantItem?.learning_module || variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p') {
             return variantItem?.learning_module_info?.module_type === 'h5p' ? "fas fa-layer-group" : "fas fa-cubes";
+        }
+
+        // ✨ Web / external link detection
+        if (isWebLink(fileUrl, variantItem)) {
+            return "fas fa-globe";
         }
 
         // ✨ PHASE 4.10: Check for video content from all sources
@@ -169,6 +185,11 @@ const LecturesTab = ({
             return variantItem?.learning_module_info?.module_type === 'h5p' ? "H5P Interactive" : "SCORM 1.2";
         }
 
+        // ✨ Web / external link detection
+        if (isWebLink(fileUrl, variantItem)) {
+            return "Halaman Web";
+        }
+
         // ✨ PHASE 4.10: Check for video content from all sources
         if (variantItem && isVideoContent(variantItem)) {
             return "Video";
@@ -190,6 +211,11 @@ const LecturesTab = ({
     const getFileTypeTitle = (fileUrl, variantItem = null) => {
         if (variantItem?.learning_module_info || variantItem?.learning_module || variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p') {
             return "Buka modul e-learning";
+        }
+
+        // ✨ Web / external link detection
+        if (isWebLink(fileUrl, variantItem)) {
+            return "Buka halaman web";
         }
 
         // ✨ PHASE 4.10: Check if it's video content from all sources

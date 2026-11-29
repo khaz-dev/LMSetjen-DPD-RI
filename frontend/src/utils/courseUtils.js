@@ -357,24 +357,31 @@ export const handleDeleteCourse = async (courseId, courseName, onSuccess) => {
  */
 export const getCourseCurriculumSummary = (course) => {
     if (!course) {
-        return { sectionsCount: 0, lessonsCount: 0, quizzesCount: 0 };
-    }
-
-    // 1. If backend already computed curriculum_summary, prioritize it
-    if (course.curriculum_summary) {
         return {
-            sectionsCount: Number(course.curriculum_summary.sections_count) || 0,
-            lessonsCount: Number(course.curriculum_summary.lessons_count) || 0,
-            quizzesCount: Number(course.curriculum_summary.quizzes_count) || 0
+            sectionsCount: 0,
+            lessonsCount: 0,
+            quizzesCount: 0,
+            preTestsCount: 0,
+            postTestsCount: 0,
+            webLinksCount: 0,
+            scormCount: 0,
+            pdfCount: 0,
+            videoCount: 0
         };
     }
 
-    // 2. Sections / Bagian
+    // 1. Sections / Bagian
     const sectionsCount = Array.isArray(course.curriculum) ? course.curriculum.length : 0;
 
-    // 3. Scan directly from nested curriculum if variants & items exist
+    // 2. Scan directly from nested curriculum if variants & items exist
     let curriculumLessons = 0;
     let curriculumQuizzes = 0;
+    let preTestsCount = 0;
+    let postTestsCount = 0;
+    let webLinksCount = 0;
+    let scormCount = 0;
+    let pdfCount = 0;
+    let videoCount = 0;
     let hasNestedItems = false;
 
     if (Array.isArray(course.curriculum) && course.curriculum.length > 0) {
@@ -383,33 +390,60 @@ export const getCourseCurriculumSummary = (course) => {
             if (Array.isArray(items) && items.length > 0) {
                 hasNestedItems = true;
                 items.forEach((item) => {
-                    const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id) || Boolean(item.quiz);
-                    if (isQuiz) {
+                    const fStr = typeof item.file === 'string' ? item.file.trim() : '';
+                    const fLower = fStr.toLowerCase();
+                    const isPre = item.item_type === 'pre_test' || (item.title && item.title.toLowerCase().includes('pre-test'));
+                    const isPost = item.item_type === 'post_test' || (item.title && item.title.toLowerCase().includes('post-test'));
+                    const isQ = !isPre && !isPost && (item.item_type === 'quiz' || Boolean(item.quiz_id) || Boolean(item.quiz) || item.file_type === 'quiz');
+                    const isSc = !isPre && !isPost && !isQ && (
+                        item.file_type === 'scorm' || item.file_type === 'h5p' ||
+                        item.learning_module_info || item.learning_module ||
+                        (item.title && item.title.toLowerCase().includes('scorm')) ||
+                        (course?.title && course?.title.toLowerCase().includes('scorm')) ||
+                        course?.file_type === 'scorm'
+                    );
+                    const isPd = !isPre && !isPost && !isQ && !isSc && (
+                        item.file_type === 'pdf' || item.file_type === 'document' ||
+                        fLower.endsWith('.pdf') || fLower.endsWith('.doc') || fLower.endsWith('.docx')
+                    );
+                    const isWb = !isPre && !isPost && !isQ && !isSc && !isPd && (
+                        item.file_type === 'link' || item.file_type === 'web' ||
+                        ((fLower.startsWith('http://') || fLower.startsWith('https://')) &&
+                         !fLower.includes('youtube.com') && !fLower.includes('youtu.be') && !fLower.includes('drive.google.com') &&
+                         !['.mp4', '.webm', '.ogv', '.mov', '.avi', '.mkv', '.mp3', '.wav', '.ogg', '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip', '.h5p'].some(ext => fLower.split('?')[0].endsWith(ext)))
+                    );
+
+                    if (isPre) {
+                        preTestsCount++;
+                    } else if (isPost) {
+                        postTestsCount++;
+                    } else if (isQ) {
                         curriculumQuizzes++;
                     } else {
                         curriculumLessons++;
+                        if (isWb) webLinksCount++;
+                        else if (isSc) scormCount++;
+                        else if (isPd) pdfCount++;
+                        else videoCount++;
                     }
                 });
             }
         });
     }
 
-    // 4. Lessons calculation
+    // 3. Lessons calculation
     let lessonsCount = 0;
     if (hasNestedItems) {
         lessonsCount = curriculumLessons;
     } else if (Array.isArray(course.lectures)) {
-        // Exclude quiz items if any exist in lectures
         lessonsCount = course.lectures.filter((l) => l.item_type !== 'quiz' && !l.quiz_id && !l.quiz).length;
     }
 
-    // 5. Quizzes calculation
+    // 4. Quizzes calculation
     let quizzesCount = 0;
     if (hasNestedItems && curriculumQuizzes > 0) {
-        // Preferred: count of quizzes actually inserted into curriculum sections
         quizzesCount = curriculumQuizzes;
     } else if (Array.isArray(course.quizzes)) {
-        // Filter regular learning quizzes (exclude pre/post-tests)
         const regularQuizzes = course.quizzes.filter((q) => {
             const type = q.quiz_type || '';
             return type !== 'pre_post_test' && !q.has_pre_test && !q.has_post_test;
@@ -419,10 +453,31 @@ export const getCourseCurriculumSummary = (course) => {
         quizzesCount = course.quizzes;
     }
 
+    // If backend provided precomputed curriculum_summary, merge with computed granular stats
+    if (course.curriculum_summary && !hasNestedItems) {
+        return {
+            sectionsCount: Number(course.curriculum_summary.sections_count) || sectionsCount,
+            lessonsCount: Number(course.curriculum_summary.lessons_count) || lessonsCount,
+            quizzesCount: Number(course.curriculum_summary.quizzes_count) || quizzesCount,
+            preTestsCount,
+            postTestsCount,
+            webLinksCount,
+            scormCount,
+            pdfCount,
+            videoCount
+        };
+    }
+
     return {
         sectionsCount,
         lessonsCount,
-        quizzesCount
+        quizzesCount,
+        preTestsCount,
+        postTestsCount,
+        webLinksCount,
+        scormCount,
+        pdfCount,
+        videoCount
     };
 };
 

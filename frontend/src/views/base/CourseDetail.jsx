@@ -454,7 +454,7 @@ function CourseDetail() {
                                 </div>
                             </div>
                             <span className="badge bg-white text-teal border border-teal-subtle px-2 py-1 rounded-pill small fw-semibold flex-shrink-0 d-none d-md-inline-flex align-items-center gap-1 shadow-2xs">
-                                <i className="fas fa-check-circle text-success"></i> Standar BPSDM
+                                <i className="fas fa-check-circle text-success"></i> Standar ASN
                             </span>
                         </div>
 
@@ -590,7 +590,15 @@ function CourseDetail() {
                     </div>
                 );
             case "curriculum": {
-                const { sectionsCount: totalModules, lessonsCount: totalLessons, quizzesCount } = getCourseCurriculumSummary(course);
+                const {
+                    sectionsCount: totalModules,
+                    lessonsCount: totalLessons,
+                    quizzesCount,
+                    preTestsCount,
+                    postTestsCount,
+                    webLinksCount,
+                    scormCount
+                } = getCourseCurriculumSummary(course);
                 return (
                     <div className="card border-0 shadow-xs rounded-3 bg-white overflow-hidden">
                         <div className="card-body p-3 p-md-4">
@@ -614,9 +622,24 @@ function CourseDetail() {
                                     <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: "0.75rem" }}>
                                         <i className="fas fa-file-lines me-1 text-teal"></i>{totalLessons} Materi
                                     </span>
+                                    {preTestsCount > 0 && (
+                                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: "0.75rem" }}>
+                                            <i className="fas fa-clipboard-check me-1 text-warning"></i>{preTestsCount} Pre-Test
+                                        </span>
+                                    )}
+                                    {postTestsCount > 0 && (
+                                        <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2 py-1" style={{ fontSize: "0.75rem" }}>
+                                            <i className="fas fa-award me-1 text-success"></i>{postTestsCount} Post-Test
+                                        </span>
+                                    )}
                                     {quizzesCount > 0 && (
-                                        <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: "0.75rem" }}>
-                                            <i className="fas fa-clipboard-question me-1 text-teal"></i>{quizzesCount} Kuis
+                                        <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1" style={{ fontSize: "0.75rem", backgroundColor: "rgba(139, 92, 246, 0.1)", color: "#7c3aed", borderColor: "rgba(139, 92, 246, 0.25)" }}>
+                                            <i className="fas fa-clipboard-question me-1"></i>{quizzesCount} Kuis
+                                        </span>
+                                    )}
+                                    {webLinksCount > 0 && (
+                                        <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1" style={{ fontSize: "0.75rem" }}>
+                                            <i className="fas fa-globe me-1 text-info"></i>{webLinksCount} Halaman Web
                                         </span>
                                     )}
                                 </div>
@@ -657,20 +680,66 @@ function CourseDetail() {
                                                 {items.length > 0 ? (
                                                     <div>
                                                         {items.map((item, itemIndex) => {
-                                                            const isScorm = item.file_type === "scorm" ||
+                                                            const fileStr = typeof item.file === 'string' ? item.file.trim() : '';
+                                                            const fileLower = fileStr.toLowerCase();
+
+                                                            const isPreTest = item.item_type === 'pre_test' || (item.title && item.title.toLowerCase().includes('pre-test'));
+                                                            const isPostTest = item.item_type === 'post_test' || (item.title && item.title.toLowerCase().includes('post-test'));
+                                                            const isQuiz = !isPreTest && !isPostTest && (
+                                                                item.item_type === 'quiz' ||
+                                                                Boolean(item.quiz_id) ||
+                                                                Boolean(item.quiz) ||
+                                                                item.file_type === 'quiz'
+                                                            );
+
+                                                            const isH5p = !isPreTest && !isPostTest && !isQuiz && (
+                                                                item.file_type === 'h5p' ||
+                                                                item.learning_module_info?.module_type === 'h5p' ||
+                                                                fileLower.endsWith('.h5p')
+                                                            );
+
+                                                            const isScorm = !isPreTest && !isPostTest && !isQuiz && (
+                                                                isH5p ||
+                                                                item.file_type === "scorm" ||
                                                                 item.learning_module_info ||
                                                                 (item.title && item.title.toLowerCase().includes('scorm')) ||
                                                                 (course?.title && course?.title.toLowerCase().includes('scorm')) ||
-                                                                course?.file_type === 'scorm';
-                                                            const isPdf = item.file_type === "pdf" ||
+                                                                course?.file_type === 'scorm'
+                                                            );
+
+                                                            const isPdf = !isPreTest && !isPostTest && !isQuiz && !isScorm && (
+                                                                item.file_type === "pdf" ||
                                                                 item.file_type === "document" ||
-                                                                (typeof item.file === 'string' && item.file.toLowerCase().endsWith('.pdf'));
+                                                                fileLower.endsWith('.pdf') ||
+                                                                fileLower.endsWith('.doc') ||
+                                                                fileLower.endsWith('.docx')
+                                                            );
+
+                                                            const isWeb = !isPreTest && !isPostTest && !isQuiz && !isScorm && !isPdf && (
+                                                                item.file_type === 'link' ||
+                                                                item.file_type === 'web' ||
+                                                                ((fileLower.startsWith('http://') || fileLower.startsWith('https://')) &&
+                                                                    !fileLower.includes('youtube.com') &&
+                                                                    !fileLower.includes('youtu.be') &&
+                                                                    !fileLower.includes('drive.google.com') &&
+                                                                    !['.mp4', '.webm', '.ogv', '.mov', '.avi', '.mkv', '.mp3', '.wav', '.ogg', '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip', '.h5p'].some(ext => fileLower.split('?')[0].endsWith(ext)))
+                                                            );
+
+                                                            let webDomain = '';
+                                                            if (isWeb && fileStr) {
+                                                                try {
+                                                                    webDomain = new URL(fileStr).hostname.replace('www.', '');
+                                                                } catch (e) {
+                                                                    webDomain = '';
+                                                                }
+                                                            }
+
                                                             const itemDurationSec = item.duration_seconds || (item.content_duration ? parseDurationToSeconds(item.content_duration) : 0);
 
                                                             return (
                                                                 <div
                                                                     key={item.variant_item_id || itemIndex}
-                                                                    className={`p-3 px-3 d-flex align-items-center justify-content-between gap-2 transition-all ${itemIndex < items.length - 1 ? 'border-bottom' : ''
+                                                                    className={`p-3 px-3 d-flex align-items-center justify-content-between gap-3 transition-all ${itemIndex < items.length - 1 ? 'border-bottom' : ''
                                                                         }`}
                                                                     style={{ fontSize: "0.84rem" }}
                                                                 >
@@ -680,18 +749,52 @@ function CourseDetail() {
                                                                             style={{
                                                                                 width: "32px",
                                                                                 height: "32px",
-                                                                                background: isScorm
-                                                                                    ? "rgba(13, 148, 136, 0.12)"
-                                                                                    : isPdf
-                                                                                        ? "rgba(239, 68, 68, 0.1)"
-                                                                                        : "rgba(2, 132, 199, 0.1)"
+                                                                                background: isPreTest
+                                                                                    ? "rgba(245, 158, 11, 0.12)"
+                                                                                    : isPostTest
+                                                                                        ? "rgba(16, 185, 129, 0.12)"
+                                                                                        : isQuiz
+                                                                                            ? "rgba(139, 92, 246, 0.12)"
+                                                                                            : isWeb
+                                                                                                ? "rgba(2, 132, 199, 0.12)"
+                                                                                                : isScorm
+                                                                                                    ? "rgba(13, 148, 136, 0.12)"
+                                                                                                    : isPdf
+                                                                                                        ? "rgba(239, 68, 68, 0.1)"
+                                                                                                        : "rgba(2, 132, 199, 0.1)"
                                                                             }}
                                                                         >
                                                                             <i
-                                                                                className={isScorm ? "fas fa-cubes" : isPdf ? "fas fa-file-pdf" : (item.file_icon || "fas fa-play")}
+                                                                                className={
+                                                                                    isPreTest
+                                                                                        ? "fas fa-clipboard-check"
+                                                                                        : isPostTest
+                                                                                            ? "fas fa-award"
+                                                                                            : isQuiz
+                                                                                                ? "fas fa-clipboard-question"
+                                                                                                : isWeb
+                                                                                                    ? "fas fa-globe"
+                                                                                                    : isScorm
+                                                                                                        ? (isH5p ? "fas fa-puzzle-piece" : "fas fa-cubes")
+                                                                                                        : isPdf
+                                                                                                            ? "fas fa-file-pdf"
+                                                                                                            : (item.file_icon || "fas fa-play")
+                                                                                }
                                                                                 style={{
                                                                                     fontSize: "0.82rem",
-                                                                                    color: isScorm ? "#0d9488" : isPdf ? "#ef4444" : "#0284c7"
+                                                                                    color: isPreTest
+                                                                                        ? "#d97706"
+                                                                                        : isPostTest
+                                                                                            ? "#059669"
+                                                                                            : isQuiz
+                                                                                                ? "#7c3aed"
+                                                                                                : isWeb
+                                                                                                    ? "#0284c7"
+                                                                                                    : isScorm
+                                                                                                        ? "#0d9488"
+                                                                                                        : isPdf
+                                                                                                            ? "#ef4444"
+                                                                                                            : "#0284c7"
                                                                                 }}
                                                                             ></i>
                                                                         </div>
@@ -699,67 +802,96 @@ function CourseDetail() {
                                                                             <span className="fw-semibold text-dark text-truncate d-block" style={{ fontSize: "0.85rem" }}>
                                                                                 {item.title}
                                                                             </span>
-                                                                            <div className="d-flex align-items-center gap-1.5 mt-0.5">
-                                                                                {isScorm && (
-                                                                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle py-0 px-1.5 rounded" style={{ fontSize: "0.68rem" }}>
-                                                                                        Modul SCORM 1.2
-                                                                                    </span>
-                                                                                )}
-                                                                                {isPdf && (
-                                                                                    <span className="badge bg-danger-subtle text-danger border border-danger-subtle py-0 px-1.5 rounded" style={{ fontSize: "0.68rem" }}>
-                                                                                        Dokumen PDF
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
                                                                         </div>
                                                                     </div>
 
+                                                                    {/* Right Badges & Actions */}
                                                                     <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                                                                        {isScorm ? (
-                                                                            <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
-                                                                                <i className="fas fa-cubes me-1"></i>SCORM 1.2
+                                                                        {isPreTest ? (
+                                                                            <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                <i className="fas fa-clipboard-check me-1"></i>Pre-Test
                                                                             </span>
+                                                                        ) : isPostTest ? (
+                                                                            <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                <i className="fas fa-award me-1"></i>Post-Test
+                                                                            </span>
+                                                                        ) : isQuiz ? (
+                                                                            <span className="badge border px-2 py-1" style={{ fontSize: "0.74rem", backgroundColor: "rgba(139, 92, 246, 0.1)", color: "#7c3aed", borderColor: "rgba(139, 92, 246, 0.25)" }}>
+                                                                                <i className="fas fa-clipboard-question me-1"></i>Kuis
+                                                                            </span>
+                                                                        ) : isWeb ? (
+                                                                            <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                <i className="fas fa-globe me-1"></i>Halaman Web
+                                                                            </span>
+                                                                        ) : isScorm ? (
+                                                                            <div className="d-flex align-items-center gap-1.5">
+                                                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                    <i className="fas fa-cubes me-1"></i>SCORM 1.2
+                                                                                </span>
+                                                                                {item.preview && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="btn btn-xs py-1 px-3 rounded-pill fw-semibold d-flex align-items-center gap-1 border-0 text-white shadow-2xs"
+                                                                                        onClick={() => handlePreviewClick(item)}
+                                                                                        style={{
+                                                                                            fontSize: "0.74rem",
+                                                                                            background: "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)",
+                                                                                            boxShadow: "0 2px 6px rgba(13, 148, 136, 0.25)"
+                                                                                        }}
+                                                                                        title="Klik untuk melihat pratinjau modul interaktif SCORM"
+                                                                                    >
+                                                                                        <i className="fas fa-cubes" style={{ fontSize: "0.68rem" }}></i>
+                                                                                        <span>Pratinjau Modul</span>
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
                                                                         ) : isPdf ? (
-                                                                            <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
-                                                                                <i className="fas fa-file-pdf me-1"></i>Dokumen
-                                                                            </span>
-                                                                        ) : itemDurationSec > 0 ? (
-                                                                            <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: "0.74rem" }}>
-                                                                                <i className="fas fa-clock me-1 text-muted"></i>
-                                                                                {formatDuration(itemDurationSec)}
-                                                                            </span>
-                                                                        ) : null}
-
-                                                                        {item.preview && (
-                                                                            <button
-                                                                                type="button"
-                                                                                className="btn btn-xs py-1 px-3 rounded-pill fw-semibold d-flex align-items-center gap-1 border-0"
-                                                                                onClick={() => handlePreviewClick(item)}
-                                                                                style={{
-                                                                                    fontSize: "0.74rem",
-                                                                                    background: isScorm
-                                                                                        ? "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)"
-                                                                                        : isPdf
-                                                                                            ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                                                                                            : "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
-                                                                                    color: "#ffffff",
-                                                                                    boxShadow: isScorm
-                                                                                        ? "0 2px 6px rgba(13, 148, 136, 0.25)"
-                                                                                        : isPdf
-                                                                                            ? "0 2px 6px rgba(239, 68, 68, 0.25)"
-                                                                                            : "0 2px 6px rgba(2, 132, 199, 0.25)"
-                                                                                }}
-                                                                                title={
-                                                                                    isScorm
-                                                                                        ? "Klik untuk melihat pratinjau modul interaktif SCORM"
-                                                                                        : isPdf
-                                                                                            ? "Klik untuk melihat dokumen materi"
-                                                                                            : "Klik untuk menonton preview video"
-                                                                                }
-                                                                            >
-                                                                                <i className={isScorm ? "fas fa-cubes" : isPdf ? "fas fa-file-pdf" : "fas fa-play"} style={{ fontSize: "0.68rem" }}></i>
-                                                                                {isScorm ? "Pratinjau Modul" : isPdf ? "Lihat Dokumen" : "Preview"}
-                                                                            </button>
+                                                                            <div className="d-flex align-items-center gap-1.5">
+                                                                                <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                    <i className="fas fa-file-pdf me-1"></i>Dokumen
+                                                                                </span>
+                                                                                {item.preview && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="btn btn-xs py-1 px-3 rounded-pill fw-semibold d-flex align-items-center gap-1 border-0 text-white shadow-2xs"
+                                                                                        onClick={() => handlePreviewClick(item)}
+                                                                                        style={{
+                                                                                            fontSize: "0.74rem",
+                                                                                            background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
+                                                                                            boxShadow: "0 2px 6px rgba(239, 68, 68, 0.25)"
+                                                                                        }}
+                                                                                        title="Klik untuk melihat dokumen materi"
+                                                                                    >
+                                                                                        <i className="fas fa-file-pdf" style={{ fontSize: "0.68rem" }}></i>
+                                                                                        <span>Lihat Dokumen</span>
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
+                                                                        ) : (
+                                                                            <div className="d-flex align-items-center gap-1.5">
+                                                                                {itemDurationSec > 0 && (
+                                                                                    <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: "0.74rem" }}>
+                                                                                        <i className="fas fa-clock me-1 text-muted"></i>
+                                                                                        {formatDuration(itemDurationSec)}
+                                                                                    </span>
+                                                                                )}
+                                                                                {item.preview && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="btn btn-xs py-1 px-3 rounded-pill fw-semibold d-flex align-items-center gap-1 border-0 text-white shadow-2xs"
+                                                                                        onClick={() => handlePreviewClick(item)}
+                                                                                        style={{
+                                                                                            fontSize: "0.74rem",
+                                                                                            background: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
+                                                                                            boxShadow: "0 2px 6px rgba(2, 132, 199, 0.25)"
+                                                                                        }}
+                                                                                        title="Klik untuk menonton preview video"
+                                                                                    >
+                                                                                        <i className="fas fa-play" style={{ fontSize: "0.68rem" }}></i>
+                                                                                        <span>Preview</span>
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
                                                                         )}
                                                                     </div>
                                                                 </div>
@@ -844,124 +976,124 @@ function CourseDetail() {
             <CourseHero course={course} />
             <div className="course-detail">
 
-            <section className="py-3 py-md-4 base-course-detail-content">
-                <div className="container">
-                    <div className="row g-3 g-lg-4">
-                        {/* Main Content */}
-                        <div className="col-lg-8">
-                            <CourseTabNavigation
-                                activeTab={activeTab}
-                                setActiveTab={setActiveTab}
-                                course={course}
-                            />
+                <section className="py-3 py-md-4 base-course-detail-content">
+                    <div className="container">
+                        <div className="row g-3 g-lg-4">
+                            {/* Main Content */}
+                            <div className="col-lg-8">
+                                <CourseTabNavigation
+                                    activeTab={activeTab}
+                                    setActiveTab={setActiveTab}
+                                    course={course}
+                                />
 
-                            <div>
-                                {getTabContent()}
+                                <div>
+                                    {getTabContent()}
+                                </div>
+                            </div>
+
+                            {/* Sidebar */}
+                            <div className="col-lg-4">
+                                <CourseSidebar
+                                    course={course}
+                                    isInWishlist={isInWishlist}
+                                    isLoadingWishlist={isLoadingWishlist}
+                                    onWishlistToggle={handleWishlist}
+                                    setActiveTab={setActiveTab}
+                                />
                             </div>
                         </div>
-
-                        {/* Sidebar */}
-                        <div className="col-lg-4">
-                            <CourseSidebar
-                                course={course}
-                                isInWishlist={isInWishlist}
-                                isLoadingWishlist={isLoadingWishlist}
-                                onWishlistToggle={handleWishlist}
-                                setActiveTab={setActiveTab}
-                            />
-                        </div>
                     </div>
-                </div>
-            </section>
+                </section>
 
-            {/* Floating Wishlist / Saved Course Button - Rendered via createPortal to document.body so it permanently STICKS to the viewport */}
-            {typeof document !== "undefined" && course && !isLoading && createPortal(
-                <div
-                    className="floating-wishlist-container"
-                    style={{
-                        position: "fixed",
-                        top: "50%",
-                        bottom: "auto",
-                        right: "20px",
-                        transform: "translateY(-50%)",
-                        zIndex: 1045,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "10px",
-                        pointerEvents: "auto"
-                    }}
-                >
-                    {/* Text label when in wishlist */}
-                    {isInWishlist ? (
-                        <div
-                            className="floating-wishlist-label"
-                            style={{
-                                background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
-                                color: "white",
-                                padding: "8px 16px",
-                                borderRadius: "30px",
-                                fontWeight: "600",
-                                fontSize: "0.82rem",
-                                boxShadow: "0 4px 15px rgba(37, 99, 235, 0.35)",
-                                border: "1.5px solid rgba(255, 255, 255, 0.6)",
-                                whiteSpace: "nowrap",
-                                animation: "fadeInRight 0.3s ease",
-                                zIndex: 1045
-                            }}
-                        >
-                            Tersimpan untuk Dipelajari
-                        </div>
-                    ) : (
-                        <div className="floating-wishlist-hint">
-                            Ingin Dipelajari
-                        </div>
-                    )}
-
-                    <button
-                        onClick={handleWishlist}
-                        disabled={isLoadingWishlist}
-                        className="btn floating-wishlist-button"
-                        aria-label={isInWishlist ? "Hapus dari Kursus yang Ingin Dipelajari" : "Simpan ke Kursus yang Ingin Dipelajari"}
-                        title={isInWishlist ? "Hapus dari Kursus yang Ingin Dipelajari" : "Simpan ke Kursus yang Ingin Dipelajari"}
+                {/* Floating Wishlist / Saved Course Button - Rendered via createPortal to document.body so it permanently STICKS to the viewport */}
+                {typeof document !== "undefined" && course && !isLoading && createPortal(
+                    <div
+                        className="floating-wishlist-container"
                         style={{
-                            width: "54px",
-                            height: "54px",
-                            borderRadius: "50%",
-                            background: isInWishlist
-                                ? "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
-                                : "#ffffff",
-                            border: isInWishlist
-                                ? "2px solid #ffffff"
-                                : "2px solid #2563eb",
-                            boxShadow: isInWishlist 
-                                ? "0 6px 20px rgba(37, 99, 235, 0.45), 0 2px 6px rgba(0, 0, 0, 0.1)" 
-                                : "0 6px 20px rgba(37, 99, 235, 0.25), 0 2px 8px rgba(0, 0, 0, 0.08)",
+                            position: "fixed",
+                            top: "50%",
+                            bottom: "auto",
+                            right: "20px",
+                            transform: "translateY(-50%)",
+                            zIndex: 1045,
                             display: "flex",
                             alignItems: "center",
-                            justifyContent: "center",
-                            cursor: isLoadingWishlist ? "not-allowed" : "pointer",
-                            transition: "all 0.25s ease",
-                            padding: 0,
-                            flexShrink: 0,
-                            zIndex: 1045,
-                            position: "relative"
+                            gap: "10px",
+                            pointerEvents: "auto"
                         }}
                     >
-                        {isLoadingWishlist ? (
-                            <i className={`fas fa-spinner fa-spin ${isInWishlist ? "text-white" : "text-primary"}`} style={{ fontSize: "1rem" }}></i>
-                        ) : (
-                            <i
-                                className={`${isInWishlist ? "fas text-white" : "far text-primary"} fa-bookmark`}
+                        {/* Text label when in wishlist */}
+                        {isInWishlist ? (
+                            <div
+                                className="floating-wishlist-label"
                                 style={{
-                                    fontSize: "1.15rem",
-                                    color: isInWishlist ? "#ffffff" : "#2563eb"
+                                    background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                                    color: "white",
+                                    padding: "8px 16px",
+                                    borderRadius: "30px",
+                                    fontWeight: "600",
+                                    fontSize: "0.82rem",
+                                    boxShadow: "0 4px 15px rgba(37, 99, 235, 0.35)",
+                                    border: "1.5px solid rgba(255, 255, 255, 0.6)",
+                                    whiteSpace: "nowrap",
+                                    animation: "fadeInRight 0.3s ease",
+                                    zIndex: 1045
                                 }}
-                            ></i>
+                            >
+                                Tersimpan untuk Dipelajari
+                            </div>
+                        ) : (
+                            <div className="floating-wishlist-hint">
+                                Ingin Dipelajari
+                            </div>
                         )}
-                    </button>
-                </div>,
-                document.body
-            )}
+
+                        <button
+                            onClick={handleWishlist}
+                            disabled={isLoadingWishlist}
+                            className="btn floating-wishlist-button"
+                            aria-label={isInWishlist ? "Hapus dari Kursus yang Ingin Dipelajari" : "Simpan ke Kursus yang Ingin Dipelajari"}
+                            title={isInWishlist ? "Hapus dari Kursus yang Ingin Dipelajari" : "Simpan ke Kursus yang Ingin Dipelajari"}
+                            style={{
+                                width: "54px",
+                                height: "54px",
+                                borderRadius: "50%",
+                                background: isInWishlist
+                                    ? "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
+                                    : "#ffffff",
+                                border: isInWishlist
+                                    ? "2px solid #ffffff"
+                                    : "2px solid #2563eb",
+                                boxShadow: isInWishlist
+                                    ? "0 6px 20px rgba(37, 99, 235, 0.45), 0 2px 6px rgba(0, 0, 0, 0.1)"
+                                    : "0 6px 20px rgba(37, 99, 235, 0.25), 0 2px 8px rgba(0, 0, 0, 0.08)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: isLoadingWishlist ? "not-allowed" : "pointer",
+                                transition: "all 0.25s ease",
+                                padding: 0,
+                                flexShrink: 0,
+                                zIndex: 1045,
+                                position: "relative"
+                            }}
+                        >
+                            {isLoadingWishlist ? (
+                                <i className={`fas fa-spinner fa-spin ${isInWishlist ? "text-white" : "text-primary"}`} style={{ fontSize: "1rem" }}></i>
+                            ) : (
+                                <i
+                                    className={`${isInWishlist ? "fas text-white" : "far text-primary"} fa-bookmark`}
+                                    style={{
+                                        fontSize: "1.15rem",
+                                        color: isInWishlist ? "#ffffff" : "#2563eb"
+                                    }}
+                                ></i>
+                            )}
+                        </button>
+                    </div>,
+                    document.body
+                )}
 
             </div>
             {/* End of .course-detail */}
@@ -1089,294 +1221,644 @@ function CourseDetail() {
                 <div className="modal fade" id="lessonPreviewModal" tabIndex={-1} aria-labelledby="lessonPreviewModalLabel" aria-hidden="true" style={{ zIndex: 1065 }}>
                     <div className="modal-dialog modal-xl modal-dialog-centered">
                         {previewVideo && (() => {
-                            const isScormModal = previewVideo.file_type === "scorm" ||
+                            const fileStr = typeof previewVideo.file === 'string' ? previewVideo.file.trim() : '';
+                            const fileLower = fileStr.toLowerCase();
+
+                            const isPreTestModal = previewVideo.item_type === 'pre_test' || (previewVideo.title && previewVideo.title.toLowerCase().includes('pre-test'));
+                            const isPostTestModal = previewVideo.item_type === 'post_test' || (previewVideo.title && previewVideo.title.toLowerCase().includes('post-test'));
+                            const isQuizModal = isPreTestModal || isPostTestModal || previewVideo.item_type === 'quiz' || Boolean(previewVideo.quiz_id) || previewVideo.file_type === 'quiz';
+
+                            const isH5pModal = !isQuizModal && (
+                                previewVideo.file_type === 'h5p' ||
+                                previewVideo.learning_module_info?.module_type === 'h5p' ||
+                                fileLower.endsWith('.h5p')
+                            );
+
+                            const isScormModal = !isQuizModal && (
+                                isH5pModal ||
+                                previewVideo.file_type === "scorm" ||
                                 previewVideo.learning_module_info ||
                                 (previewVideo.title && previewVideo.title.toLowerCase().includes('scorm')) ||
                                 (course?.title && course?.title.toLowerCase().includes('scorm')) ||
-                                course?.file_type === 'scorm';
+                                course?.file_type === 'scorm'
+                            );
 
-                            const isPdfModal = previewVideo.file_type === "pdf" ||
+                            const isPdfModal = !isQuizModal && !isScormModal && (
+                                previewVideo.file_type === "pdf" ||
                                 previewVideo.file_type === "document" ||
-                                (typeof previewVideo.file === 'string' && previewVideo.file.toLowerCase().endsWith('.pdf'));
+                                fileLower.endsWith('.pdf') ||
+                                fileLower.endsWith('.doc') ||
+                                fileLower.endsWith('.docx')
+                            );
+
+                            const isWebModal = !isQuizModal && !isScormModal && !isPdfModal && (
+                                previewVideo.file_type === 'link' ||
+                                previewVideo.file_type === 'web' ||
+                                ((fileLower.startsWith('http://') || fileLower.startsWith('https://')) &&
+                                    !fileLower.includes('youtube.com') &&
+                                    !fileLower.includes('youtu.be') &&
+                                    !fileLower.includes('drive.google.com') &&
+                                    !['.mp4', '.webm', '.ogv', '.mov', '.avi', '.mkv', '.mp3', '.wav', '.ogg', '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.zip', '.h5p'].some(ext => fileLower.split('?')[0].endsWith(ext)))
+                            );
+
+                            let webDomainModal = '';
+                            if (isWebModal && fileStr) {
+                                try {
+                                    webDomainModal = new URL(fileStr).hostname.replace('www.', '');
+                                } catch (e) {
+                                    webDomainModal = '';
+                                }
+                            }
+
+                            const modalBg = isPreTestModal
+                                ? "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
+                                : isPostTestModal
+                                    ? "linear-gradient(135deg, #10b981 0%, #059669 100%)"
+                                    : isQuizModal
+                                        ? "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)"
+                                        : isWebModal
+                                            ? "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)"
+                                            : isScormModal
+                                                ? "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)"
+                                                : isPdfModal
+                                                    ? "linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)"
+                                                    : "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)";
+
+                            const modalIcon = isPreTestModal
+                                ? "fas fa-clipboard-check"
+                                : isPostTestModal
+                                    ? "fas fa-award"
+                                    : isQuizModal
+                                        ? "fas fa-clipboard-question"
+                                        : isWebModal
+                                            ? "fas fa-globe"
+                                            : isScormModal
+                                                ? (isH5pModal ? "fas fa-puzzle-piece" : "fas fa-cubes")
+                                                : isPdfModal
+                                                    ? "fas fa-file-pdf"
+                                                    : "fas fa-play";
+
+                            const modalBadgeText = isPreTestModal
+                                ? "Pre-Test Diagnostik"
+                                : isPostTestModal
+                                    ? "Post-Test Evaluasi Akhir"
+                                    : isQuizModal
+                                        ? "Kuis Pemahaman Modul"
+                                        : isWebModal
+                                            ? "Halaman Web Eksternal"
+                                            : isScormModal
+                                                ? (isH5pModal ? "Modul H5P Interaktif" : "SCORM 1.2")
+                                                : isPdfModal
+                                                    ? "Dokumen PDF"
+                                                    : "Preview Video";
+
+                            const modalBadgeColor = isPreTestModal
+                                ? "#d97706"
+                                : isPostTestModal
+                                    ? "#059669"
+                                    : isQuizModal
+                                        ? "#7c3aed"
+                                        : isWebModal
+                                            ? "#0284c7"
+                                            : isScormModal
+                                                ? "#0d9488"
+                                                : isPdfModal
+                                                    ? "#dc2626"
+                                                    : "#0284c7";
 
                             return (
-                            <div className="modal-content border-0 shadow-lg" style={{ borderRadius: "16px", overflow: "hidden" }}>
-                                <div
-                                    className="modal-header border-0 text-white position-relative"
-                                    style={{
-                                        background: isScormModal
-                                            ? "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)"
-                                            : isPdfModal
-                                                ? "linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)"
-                                                : "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
-                                        padding: "0.75rem 1.25rem",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        gap: "1rem",
-                                        flexWrap: "nowrap"
-                                    }}
-                                >
-                                    <div className="d-flex align-items-center flex-grow-1" style={{ zIndex: 2, position: "relative" }}>
-                                        <div
-                                            className="me-2"
-                                            style={{
-                                                width: "32px",
-                                                height: "32px",
-                                                background: "rgba(255, 255, 255, 0.2)",
-                                                borderRadius: "8px",
-                                                display: "flex",
-                                                alignItems: "center",
-                                                justifyContent: "center"
-                                            }}
-                                        >
-                                            <i className={isScormModal ? "fas fa-cubes text-white" : isPdfModal ? "fas fa-file-pdf text-white" : "fas fa-play text-white"} style={{ fontSize: "0.9rem" }}></i>
-                                        </div>
-                                        <div className="flex-grow-1">
-                                            <h6 className="mb-0 fw-bold" style={{ fontSize: "0.95rem" }}>
-                                                {previewVideo.title}
-                                            </h6>
-                                            <small style={{ fontSize: "0.75rem", opacity: 0.9 }}>
-                                                {isScormModal ? (
-                                                    <>
-                                                        <i className="fas fa-cubes me-1"></i>
-                                                        Modul Interaktif SCORM 1.2
-                                                    </>
-                                                ) : isPdfModal ? (
-                                                    <>
-                                                        <i className="fas fa-file-pdf me-1"></i>
-                                                        Dokumen Materi Pembelajaran
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <i className="fas fa-clock me-1"></i>
-                                                        {previewVideo.content_duration || "Video Pembelajaran"}
-                                                    </>
-                                                )}
-                                            </small>
-                                        </div>
-                                        <span className="badge bg-white ms-2 shadow-xs fw-semibold" style={{
-                                            fontSize: "0.7rem",
-                                            color: isScormModal ? "#0d9488" : isPdfModal ? "#dc2626" : "#0284c7"
-                                        }}>
-                                            <i className={isScormModal ? "fas fa-cubes me-1" : isPdfModal ? "fas fa-file-pdf me-1" : "fas fa-eye me-1"}></i>
-                                            {isScormModal ? "SCORM 1.2" : isPdfModal ? "Dokumen PDF" : "Preview Video"}
-                                        </span>
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        className="btn btn-sm"
-                                        data-bs-dismiss="modal"
-                                        aria-label="Close"
+                                <div className="modal-content border-0 shadow-lg" style={{ borderRadius: "16px", overflow: "hidden" }}>
+                                    <div
+                                        className="modal-header border-0 text-white position-relative"
                                         style={{
-                                            zIndex: 3,
-                                            position: "relative",
-                                            width: "32px",
-                                            height: "32px",
-                                            minWidth: "32px",
-                                            minHeight: "32px",
-                                            borderRadius: "50%",
-                                            background: "rgba(255, 255, 255, 0.2)",
-                                            border: "2px solid rgba(255, 255, 255, 0.3)",
+                                            background: modalBg,
+                                            padding: "0.75rem 1.25rem",
                                             display: "flex",
                                             alignItems: "center",
-                                            justifyContent: "center",
-                                            padding: 0,
-                                            transition: "all 0.3s ease",
-                                            flexShrink: 0
-                                        }}
-                                        onClick={(e) => {
-                                            e.currentTarget.blur();
-                                        }}
-                                        onMouseEnter={(e) => {
-                                            e.target.style.background = "rgba(255, 255, 255, 0.3)";
-                                            e.target.style.transform = "scale(1.1)";
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            e.target.style.background = "rgba(255, 255, 255, 0.2)";
-                                            e.target.style.transform = "scale(1)";
+                                            justifyContent: "space-between",
+                                            gap: "1rem",
+                                            flexWrap: "nowrap"
                                         }}
                                     >
-                                        <i className="fas fa-times text-white" style={{ fontSize: "1rem" }}></i>
-                                    </button>
-                                </div>
-                                <div className="modal-body p-0 bg-dark" style={{ minHeight: "400px", maxHeight: "calc(100vh - 150px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                                    <div style={{ width: "100%", maxWidth: "100%", position: "relative" }}>
-                                        {(() => {
-                                            const scormPlayerUrl = previewVideo.learning_module_info?.player_url
-                                                ? (previewVideo.learning_module_info.player_url.startsWith('http')
-                                                    ? previewVideo.learning_module_info.player_url
-                                                    : `http://127.0.0.1:8001${previewVideo.learning_module_info.player_url}`)
-                                                : null;
+                                        <div className="d-flex align-items-center flex-grow-1" style={{ zIndex: 2, position: "relative" }}>
+                                            <div
+                                                className="me-2"
+                                                style={{
+                                                    width: "32px",
+                                                    height: "32px",
+                                                    background: "rgba(255, 255, 255, 0.2)",
+                                                    borderRadius: "8px",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center"
+                                                }}
+                                            >
+                                                <i className={`${modalIcon} text-white`} style={{ fontSize: "0.9rem" }}></i>
+                                            </div>
+                                            <div className="flex-grow-1 min-w-0">
+                                                <h6 className="mb-0 fw-bold text-truncate" style={{ fontSize: "0.95rem" }}>
+                                                    {previewVideo.title}
+                                                </h6>
+                                                <small style={{ fontSize: "0.75rem", opacity: 0.9 }}>
+                                                    {isPreTestModal ? (
+                                                        <>
+                                                            <i className="fas fa-clipboard-check me-1"></i>
+                                                            Uji Kompetensi Awal Diagnostik
+                                                        </>
+                                                    ) : isPostTestModal ? (
+                                                        <>
+                                                            <i className="fas fa-award me-1"></i>
+                                                            Evaluasi Akhir & Syarat Kelulusan
+                                                        </>
+                                                    ) : isQuizModal ? (
+                                                        <>
+                                                            <i className="fas fa-clipboard-question me-1"></i>
+                                                            Kuis Pemahaman Mandiri
+                                                        </>
+                                                    ) : isWebModal ? (
+                                                        <>
+                                                            <i className="fas fa-globe me-1"></i>
+                                                            {webDomainModal || "Tautan Eksternal"}
+                                                        </>
+                                                    ) : isScormModal ? (
+                                                        <>
+                                                            <i className={isH5pModal ? "fas fa-puzzle-piece me-1" : "fas fa-cubes me-1"}></i>
+                                                            {isH5pModal ? "Modul Interaktif H5P" : "Modul Interaktif SCORM 1.2"}
+                                                        </>
+                                                    ) : isPdfModal ? (
+                                                        <>
+                                                            <i className="fas fa-file-pdf me-1"></i>
+                                                            Dokumen Materi Pembelajaran
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <i className="fas fa-clock me-1"></i>
+                                                            {previewVideo.content_duration || "Video Pembelajaran"}
+                                                        </>
+                                                    )}
+                                                </small>
+                                            </div>
+                                            <span className="badge bg-white ms-2 shadow-xs fw-semibold flex-shrink-0" style={{
+                                                fontSize: "0.7rem",
+                                                color: modalBadgeColor
+                                            }}>
+                                                <i className={`${modalIcon} me-1`}></i>
+                                                {modalBadgeText}
+                                            </span>
+                                        </div>
 
-                                            if (scormPlayerUrl) {
-                                                return (
-                                                    <div style={{ width: "100%", height: "550px", backgroundColor: "#fff" }}>
-                                                        <iframe
-                                                            key={scormPlayerUrl}
-                                                            src={scormPlayerUrl}
-                                                            style={{ width: "100%", height: "100%", border: "none" }}
-                                                            sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-                                                            allowFullScreen
-                                                            title="SCORM Player Preview"
-                                                        />
-                                                    </div>
-                                                );
-                                            }
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm"
+                                            data-bs-dismiss="modal"
+                                            aria-label="Close"
+                                            style={{
+                                                zIndex: 3,
+                                                position: "relative",
+                                                width: "32px",
+                                                height: "32px",
+                                                minWidth: "32px",
+                                                minHeight: "32px",
+                                                borderRadius: "50%",
+                                                background: "rgba(255, 255, 255, 0.2)",
+                                                border: "2px solid rgba(255, 255, 255, 0.3)",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                padding: 0,
+                                                transition: "all 0.3s ease",
+                                                flexShrink: 0
+                                            }}
+                                            onClick={(e) => {
+                                                e.currentTarget.blur();
+                                            }}
+                                            onMouseEnter={(e) => {
+                                                e.target.style.background = "rgba(255, 255, 255, 0.3)";
+                                                e.target.style.transform = "scale(1.1)";
+                                            }}
+                                            onMouseLeave={(e) => {
+                                                e.target.style.background = "rgba(255, 255, 255, 0.2)";
+                                                e.target.style.transform = "scale(1)";
+                                            }}
+                                        >
+                                            <i className="fas fa-times text-white" style={{ fontSize: "1rem" }}></i>
+                                        </button>
+                                    </div>
+                                    <div className="modal-body p-0 bg-dark" style={{ minHeight: "400px", maxHeight: "calc(100vh - 150px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                        <div style={{ width: "100%", maxWidth: "100%", position: "relative" }}>
+                                            {(() => {
+                                                // 1. If Quiz / Pre-Test / Post-Test: Show dedicated test overview card
+                                                if (isQuizModal) {
+                                                    const totalQuestions = previewVideo.quiz_detail?.total_questions || 10;
+                                                    const durationMins = previewVideo.quiz_detail?.duration_minutes;
+                                                    const passingScore = previewVideo.quiz_detail?.passing_score;
 
-                                            // If SCORM module but no direct guest URL, show dedicated SCORM showcase card
-                                            if (isScormModal) {
-                                                return (
-                                                    <div className="p-4 p-md-5 bg-white text-center w-100" style={{ minHeight: "420px" }}>
-                                                        <div
-                                                            className="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 shadow-xs"
-                                                            style={{
-                                                                width: "68px",
-                                                                height: "68px",
-                                                                background: "linear-gradient(135deg, rgba(13, 148, 136, 0.15) 0%, rgba(15, 118, 110, 0.25) 100%)",
-                                                                border: "2px solid rgba(13, 148, 136, 0.3)"
-                                                            }}
-                                                        >
-                                                            <i className="fas fa-cubes text-teal" style={{ fontSize: "1.9rem", color: "#0d9488" }}></i>
-                                                        </div>
-                                                        <div className="mb-2">
-                                                            <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-3 py-1.5 rounded-pill fw-semibold d-inline-flex align-items-center gap-2" style={{ fontSize: "0.78rem" }}>
-                                                                <i className="fas fa-circle-check"></i>
-                                                                <span>Standar Paket E-Learning SCORM 1.2</span>
-                                                            </span>
-                                                        </div>
-                                                        <h5 className="fw-bold text-dark mb-2" style={{ fontSize: "1.15rem" }}>
-                                                            {previewVideo.title}
-                                                        </h5>
-                                                        <p className="text-secondary mx-auto mb-4" style={{ maxWidth: "600px", fontSize: "0.86rem", lineHeight: "1.6" }}>
-                                                            Materi ini disajikan dalam format modul e-learning interaktif (SCORM). Modul mencakup simulasi multimedia, materi pembelajaran terstruktur, dan evaluasi pemahaman yang terhubung langsung dengan pelacakan progres LMS Setjen DPD RI.
-                                                        </p>
-
-                                                        <div className="row g-2 g-md-3 justify-content-center mb-4 text-start">
-                                                            <div className="col-12 col-md-4">
-                                                                <div className="p-3 rounded-3 bg-light border h-100">
-                                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                                        <i className="fas fa-laptop-code text-teal" style={{ color: "#0d9488" }}></i>
-                                                                        <strong className="text-dark small">Interaktif & Mandiri</strong>
-                                                                    </div>
-                                                                    <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
-                                                                        Navigasi materi fleksibel, animasi simulasi, dan kuis mandiri.
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div className="col-12 col-md-4">
-                                                                <div className="p-3 rounded-3 bg-light border h-100">
-                                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                                        <i className="fas fa-chart-line text-success" style={{ color: "#10b981" }}></i>
-                                                                        <strong className="text-dark small">Pelacakan Otomatis</strong>
-                                                                    </div>
-                                                                    <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
-                                                                        Skor kuis dan progres tersimpan langsung di sistem akun Anda.
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div className="col-12 col-md-4">
-                                                                <div className="p-3 rounded-3 bg-light border h-100">
-                                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                                        <i className="fas fa-award text-warning" style={{ color: "#f59e0b" }}></i>
-                                                                        <strong className="text-dark small">Sertifikat Resmi</strong>
-                                                                    </div>
-                                                                    <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
-                                                                        Menjadi syarat kelulusan e-sertifikat resmi Setjen DPD RI.
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="d-flex align-items-center justify-content-center gap-2 flex-wrap">
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-sm px-4 py-2 rounded-pill fw-bold text-white shadow-xs d-inline-flex align-items-center justify-content-center gap-2"
-                                                                data-bs-dismiss="modal"
-                                                                onClick={() => {
-                                                                    const enrollBtn = document.querySelector('.course-sidebar-sticky button');
-                                                                    if (enrollBtn) {
-                                                                        enrollBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                                                    }
-                                                                }}
+                                                    return (
+                                                        <div className="p-4 p-md-5 bg-white text-center w-100" style={{ minHeight: "420px" }}>
+                                                            <div
+                                                                className="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 shadow-xs"
                                                                 style={{
-                                                                    background: "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)",
-                                                                    fontSize: "0.82rem"
+                                                                    width: "68px",
+                                                                    height: "68px",
+                                                                    background: isPreTestModal
+                                                                        ? "linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.25) 100%)"
+                                                                        : isPostTestModal
+                                                                            ? "linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(5, 150, 105, 0.25) 100%)"
+                                                                            : "linear-gradient(135deg, rgba(139, 92, 246, 0.15) 0%, rgba(124, 58, 237, 0.25) 100%)",
+                                                                    border: `2px solid ${isPreTestModal ? "rgba(245, 158, 11, 0.3)" : isPostTestModal ? "rgba(16, 185, 129, 0.3)" : "rgba(139, 92, 246, 0.3)"}`
                                                                 }}
                                                             >
-                                                                <i className="fas fa-user-plus"></i>
-                                                                <span>Daftar & Akses Modul Penuh</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-sm btn-outline-secondary px-3 py-2 rounded-pill fw-medium"
-                                                                data-bs-dismiss="modal"
-                                                                style={{ fontSize: "0.82rem" }}
-                                                            >
-                                                                Tutup Pratinjau
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            }
+                                                                <i
+                                                                    className={modalIcon}
+                                                                    style={{
+                                                                        fontSize: "1.9rem",
+                                                                        color: isPreTestModal ? "#d97706" : isPostTestModal ? "#059669" : "#7c3aed"
+                                                                    }}
+                                                                ></i>
+                                                            </div>
+                                                            <div className="mb-2">
+                                                                <span
+                                                                    className={`badge px-3 py-1.5 rounded-pill fw-semibold d-inline-flex align-items-center gap-2 ${isPreTestModal
+                                                                            ? "bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                                                                            : isPostTestModal
+                                                                                ? "bg-success-subtle text-success-emphasis border border-success-subtle"
+                                                                                : "bg-primary-subtle text-primary border border-primary-subtle"
+                                                                        }`}
+                                                                    style={{ fontSize: "0.78rem" }}
+                                                                >
+                                                                    <i className={modalIcon}></i>
+                                                                    <span>{modalBadgeText}</span>
+                                                                </span>
+                                                            </div>
+                                                            <h5 className="fw-bold text-dark mb-2" style={{ fontSize: "1.15rem" }}>
+                                                                {previewVideo.title}
+                                                            </h5>
+                                                            <p className="text-secondary mx-auto mb-4" style={{ maxWidth: "620px", fontSize: "0.86rem", lineHeight: "1.6" }}>
+                                                                {previewVideo.description || (
+                                                                    isPreTestModal
+                                                                        ? "Pre-Test diagnostik ini bertujuan mengukur dan memetakan pemahaman awal Anda terhadap materi pembelajaran sebelum memulai seluruh sesi pelatihan ASN Berintegritas."
+                                                                        : isPostTestModal
+                                                                            ? "Post-Test ini adalah evaluasi akhir komprehensif untuk mengukur peningkatan kompetensi setelah materi diselesaikan dan menjadi syarat utama penerbitan e-sertifikat resmi."
+                                                                            : "Kuis evaluasi modul ini dirancang untuk mereviu dan memastikan pemahaman konsep penting sebelum Anda melanjutkan ke modul berikutnya."
+                                                                )}
+                                                            </p>
 
-                                            // If PDF Document
-                                            if (isPdfModal && previewVideo.file) {
-                                                return (
-                                                    <div style={{ width: "100%", height: "550px", backgroundColor: "#fff" }}>
+                                                            {/* Test Key Parameter Cards */}
+                                                            <div className="row g-2 g-md-3 justify-content-center mb-4 text-start">
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-list-check text-primary" style={{ color: "#0284c7" }}></i>
+                                                                            <strong className="text-dark small">Format & Soal</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            {totalQuestions} butir soal pilihan ganda terstandar bank soal LMS DPD RI.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-stopwatch text-warning" style={{ color: "#f59e0b" }}></i>
+                                                                            <strong className="text-dark small">Durasi Pengerjaan</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            {durationMins ? `${durationMins} menit` : "15 menit"} waktu pengerjaan mandiri dan fleksibel.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-award text-success" style={{ color: "#10b981" }}></i>
+                                                                            <strong className="text-dark small">Kriteria Kelulusan</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            {isPreTestModal
+                                                                                ? "Pemetaan diagnostik awal (bebas nilai ambang batas KKM)."
+                                                                                : isPostTestModal
+                                                                                    ? `Ambang kelulusan minimal ${passingScore || 80}% untuk penerbitan sertifikat.`
+                                                                                    : `Nilai minimal ${passingScore || 70}% untuk menyelesaikan modul.`}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Action Buttons */}
+                                                            <div className="d-flex align-items-center justify-content-center gap-2 flex-wrap">
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm px-4 py-2 rounded-pill fw-bold text-white shadow-xs d-inline-flex align-items-center justify-content-center gap-2"
+                                                                    data-bs-dismiss="modal"
+                                                                    onClick={() => {
+                                                                        const enrollBtn = document.querySelector('.course-sidebar-sticky button');
+                                                                        if (enrollBtn) {
+                                                                            enrollBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                                                        }
+                                                                    }}
+                                                                    style={{
+                                                                        background: modalBg,
+                                                                        fontSize: "0.82rem"
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-user-plus"></i>
+                                                                    <span>Daftar Kursus untuk Mengikuti Tes</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-outline-secondary px-3 py-2 rounded-pill fw-medium"
+                                                                    data-bs-dismiss="modal"
+                                                                    style={{ fontSize: "0.82rem" }}
+                                                                >
+                                                                    Tutup Pratinjau
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                }
+
+                                                // 2. If Web Link / External Page: Show dedicated Web Showcase Card
+                                                if (isWebModal) {
+                                                    return (
+                                                        <div className="p-4 p-md-5 bg-white text-center w-100" style={{ minHeight: "420px" }}>
+                                                            <div
+                                                                className="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 shadow-xs"
+                                                                style={{
+                                                                    width: "68px",
+                                                                    height: "68px",
+                                                                    background: "linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(3, 105, 161, 0.25) 100%)",
+                                                                    border: "2px solid rgba(2, 132, 199, 0.3)"
+                                                                }}
+                                                            >
+                                                                <i className="fas fa-globe text-primary" style={{ fontSize: "1.9rem", color: "#0284c7" }}></i>
+                                                            </div>
+                                                            <div className="mb-2">
+                                                                <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-1.5 rounded-pill fw-semibold d-inline-flex align-items-center gap-2" style={{ fontSize: "0.78rem" }}>
+                                                                    <i className="fas fa-globe"></i>
+                                                                    <span>Halaman Web / Artikel Literasi Eksternal</span>
+                                                                </span>
+                                                            </div>
+                                                            <h5 className="fw-bold text-dark mb-2" style={{ fontSize: "1.15rem" }}>
+                                                                {previewVideo.title}
+                                                            </h5>
+                                                            <p className="text-secondary mx-auto mb-3" style={{ maxWidth: "600px", fontSize: "0.86rem", lineHeight: "1.6" }}>
+                                                                {previewVideo.description || `Materi pembelajaran ini ditautkan langsung ke portal literasi resmi ${webDomainModal || 'eksternal'} sebagai bahan pendalaman komprehensif.`}
+                                                            </p>
+
+                                                            {fileStr && (
+                                                                <div className="p-2 px-3 rounded-3 bg-light border d-inline-flex align-items-center gap-2 mb-4 text-truncate" style={{ maxWidth: "90%", fontSize: "0.78rem" }}>
+                                                                    <i className="fas fa-link text-info"></i>
+                                                                    <span className="text-secondary text-truncate">{fileStr}</span>
+                                                                </div>
+                                                            )}
+
+                                                            <div className="row g-2 g-md-3 justify-content-center mb-4 text-start">
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-shield-halved text-success" style={{ color: "#10b981" }}></i>
+                                                                            <strong className="text-dark small">Sumber Resmi Terpercaya</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Tautan resmi kurasi lembaga (KPK / LAN / BKN / DPD RI).
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-book-open-reader text-primary" style={{ color: "#0284c7" }}></i>
+                                                                            <strong className="text-dark small">Literasi Mandiri</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Artikel, modul bacaan, dan studi kasus pengayaan ASN.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-arrow-up-right-from-square text-info" style={{ color: "#0284c7" }}></i>
+                                                                            <strong className="text-dark small">Akses Langsung</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Dapat dibuka langsung di tab baru secara cepat dan aman.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="d-flex align-items-center justify-content-center gap-2 flex-wrap">
+                                                                {fileStr && (
+                                                                    <a
+                                                                        href={fileStr}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className="btn btn-sm px-4 py-2 rounded-pill fw-bold text-white shadow-xs d-inline-flex align-items-center justify-content-center gap-2"
+                                                                        style={{
+                                                                            background: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
+                                                                            fontSize: "0.82rem",
+                                                                            textDecoration: "none"
+                                                                        }}
+                                                                    >
+                                                                        <i className="fas fa-arrow-up-right-from-square"></i>
+                                                                        <span>Buka Halaman Web di Tab Baru</span>
+                                                                    </a>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-outline-secondary px-3 py-2 rounded-pill fw-medium"
+                                                                    data-bs-dismiss="modal"
+                                                                    style={{ fontSize: "0.82rem" }}
+                                                                >
+                                                                    Tutup Pratinjau
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                }
+
+                                                const scormPlayerUrl = previewVideo.learning_module_info?.player_url
+                                                    ? (previewVideo.learning_module_info.player_url.startsWith('http')
+                                                        ? previewVideo.learning_module_info.player_url
+                                                        : `http://127.0.0.1:8001${previewVideo.learning_module_info.player_url}`)
+                                                    : null;
+
+                                                if (scormPlayerUrl) {
+                                                    return (
+                                                        <div style={{ width: "100%", height: "550px", backgroundColor: "#fff" }}>
+                                                            <iframe
+                                                                key={scormPlayerUrl}
+                                                                src={scormPlayerUrl}
+                                                                style={{ width: "100%", height: "100%", border: "none" }}
+                                                                sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                                                                allowFullScreen
+                                                                title="SCORM Player Preview"
+                                                            />
+                                                        </div>
+                                                    );
+                                                }
+
+                                                // If SCORM module but no direct guest URL, show dedicated SCORM showcase card
+                                                if (isScormModal) {
+                                                    return (
+                                                        <div className="p-4 p-md-5 bg-white text-center w-100" style={{ minHeight: "420px" }}>
+                                                            <div
+                                                                className="rounded-circle d-inline-flex align-items-center justify-content-center mb-3 shadow-xs"
+                                                                style={{
+                                                                    width: "68px",
+                                                                    height: "68px",
+                                                                    background: "linear-gradient(135deg, rgba(13, 148, 136, 0.15) 0%, rgba(15, 118, 110, 0.25) 100%)",
+                                                                    border: "2px solid rgba(13, 148, 136, 0.3)"
+                                                                }}
+                                                            >
+                                                                <i className="fas fa-cubes text-teal" style={{ fontSize: "1.9rem", color: "#0d9488" }}></i>
+                                                            </div>
+                                                            <div className="mb-2">
+                                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-3 py-1.5 rounded-pill fw-semibold d-inline-flex align-items-center gap-2" style={{ fontSize: "0.78rem" }}>
+                                                                    <i className="fas fa-circle-check"></i>
+                                                                    <span>Standar Paket E-Learning SCORM 1.2</span>
+                                                                </span>
+                                                            </div>
+                                                            <h5 className="fw-bold text-dark mb-2" style={{ fontSize: "1.15rem" }}>
+                                                                {previewVideo.title}
+                                                            </h5>
+                                                            <p className="text-secondary mx-auto mb-4" style={{ maxWidth: "600px", fontSize: "0.86rem", lineHeight: "1.6" }}>
+                                                                Materi ini disajikan dalam format modul e-learning interaktif (SCORM). Modul mencakup simulasi multimedia, materi pembelajaran terstruktur, dan evaluasi pemahaman yang terhubung langsung dengan pelacakan progres LMS Setjen DPD RI.
+                                                            </p>
+
+                                                            <div className="row g-2 g-md-3 justify-content-center mb-4 text-start">
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-laptop-code text-teal" style={{ color: "#0d9488" }}></i>
+                                                                            <strong className="text-dark small">Interaktif & Mandiri</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Navigasi materi fleksibel, animasi simulasi, dan kuis mandiri.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-chart-line text-success" style={{ color: "#10b981" }}></i>
+                                                                            <strong className="text-dark small">Pelacakan Otomatis</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Skor kuis dan progres tersimpan langsung di sistem akun Anda.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-12 col-md-4">
+                                                                    <div className="p-3 rounded-3 bg-light border h-100">
+                                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                                            <i className="fas fa-award text-warning" style={{ color: "#f59e0b" }}></i>
+                                                                            <strong className="text-dark small">Sertifikat Resmi</strong>
+                                                                        </div>
+                                                                        <div className="text-muted" style={{ fontSize: "0.74rem", lineHeight: "1.4" }}>
+                                                                            Menjadi syarat kelulusan e-sertifikat resmi Setjen DPD RI.
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="d-flex align-items-center justify-content-center gap-2 flex-wrap">
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm px-4 py-2 rounded-pill fw-bold text-white shadow-xs d-inline-flex align-items-center justify-content-center gap-2"
+                                                                    data-bs-dismiss="modal"
+                                                                    onClick={() => {
+                                                                        const enrollBtn = document.querySelector('.course-sidebar-sticky button');
+                                                                        if (enrollBtn) {
+                                                                            enrollBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                                                        }
+                                                                    }}
+                                                                    style={{
+                                                                        background: "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)",
+                                                                        fontSize: "0.82rem"
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-user-plus"></i>
+                                                                    <span>Daftar & Akses Modul Penuh</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-outline-secondary px-3 py-2 rounded-pill fw-medium"
+                                                                    data-bs-dismiss="modal"
+                                                                    style={{ fontSize: "0.82rem" }}
+                                                                >
+                                                                    Tutup Pratinjau
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                }
+
+                                                // If PDF Document
+                                                if (isPdfModal && previewVideo.file) {
+                                                    return (
+                                                        <div style={{ width: "100%", height: "550px", backgroundColor: "#fff" }}>
+                                                            <iframe
+                                                                key={previewVideo.file}
+                                                                src={previewVideo.file}
+                                                                style={{ width: "100%", height: "100%", border: "none" }}
+                                                                title="PDF Document Preview"
+                                                            />
+                                                        </div>
+                                                    );
+                                                }
+
+                                                const videoUrl = convertGoogleDriveUrlToPreview(previewVideo.file || previewVideo.video_url);
+                                                const isYouTubeEmbed = videoUrl && (videoUrl.includes('youtube.com/embed') || videoUrl.includes('youtube-nocookie.com/embed') || videoUrl.includes('youtu.be'));
+
+                                                return isYouTubeEmbed ? (
+                                                    <div className="ratio ratio-16x9" style={{ borderRadius: "8px", overflow: "hidden" }}>
                                                         <iframe
-                                                            key={previewVideo.file}
-                                                            src={previewVideo.file}
-                                                            style={{ width: "100%", height: "100%", border: "none" }}
-                                                            title="PDF Document Preview"
+                                                            key={videoUrl}
+                                                            src={videoUrl}
+                                                            style={{ border: "none", borderRadius: "8px" }}
+                                                            sandbox="allow-same-origin allow-scripts allow-presentation"
+                                                            allowFullScreen
+                                                            title="Lesson Preview"
+                                                        />
+                                                    </div>
+                                                ) : (
+                                                    <div className="ratio ratio-16x9" style={{ borderRadius: "8px", overflow: "hidden", backgroundColor: "#000" }}>
+                                                        <video
+                                                            key={videoUrl}
+                                                            src={videoUrl}
+                                                            style={{ objectFit: "contain", backgroundColor: "#000" }}
+                                                            controls
                                                         />
                                                     </div>
                                                 );
-                                            }
-
-                                            const videoUrl = convertGoogleDriveUrlToPreview(previewVideo.file || previewVideo.video_url);
-                                            const isYouTubeEmbed = videoUrl && (videoUrl.includes('youtube.com/embed') || videoUrl.includes('youtube-nocookie.com/embed') || videoUrl.includes('youtu.be'));
-
-                                            return isYouTubeEmbed ? (
-                                                <div className="ratio ratio-16x9" style={{ borderRadius: "8px", overflow: "hidden" }}>
-                                                    <iframe
-                                                        key={videoUrl}
-                                                        src={videoUrl}
-                                                        style={{ border: "none", borderRadius: "8px" }}
-                                                        sandbox="allow-same-origin allow-scripts allow-presentation"
-                                                        allowFullScreen
-                                                        title="Lesson Preview"
-                                                    />
-                                                </div>
-                                            ) : (
-                                                <div className="ratio ratio-16x9" style={{ borderRadius: "8px", overflow: "hidden", backgroundColor: "#000" }}>
-                                                    <video
-                                                        key={videoUrl}
-                                                        src={videoUrl}
-                                                        style={{ objectFit: "contain", backgroundColor: "#000" }}
-                                                        controls
-                                                    />
-                                                </div>
-                                            );
-                                        })()}
+                                            })()}
+                                        </div>
+                                    </div>
+                                    <div className="modal-footer border-0 bg-light py-2">
+                                        <div className="w-100 text-center">
+                                            <small className="text-muted" style={{ fontSize: "0.76rem" }}>
+                                                <i className="fas fa-info-circle me-1"></i>
+                                                {isPreTestModal
+                                                    ? "Pre-Test diagnostik dapat dikerjakan setelah Anda mendaftar kursus untuk memetakan pemahaman awal."
+                                                    : isPostTestModal
+                                                        ? "Post-Test dapat dikerjakan setelah menyelesaikan seluruh materi sebagai syarat kelulusan e-sertifikat resmi."
+                                                        : isQuizModal
+                                                            ? "Kuis pemahaman modul dapat diakses langsung setelah mendaftar kursus."
+                                                            : isWebModal
+                                                                ? "Materi halaman web eksternal dapat diakses langsung kapan saja melalui tautan resmi yang disediakan."
+                                                                : isScormModal
+                                                                    ? "Modul SCORM dapat diakses penuh dengan interaktivitas dan pelacakan progres setelah mendaftar kursus."
+                                                                    : isPdfModal
+                                                                        ? "Dokumen materi dapat dibaca dan dipelajari secara lengkap setelah mendaftar kursus."
+                                                                        : "Ini adalah preview video. Daftar sekarang untuk mengakses seluruh materi kursus!"}
+                                            </small>
+                                        </div>
                                     </div>
                                 </div>
-                                <div className="modal-footer border-0 bg-light py-2">
-                                    <div className="w-100 text-center">
-                                        <small className="text-muted" style={{ fontSize: "0.76rem" }}>
-                                            <i className="fas fa-info-circle me-1"></i>
-                                            {isScormModal
-                                                ? "Modul SCORM dapat diakses penuh dengan interaktivitas dan pelacakan progres setelah mendaftar kursus."
-                                                : isPdfModal
-                                                    ? "Dokumen materi dapat dibaca dan dipelajari secara lengkap setelah mendaftar kursus."
-                                                    : "Ini adalah preview video. Daftar sekarang untuk mengakses seluruh materi kursus!"}
-                                        </small>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })()}
+                            );
+                        })()}
                     </div>
                 </div>,
                 document.body
