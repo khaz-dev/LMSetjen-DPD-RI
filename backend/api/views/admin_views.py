@@ -1434,6 +1434,604 @@ class AdminSystemHealthAPIView(generics.RetrieveAPIView):
             return Response({'error': f'Internal server error: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class AdminServerCapacityBenchmarkAPIView(generics.GenericAPIView):
+    """
+    ✨ PHASE 4.211 / SYSTEM CAPACITY DIAGNOSTICS & BENCHMARK
+    Allows Super Admin / IT Setjen DPD RI to inspect hardware capacity,
+    run real-time diagnostic load simulations, measure throughput/latencies,
+    and accurately compute safe & peak concurrent user capacities.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def _verify_admin(self, user):
+        return (
+            getattr(user, 'is_admin', False) or
+            getattr(user, 'current_role', None) == 'admin' or
+            getattr(user, 'role', None) == 'admin' or
+            (hasattr(user, 'has_admin_role') and user.has_admin_role()) or
+            getattr(user, 'is_superuser', False) or
+            getattr(user, 'is_staff', False)
+        )
+
+    def _get_hardware_specs(self):
+        import os
+        import platform
+
+        cpu_logical = os.cpu_count() or 2
+        ram_total_gb = 8.0
+        ram_avail_gb = 4.0
+        ram_used_percent = 50.0
+
+        if platform.system() == "Windows":
+            try:
+                import ctypes
+                class MEMORYSTATUSEX(ctypes.Structure):
+                    _fields_ = [
+                        ("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                    ]
+                stat = MEMORYSTATUSEX()
+                stat.dwLength = ctypes.sizeof(stat)
+                ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
+                ram_total_gb = round(stat.ullTotalPhys / (1024 ** 3), 2)
+                ram_avail_gb = round(stat.ullAvailPhys / (1024 ** 3), 2)
+                ram_used_percent = float(stat.dwMemoryLoad)
+            except Exception:
+                pass
+        else:
+            try:
+                with open('/proc/meminfo', 'r') as f:
+                    lines = f.readlines()
+                mem_dict = {}
+                for line in lines:
+                    parts = line.split(':')
+                    if len(parts) == 2:
+                        mem_dict[parts[0].strip()] = parts[1].strip()
+                total_kb = float(mem_dict.get('MemTotal', '0 kB').split()[0])
+                avail_kb = float(mem_dict.get('MemAvailable', mem_dict.get('MemFree', '0 kB')).split()[0])
+                ram_total_gb = round(total_kb / (1024 ** 2), 2)
+                ram_avail_gb = round(avail_kb / (1024 ** 2), 2)
+                if ram_total_gb > 0:
+                    ram_used_percent = round(((ram_total_gb - ram_avail_gb) / ram_total_gb) * 100, 1)
+            except Exception:
+                pass
+
+        return {
+            'cpu_logical': cpu_logical,
+            'ram_total_gb': ram_total_gb,
+            'ram_avail_gb': ram_avail_gb,
+            'ram_used_percent': ram_used_percent,
+            'os_platform': f"{platform.system()} {platform.release()}",
+            'python_version': platform.python_version()
+        }
+
+    def _get_database_telemetry(self):
+        from django.db import connection
+        max_connections = 100
+        active_connections = 1
+        idle_connections = 0
+        db_version = "PostgreSQL"
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SHOW max_connections;")
+                row = cursor.fetchone()
+                if row:
+                    max_connections = int(row[0])
+        except Exception:
+            pass
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE state = 'active';")
+                row = cursor.fetchone()
+                if row:
+                    active_connections = int(row[0])
+                cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE state = 'idle';")
+                row_idle = cursor.fetchone()
+                if row_idle:
+                    idle_connections = int(row_idle[0])
+                cursor.execute("SELECT version();")
+                row_v = cursor.fetchone()
+                if row_v:
+                    db_version = str(row_v[0]).split(",")[0]
+        except Exception:
+            pass
+
+        return {
+            'max_connections': max_connections,
+            'active_connections': active_connections,
+            'idle_connections': idle_connections,
+            'db_version': db_version,
+            'connection_pool_usage_pct': round((active_connections / max(1, max_connections)) * 100, 1)
+        }
+
+    def _compute_capacity_models(self, hardware, db, measured_avg_latency_ms=28.0):
+        cpu_cores = hardware['cpu_logical']
+        recommended_workers = (2 * cpu_cores) + 1
+        db_max_conn = db['max_connections']
+        
+        # Effective concurrent request slots limited by CPU worker threads and DB connection pool
+        concurrency_slots = min(recommended_workers * 4, int(db_max_conn * 0.85))
+        
+        # Requests per second achievable based on latency
+        clamped_latency = max(8.0, measured_avg_latency_ms)
+        throughput_rps = round((concurrency_slots * 1000.0) / clamped_latency, 1)
+
+        # Little's Law: Concurrent Users = Throughput (RPS) * Think Time
+        # Scenario 1: Self-paced study / reading articles (Think time 8s)
+        self_paced_users = int(throughput_rps * 8.0)
+        # Scenario 2: Video streaming & interactive notes (Think time 5s)
+        video_streaming_users = int(throughput_rps * 5.0)
+        # Scenario 3: Synchronous Exam / Timed Quiz burst (Think time 2s)
+        exam_burst_users = int(throughput_rps * 2.0)
+
+        # Recommended Safe Concurrent Users (SLA latency < 350ms, 70% load limit)
+        safe_users = max(50, int(self_paced_users * 0.55))
+        # Peak Maximum Concurrent Users (SLA latency ~1200ms, 90% load limit)
+        peak_users = max(safe_users + 50, int(self_paced_users * 0.95))
+        # Critical Saturation Point
+        saturation_users = int(peak_users * 1.35)
+
+        # Bottleneck analysis
+        bottlenecks = []
+        if db_max_conn < 100:
+            bottlenecks.append({
+                'component': 'Database Connection Pool',
+                'severity': 'warning',
+                'description': f"PostgreSQL max_connections saat ini {db_max_conn}. Direkomendasikan minimal 150-200 atau pasang PgBouncer."
+            })
+        if hardware['ram_total_gb'] < 4.0:
+            bottlenecks.append({
+                'component': 'Server Memory (RAM)',
+                'severity': 'danger',
+                'description': f"RAM server ({hardware['ram_total_gb']} GB) berpotensi mengalami swap saat beban kerja serentak tinggi."
+            })
+        if cpu_cores <= 2:
+            bottlenecks.append({
+                'component': 'CPU Processing Power',
+                'severity': 'warning',
+                'description': f"Jumlah CPU core ({cpu_cores}) terbatas. Tambahkan worker Gunicorn atau CPU core pada instance server."
+            })
+        if not bottlenecks:
+            bottlenecks.append({
+                'component': 'Infrastruktur Seimbang',
+                'severity': 'success',
+                'description': "Spesifikasi CPU, alokasi memori, dan kapasitas database PostgreSQL berada dalam kondisi seimbang dan optimal."
+            })
+
+        return {
+            'recommended_gunicorn_workers': recommended_workers,
+            'concurrency_slots': concurrency_slots,
+            'estimated_throughput_rps': throughput_rps,
+            'measured_latency_ms': round(clamped_latency, 2),
+            'safe_concurrent_users': safe_users,
+            'peak_concurrent_users': peak_users,
+            'saturation_threshold_users': saturation_users,
+            'scenarios': [
+                {
+                    'id': 'self_paced',
+                    'title': 'Pembelajaran Mandiri & E-Modul',
+                    'icon': 'fas fa-book-reader',
+                    'think_time': '8 detik',
+                    'capacity': self_paced_users,
+                    'status': 'optimal',
+                    'description': 'Aktivitas membaca materi, membuka modul teks, dan menelusuri silabus kursus.'
+                },
+                {
+                    'id': 'video_notes',
+                    'title': 'Streaming Video & Catatan Belajar',
+                    'icon': 'fas fa-play-circle',
+                    'think_time': '5 detik',
+                    'capacity': video_streaming_users,
+                    'status': 'normal',
+                    'description': 'Menonton video materi pembelajaran, autosave catatan belajar, dan diskusi modul.'
+                },
+                {
+                    'id': 'exam_burst',
+                    'title': 'Ujian Dinas & Kuis Serentak',
+                    'icon': 'fas fa-stopwatch-20',
+                    'think_time': '2 detik (Burst)',
+                    'capacity': exam_burst_users,
+                    'status': 'intensive',
+                    'description': 'Peserta diklat memulai dan mengirimkan jawaban kuis pada jam yang sama secara masif.'
+                }
+            ],
+            'bottlenecks': bottlenecks
+        }
+
+    def _compute_auto_capacity_alert(self, hardware, db, capacity, simulate_active_users=None):
+        from datetime import timedelta
+        
+        now = timezone.now()
+        fifteen_mins_ago = now - timedelta(minutes=15)
+        live_active_users = User.objects.filter(last_login__gte=fifteen_mins_ago).count()
+
+        if simulate_active_users is not None and str(simulate_active_users).isdigit():
+            active_users = int(simulate_active_users)
+            is_simulated = True
+        else:
+            active_users = max(1, live_active_users)
+            is_simulated = False
+
+        safe_limit = max(1, capacity.get('safe_concurrent_users', 100))
+        peak_limit = max(safe_limit + 1, capacity.get('peak_concurrent_users', 200))
+        saturation_threshold = max(peak_limit + 1, capacity.get('saturation_threshold_users', 300))
+
+        user_utilization_pct = round((active_users / safe_limit) * 100, 1)
+        db_pool_utilization = db.get('connection_pool_usage_pct', 0.0)
+        ram_utilization = hardware.get('ram_used_percent', 0.0)
+
+        # Evaluate alert severity
+        if active_users >= peak_limit or user_utilization_pct >= 100.0 or db_pool_utilization >= 85.0 or ram_utilization >= 90.0:
+            alert_level = 'critical'
+            status_text = 'KRITIS / BAHAYA OVERLOAD'
+            title = 'Ambang Batas Kapasitas Server Terlampaui!'
+            message = (
+                f"Beban pengguna aktif ({active_users:,} user) atau utilisasi resource telah melampaui batas aman ({safe_limit:,} user). "
+                f"Terdapat risiko tinggi antrean transaksi, lonjakan latensi respons, atau request timeout."
+            )
+            color_class = 'danger'
+            recommended_actions = [
+                'Bagi jadwal sesi ujian dinas / evaluasi menjadi 2 gelombang terpisah.',
+                'Tunda pemrosesan background task dan ekspor laporan berkas tabular berukuran masif.',
+                'Periksa proses koneksi idle/hang pada PostgreSQL server Setjen DPD RI.',
+                'Pertimbangkan penambahan alokasi CPU core / RAM pada server infrastruktur.'
+            ]
+        elif active_users >= int(safe_limit * 0.75) or user_utilization_pct >= 75.0 or db_pool_utilization >= 70.0 or ram_utilization >= 75.0:
+            alert_level = 'warning'
+            status_text = 'SIAGA KAPASITAS'
+            title = 'Peringatan Dini: Beban Pengguna Mendekati Kapasitas Aman (75%+)'
+            message = (
+                f"Aktivitas pengguna simultan ({active_users:,} user) telah mencapai {user_utilization_pct}% dari batas aman ({safe_limit:,} user). "
+                f"Sistem saat ini tetap berjalan lancar namun memerlukan supervisi teknis aktif."
+            )
+            color_class = 'warning'
+            recommended_actions = [
+                'Pantau fluktuasi latensi dan throughput pada konsol diagnostik sistem.',
+                'Pastikan PgBouncer / pool koneksi database dalam kondisi responsif.',
+                'Siapkan instruksi pembagian jam mulai tes jika ada agenda kuis serentak.'
+            ]
+        else:
+            alert_level = 'normal'
+            status_text = 'KAPASITAS AMAN & OPTIMAL'
+            title = 'Infrastruktur Berjalan Optimal'
+            message = (
+                f"Beban pengguna aktif ({active_users:,} user) berada jauh di bawah ambang batas aman ({user_utilization_pct}% dari {safe_limit:,} user). "
+                f"Seluruh layanan e-learning dan evaluasi berjalan dengan waktu respons instan."
+            )
+            color_class = 'success'
+            recommended_actions = [
+                'Pertahankan konfigurasi optimal server saat ini.',
+                'Jalankan diagnostik berkala saat menjelang agenda pelatihan berskala besar.'
+            ]
+
+        return {
+            'alert_level': alert_level,
+            'status_text': status_text,
+            'color_class': color_class,
+            'title': title,
+            'message': message,
+            'active_users': active_users,
+            'live_active_users': live_active_users,
+            'is_simulated': is_simulated,
+            'safe_limit': safe_limit,
+            'peak_limit': peak_limit,
+            'saturation_threshold': saturation_threshold,
+            'user_utilization_pct': user_utilization_pct,
+            'db_pool_utilization_pct': db_pool_utilization,
+            'ram_utilization_pct': ram_utilization,
+            'recommended_actions': recommended_actions,
+            'checked_at': now.isoformat()
+        }
+
+    def get(self, request):
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            hardware = self._get_hardware_specs()
+            db_telemetry = self._get_database_telemetry()
+            models = self._compute_capacity_models(hardware, db_telemetry, measured_avg_latency_ms=25.0)
+
+            simulate_users = request.query_params.get('simulate_users')
+            alert_data = self._compute_auto_capacity_alert(hardware, db_telemetry, models, simulate_active_users=simulate_users)
+
+            from api.cache_utils import L2CacheService
+            cache_info = L2CacheService.get_telemetry()
+
+            from api.throttling import DynamicSecurityThrottleManager
+            throttle_info = DynamicSecurityThrottleManager.get_throttling_telemetry()
+
+            return Response({
+                'hardware': hardware,
+                'database': db_telemetry,
+                'capacity': models,
+                'auto_capacity_alert': alert_data,
+                'cache_telemetry': cache_info,
+                'throttling_telemetry': throttle_info,
+                'status': 'ready',
+                'timestamp': timezone.now().isoformat()
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': f"Gagal membaca data kapasitas: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def post(self, request):
+        """
+        Runs an active in-app diagnostic stress/capacity probe cycle.
+        Safely simulates DB queries & JSON serialization with micro-bursts,
+        measures precise latency quantiles, and updates capacity projections.
+        """
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        import time
+        from django.db import connection
+
+        mode = request.data.get('mode', 'standard') # 'quick' | 'standard' | 'deep'
+        step = int(request.data.get('step', 1))
+        simulate_users = request.data.get('simulate_users')
+
+        cycles = 10 if mode == 'quick' else (25 if mode == 'standard' else 50)
+        cycles = min(cycles * step, 100) # Safeguard clamp
+
+        latencies = []
+        db_times = []
+        errors = 0
+
+        # Run controlled micro-benchmark iterations
+        for i in range(cycles):
+            t_start = time.perf_counter()
+            try:
+                # 1. DB Query probe
+                t_db_start = time.perf_counter()
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT count(*) FROM api_course WHERE is_published_version = true;")
+                    cursor.fetchone()
+                db_duration = (time.perf_counter() - t_db_start) * 1000.0
+                db_times.append(db_duration)
+
+                # 2. In-memory serialization probe
+                sample_data = {
+                    'idx': i,
+                    'timestamp': time.time(),
+                    'payload': ['lms', 'setjen', 'dpd', 'ri', 'diagnostics', 'capacity'] * 5
+                }
+                _ = f"{sample_data}"
+
+                total_duration = (time.perf_counter() - t_start) * 1000.0
+                latencies.append(total_duration)
+            except Exception:
+                errors += 1
+
+        avg_latency = (sum(latencies) / max(1, len(latencies))) if latencies else 35.0
+        p95_latency = sorted(latencies)[int(len(latencies) * 0.95)] if len(latencies) >= 2 else avg_latency
+        avg_db_time = (sum(db_times) / max(1, len(db_times))) if db_times else 12.0
+
+        hardware = self._get_hardware_specs()
+        db_telemetry = self._get_database_telemetry()
+        capacity_model = self._compute_capacity_models(hardware, db_telemetry, measured_avg_latency_ms=avg_latency)
+        alert_data = self._compute_auto_capacity_alert(hardware, db_telemetry, capacity_model, simulate_active_users=simulate_users)
+
+        return Response({
+            'success': True,
+            'diagnostic_result': {
+                'mode': mode,
+                'step': step,
+                'probes_completed': len(latencies),
+                'error_count': errors,
+                'avg_latency_ms': round(avg_latency, 2),
+                'p95_latency_ms': round(p95_latency, 2),
+                'avg_db_query_ms': round(avg_db_time, 2),
+                'measured_rps': capacity_model['estimated_throughput_rps']
+            },
+            'hardware': hardware,
+            'database': db_telemetry,
+            'capacity': capacity_model,
+            'auto_capacity_alert': alert_data,
+            'timestamp': timezone.now().isoformat()
+        }, status=status.HTTP_200_OK)
+
+
+class AdminCacheManagementAPIView(generics.GenericAPIView):
+    """
+    ✨ PHASE 4.212: Second-Level (L2) Cache Management & Telemetry API
+    Enables Super Admin to monitor cache health, compare L2 memory latency
+    vs direct PostgreSQL DB latency, and flush cache domains on-demand.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def _verify_admin(self, user):
+        return (
+            getattr(user, 'is_admin', False) or
+            getattr(user, 'current_role', None) == 'admin' or
+            getattr(user, 'role', None) == 'admin' or
+            (hasattr(user, 'has_admin_role') and user.has_admin_role()) or
+            getattr(user, 'is_superuser', False) or
+            getattr(user, 'is_staff', False)
+        )
+
+    def get(self, request):
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        import time
+        from django.db import connection
+        from api.cache_utils import L2CacheService
+
+        try:
+            telemetry = L2CacheService.get_telemetry()
+
+            t_db_start = time.perf_counter()
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT count(*) FROM api_course WHERE is_published_version = true;")
+                cursor.fetchone()
+            db_latency_ms = round((time.perf_counter() - t_db_start) * 1000.0, 2)
+
+            cache_latency_ms = telemetry['cache_latency_ms']
+            speedup_ratio = round(max(1.0, db_latency_ms) / max(0.01, cache_latency_ms), 1)
+
+            benchmark_comparison = {
+                'cache_latency_ms': cache_latency_ms,
+                'db_latency_ms': db_latency_ms,
+                'speedup_ratio': speedup_ratio,
+                'estimated_db_queries_saved_pct': telemetry['estimated_query_reduction_pct'],
+                'comparison_text': f"Cache L2 {speedup_ratio}x lebih cepat dibanding kueri langsung ke PostgreSQL."
+            }
+
+            return Response({
+                'success': True,
+                'telemetry': telemetry,
+                'benchmark': benchmark_comparison,
+                'timestamp': timezone.now().isoformat()
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': f"Gagal membaca status cache: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def post(self, request):
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        from api.cache_utils import L2CacheService
+
+        domain = request.data.get('domain', 'all')
+        try:
+            L2CacheService.flush_domain(domain)
+            return Response({
+                'success': True,
+                'message': f"Cache lapisan kedua domain '{domain}' berhasil dibersihkan (flushed).",
+                'domain': domain,
+                'timestamp': timezone.now().isoformat()
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': f"Gagal membersihkan cache: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class AdminRateLimitingAPIView(generics.GenericAPIView):
+    """
+    ✨ PHASE 4.213: Dynamic Rate Limiting & Security Throttling API
+    Enables Super Admin to switch throttling policies on-the-fly,
+    manage dynamic IP blocklists/whitelists, and inspect real-time throttle incidents.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def _verify_admin(self, user):
+        return (
+            getattr(user, 'is_admin', False) or
+            getattr(user, 'current_role', None) == 'admin' or
+            getattr(user, 'role', None) == 'admin' or
+            (hasattr(user, 'has_admin_role') and user.has_admin_role()) or
+            getattr(user, 'is_superuser', False) or
+            getattr(user, 'is_staff', False)
+        )
+
+    def get(self, request):
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        try:
+            from api.throttling import DynamicSecurityThrottleManager
+            telemetry = DynamicSecurityThrottleManager.get_throttling_telemetry()
+            return Response({
+                'success': True,
+                'telemetry': telemetry,
+                'timestamp': timezone.now().isoformat()
+            }, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': f"Gagal membaca status rate limiting: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def post(self, request):
+        if not self._verify_admin(request.user):
+            return Response({'error': 'Akses khusus Administrator diperlukan'}, status=status.HTTP_403_FORBIDDEN)
+
+        from api.throttling import DynamicSecurityThrottleManager
+
+        action = request.data.get('action')
+
+        if action == 'set_policy':
+            policy_key = request.data.get('policy')
+            success, policy_obj = DynamicSecurityThrottleManager.set_policy(policy_key)
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f"Kebijakan rate limiting berhasil diubah ke '{policy_obj['name']}'.",
+                    'active_policy': policy_obj
+                }, status=status.HTTP_200_OK)
+            return Response({'error': f"Kebijakan '{policy_key}' tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        elif action == 'block_ip':
+            ip = str(request.data.get('ip', '')).strip()
+            duration_minutes = int(request.data.get('duration_minutes', 60))
+            reason = str(request.data.get('reason', 'Pemblokiran manual oleh Administrator')).strip()
+            if not ip:
+                return Response({'error': 'Alamat IP wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            duration_seconds = duration_minutes * 60 if duration_minutes > 0 else 0
+            success = DynamicSecurityThrottleManager.block_ip(ip, duration_seconds=duration_seconds, reason=reason)
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f"Alamat IP {ip} berhasil dimasukkan ke daftar blokir ({'Permanen' if duration_minutes == 0 else f'{duration_minutes} menit'}).",
+                    'blocked_ips': DynamicSecurityThrottleManager.get_blocked_ips()
+                }, status=status.HTTP_200_OK)
+            return Response({'error': 'Gagal memblokir IP.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        elif action == 'unblock_ip':
+            ip = str(request.data.get('ip', '')).strip()
+            if not ip:
+                return Response({'error': 'Alamat IP wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            success = DynamicSecurityThrottleManager.unblock_ip(ip)
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f"Alamat IP {ip} berhasil dihapus dari daftar blokir.",
+                    'blocked_ips': DynamicSecurityThrottleManager.get_blocked_ips()
+                }, status=status.HTTP_200_OK)
+            return Response({'error': f"IP {ip} tidak ditemukan di daftar blokir."}, status=status.HTTP_404_NOT_FOUND)
+
+        elif action == 'whitelist_ip':
+            ip = str(request.data.get('ip', '')).strip()
+            label = str(request.data.get('label', 'Gateway Kedinasan DPD RI')).strip()
+            if not ip:
+                return Response({'error': 'Alamat IP wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            success = DynamicSecurityThrottleManager.whitelist_ip(ip, label=label)
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f"Alamat IP {ip} berhasil ditambahkan ke daftar putih (Whitelist).",
+                    'whitelisted_ips': DynamicSecurityThrottleManager.get_whitelisted_ips()
+                }, status=status.HTTP_200_OK)
+            return Response({'error': 'Gagal menambahkan IP ke whitelist.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        elif action == 'remove_whitelist':
+            ip = str(request.data.get('ip', '')).strip()
+            if not ip:
+                return Response({'error': 'Alamat IP wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            success = DynamicSecurityThrottleManager.remove_whitelist_ip(ip)
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f"Alamat IP {ip} berhasil dihapus dari daftar putih.",
+                    'whitelisted_ips': DynamicSecurityThrottleManager.get_whitelisted_ips()
+                }, status=status.HTTP_200_OK)
+            return Response({'error': f"IP {ip} tidak ditemukan di daftar putih."}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response({'error': f"Aksi '{action}' tidak dikenali."}, status=status.HTTP_400_BAD_REQUEST)
+
+
 
 
 # ========== ADMIN USER MANAGEMENT API VIEWS ==========

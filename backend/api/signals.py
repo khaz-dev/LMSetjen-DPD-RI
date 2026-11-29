@@ -1415,4 +1415,43 @@ def log_question_answered(sender, instance, created, **kwargs):
         logging.getLogger(__name__).error(f"Error logging question answered: {str(e)}")
 
 
+# ==============================================================================
+# ✨ PHASE 4.212: SECOND-LEVEL (L2) CACHE AUTO-INVALIDATION SIGNALS
+# ==============================================================================
+
+@receiver(post_save, sender=api_models.Course)
+@receiver(post_delete, sender=api_models.Course)
+def invalidate_course_l2_cache(sender, instance, **kwargs):
+    """Automatic L2 cache eviction when course is updated or deleted"""
+    try:
+        from api.cache_utils import L2CacheService
+        if hasattr(instance, 'slug') and instance.slug:
+            L2CacheService.invalidate_course(instance.slug)
+        if hasattr(instance, 'course_id') and instance.course_id:
+            L2CacheService.invalidate_course(instance.course_id)
+        if hasattr(instance, 'id') and instance.id:
+            L2CacheService.invalidate_course(instance.id)
+    except Exception:
+        pass
+
+
+@receiver(post_save, sender=api_models.VariantItem)
+@receiver(post_delete, sender=api_models.VariantItem)
+def invalidate_curriculum_l2_cache(sender, instance, **kwargs):
+    """Automatic L2 cache eviction when course curriculum or lesson changes"""
+    try:
+        from api.cache_utils import L2CacheService
+        course = None
+        if hasattr(instance, 'variant') and instance.variant and hasattr(instance.variant, 'course'):
+            course = instance.variant.course
+        if course:
+            if hasattr(course, 'slug') and course.slug:
+                L2CacheService.invalidate_course(course.slug)
+            if hasattr(course, 'id') and course.id:
+                L2CacheService.invalidate_course(course.id)
+    except Exception:
+        pass
+
+
+
 

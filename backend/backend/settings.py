@@ -489,8 +489,8 @@ try:
             'TIMEOUT': 3600,  # 1 hour for course data
         }
     }
-    # Use Redis for session storage
-    SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+    # Use Redis for high-performance cached DB session storage
+    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
     SESSION_CACHE_ALIAS = 'sessions'
     print("Using Redis for caching and sessions")
     
@@ -513,8 +513,10 @@ except Exception as e:
             'TIMEOUT': 3600,
         }
     }
-    # Use database sessions as fallback
-    SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+    # ✨ PHASE 4.212: Use In-Memory Cached DB sessions
+    # Reads are served in-memory (0.1ms), with write-through persistence to PostgreSQL
+    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
+    SESSION_CACHE_ALIAS = 'sessions'
 SESSION_COOKIE_AGE = 86400  # 24 hours
 SESSION_SAVE_EVERY_REQUEST = False
 

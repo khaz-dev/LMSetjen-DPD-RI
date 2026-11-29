@@ -848,6 +848,25 @@ function SystemTestAdmin({ isEmbedded = false }) {
                                     </div>
                                 </div>
                             </div>
+
+                            <div className="col-12">
+                                <div className="card test-card shadow-sm border-0 border-start border-teal border-4">
+                                    <div className="card-body p-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <div>
+                                            <h6 className="mb-1 fw-bold text-dark">
+                                                <i className="fas fa-tachometer-alt me-2 text-teal"></i>
+                                                Diagnostik Kapasitas & Beban Server (Concurrent Users Benchmark)
+                                            </h6>
+                                            <p className="mb-0 text-muted small">
+                                                Uji kemampuan puncak server menangani ratusan pengguna simultan & skenario ujian serentak berdasarkan Hukum Little.
+                                            </p>
+                                        </div>
+                                        <a href="/admin/system/?tab=docs" className="btn btn-sm btn-outline-dark fw-bold">
+                                            Buka Uji Kapasitas di Tab Dokumentasi <i className="fas fa-arrow-right ms-1"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     )}
                 </div>

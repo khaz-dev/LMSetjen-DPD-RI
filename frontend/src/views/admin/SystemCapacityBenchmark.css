@@ -1,0 +1,399 @@
+/* ==========================================================================
+   PHASE 4.211: System Capacity & Concurrent Users Benchmark Styling
+   ========================================================================== */
+
+.capacity-benchmark-wrapper {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1.25rem;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.capacity-header-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.capacity-header-info {
+    max-width: 650px;
+}
+
+.capacity-card-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 0.35rem;
+}
+
+.capacity-card-subtitle {
+    font-size: 0.82rem;
+    color: #64748b;
+    margin-bottom: 0;
+    line-height: 1.45;
+}
+
+.capacity-header-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.mode-selector .btn {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.35rem 0.65rem;
+}
+
+.btn-teal {
+    background-color: #0d9488 !important;
+    border-color: #0d9488 !important;
+    color: #ffffff !important;
+}
+
+.btn-teal-primary {
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+    color: #ffffff;
+    font-size: 0.84rem;
+    font-weight: 600;
+    border: none;
+    padding: 0.45rem 1rem;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+    transition: all 0.2s ease;
+}
+
+.btn-teal-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(13, 148, 136, 0.32);
+}
+
+.btn-teal-primary:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+/* Tier Cards */
+.capacity-tier-card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 1rem;
+    height: 100%;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.capacity-tier-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.05);
+}
+
+.card-safe {
+    border-left: 4px solid #10b981;
+    background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+}
+
+.card-peak {
+    border-left: 4px solid #f59e0b;
+    background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+}
+
+.card-saturation {
+    border-left: 4px solid #f43f5e;
+    background: linear-gradient(180deg, #fff1f2 0%, #ffffff 100%);
+}
+
+.tier-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.65rem;
+}
+
+.tier-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.2rem 0.5rem;
+    border-radius: 9999px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.tier-sla {
+    font-size: 0.72rem;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.tier-number-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+}
+
+.tier-number {
+    font-size: 1.85rem;
+    font-weight: 800;
+    line-height: 1;
+    margin: 0;
+}
+
+.tier-unit {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #475569;
+}
+
+.tier-desc {
+    font-size: 0.76rem;
+    color: #64748b;
+    margin: 0;
+    line-height: 1.35;
+}
+
+/* Scenarios & Telemetry */
+.scenario-item-row {
+    background: #f8fafc;
+    transition: background-color 0.15s ease;
+}
+
+.scenario-item-row:hover {
+    background: #f1f5f9;
+}
+
+.scenario-icon {
+    font-size: 1.25rem;
+}
+
+.telemetry-grid {
+    display: flex;
+    flex-direction: column;
+}
+
+.telemetry-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.45rem 0;
+    border-bottom: 1px dashed #e2e8f0;
+}
+
+/* Colors */
+.text-teal {
+    color: #0d9488 !important;
+}
+
+.bg-teal {
+    background-color: #0d9488 !important;
+}
+
+.bg-teal-subtle {
+    background-color: #ccfbf1 !important;
+}
+
+.border-teal-subtle {
+    border-color: #99f6e4 !important;
+}
+
+.text-emerald {
+    color: #059669 !important;
+}
+
+.bg-emerald-subtle {
+    background-color: #d1fae5 !important;
+}
+
+.text-amber {
+    color: #d97706 !important;
+}
+
+.bg-amber-subtle {
+    background-color: #fef3c7 !important;
+}
+
+.text-rose {
+    color: #e11d48 !important;
+}
+
+.bg-rose-subtle {
+    background-color: #ffe4e6 !important;
+}
+
+.progress-teal .progress-bar {
+    background-color: #0d9488 !important;
+}
+
+/* ==========================================================================
+   ✨ AUTO CAPACITY ALERT BANNER & LIVE GAUGE STYLES
+   ========================================================================== */
+
+.auto-capacity-alert-banner {
+    transition: all 0.3s ease;
+    border-width: 2px !important;
+}
+
+.alert-status-normal {
+    background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);
+    border-color: #86efac !important;
+}
+
+.alert-status-warning {
+    background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
+    border-color: #fcd34d !important;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.12) !important;
+}
+
+.alert-status-critical {
+    background: linear-gradient(135deg, #fff1f2 0%, #ffffff 100%);
+    border-color: #fda4af !important;
+    box-shadow: 0 4px 18px rgba(244, 63, 94, 0.18) !important;
+}
+
+.alert-indicator-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.65rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    letter-spacing: 0.4px;
+}
+
+.alert-indicator-badge.badge-normal {
+    background-color: #d1fae5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+
+.alert-indicator-badge.badge-warning {
+    background-color: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+}
+
+.alert-indicator-badge.badge-critical {
+    background-color: #ffe4e6;
+    color: #9f1239;
+    border: 1px solid #fecdd3;
+}
+
+.alert-pulse-icon {
+    animation: pulse-alert 1.5s infinite ease-in-out;
+}
+
+@keyframes pulse-alert {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.25); opacity: 0.7; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.alert-title-text {
+    font-size: 0.95rem;
+}
+
+.btn-xs {
+    font-size: 0.7rem;
+    padding: 0.2rem 0.45rem;
+    font-weight: 600;
+    border-radius: 4px;
+}
+
+.btn-outline-teal {
+    color: #0d9488;
+    border-color: #0d9488;
+}
+
+.btn-outline-teal:hover {
+    background-color: #0d9488;
+    color: #ffffff;
+}
+
+.capacity-gauge-wrap {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.6rem 0.75rem;
+}
+
+.gauge-progress-bar {
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+    border-radius: 9999px;
+    overflow: hidden;
+}
+
+.alert-actions-checklist {
+    border-top: 1px solid rgba(0,0,0,0.06);
+}
+
+/* L2 Cache Card Styling */
+.l2-cache-card {
+    border-top: 3px solid #0d9488 !important;
+}
+
+.l2-metric-box {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.l2-metric-box:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+.bg-blue-subtle {
+    background-color: #dbeafe !important;
+}
+
+.border-blue-subtle {
+    border-color: #bfdbfe !important;
+}
+
+/* Rate Limiting Card Styling */
+.rate-limit-card {
+    border-top: 3px solid #334155 !important;
+}
+
+.cursor-pointer {
+    cursor: pointer;
+}
+
+.policy-card {
+    transition: all 0.2s ease;
+}
+
+.policy-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+}
+
+.policy-card-active {
+    background-color: #f0fdfa !important;
+    border-width: 2px !important;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.12);
+}
+
+.ip-manager-panel {
+    border-left: 3px solid #f43f5e !important;
+}
+
+@media (max-width: 768px) {
+    .capacity-header-card {
+        flex-direction: column;
+    }
+    .capacity-header-controls {
+        width: 100%;
+        justify-content: space-between;
+    }
+    .alert-simulation-bar {
+        width: 100%;
+        margin-top: 0.35rem;
+    }
+}

@@ -12,6 +12,7 @@ import Footer from "../partials/Footer";
 import apiInstance from "../../utils/axios";
 import useSystemVersion from "../../hooks/useSystemVersion";
 import { APP_VERSION } from "../../utils/version";
+import SystemCapacityBenchmark from "./SystemCapacityBenchmark";
 import "./SystemDocumentation.css";
 
 /**
@@ -1001,6 +1002,9 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     </div>
                 </div>
             </div>
+
+            {/* Live Server Capacity & Concurrent Users Diagnostic Benchmark */}
+            <SystemCapacityBenchmark refreshTrigger={refreshTrigger} />
 
             {/* Interactive Section Navigator & Instant Filter */}
             <div className="doc-navigator-card no-print">
