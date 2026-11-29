@@ -74,9 +74,156 @@ import NotesTab from "../../components/CourseDetail/NotesTab";
 
 import NoteModal from "../../components/CourseDetail/NoteModal";
 
+/**
+ * ✨ Helper to render formatted quiz description and instructions
+ * Supports bullet lists, numbered lists, bold text, italics, and callout quotes.
+ */
+function renderFormattedQuizDescription(text) {
+    if (!text || typeof text !== "string") return null;
 
+    const lines = text.split("\n");
+    const elements = [];
+    let listBuffer = [];
+    let listType = null;
 
+    const flushList = () => {
+        if (listBuffer.length === 0) return;
+        if (listType === "number") {
+            elements.push(
+                <ol key={`ol-${elements.length}`} className="quiz-desc-list numbered-list ps-3 mb-2" style={{ fontSize: "0.88rem", lineHeight: "1.7" }}>
+                    {listBuffer.map((item, idx) => (
+                        <li key={idx} dangerouslySetInnerHTML={{ __html: item }} />
+                    ))}
+                </ol>
+            );
+        } else {
+            elements.push(
+                <ul key={`ul-${elements.length}`} className="quiz-desc-list bullet-list ps-3 mb-2" style={{ fontSize: "0.88rem", lineHeight: "1.7" }}>
+                    {listBuffer.map((item, idx) => (
+                        <li key={idx} dangerouslySetInnerHTML={{ __html: item }} />
+                    ))}
+                </ul>
+            );
+        }
+        listBuffer = [];
+        listType = null;
+    };
 
+    const formatInline = (str) => {
+        let escaped = str
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        escaped = escaped.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+        escaped = escaped.replace(/\*(.*?)\*/g, "<em>$1</em>");
+        escaped = escaped.replace(/`([^`]+)`/g, "<code class='quiz-desc-code'>$1</code>");
+        return escaped;
+    };
+
+    lines.forEach((line, lineIdx) => {
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+            flushList();
+            elements.push(<div key={`br-${lineIdx}`} className="quiz-desc-spacer" style={{ height: "0.45rem" }} />);
+            return;
+        }
+
+        if (trimmed.startsWith(">")) {
+            flushList();
+            const quoteContent = formatInline(trimmed.replace(/^>\s*/, ""));
+            elements.push(
+                <div key={`quote-${lineIdx}`} className="quiz-desc-callout p-2 px-3 rounded mb-2 border-start border-3 border-teal bg-teal-subtle text-dark" style={{ fontSize: "0.85rem" }}>
+                    <i className="fas fa-info-circle text-teal me-2"></i>
+                    <span dangerouslySetInnerHTML={{ __html: quoteContent }} />
+                </div>
+            );
+            return;
+        }
+
+        const numMatch = trimmed.match(/^(\d+)[\.\)]\s+(.*)/);
+        if (numMatch) {
+            if (listType && listType !== "number") flushList();
+            listType = "number";
+            listBuffer.push(formatInline(numMatch[2]));
+            return;
+        }
+
+        const bulletMatch = trimmed.match(/^[•\-\*]\s+(.*)/);
+        if (bulletMatch) {
+            if (listType && listType !== "bullet") flushList();
+            listType = "bullet";
+            listBuffer.push(formatInline(bulletMatch[1]));
+            return;
+        }
+
+        flushList();
+        elements.push(
+            <p key={`p-${lineIdx}`} className="mb-1" style={{ fontSize: "0.88rem", lineHeight: "1.65" }} dangerouslySetInnerHTML={{ __html: formatInline(trimmed) }} />
+        );
+    });
+
+    flushList();
+    return elements;
+}
+
+/**
+ * Helper to format scores with up to 2 decimal places, removing unnecessary trailing zeroes
+ * e.g. 70.00 -> "70", 70.10 -> "70.1", 70.01 -> "70.01"
+ */
+const formatScoreValue = (val) => {
+    if (val === undefined || val === null || val === "") return "70";
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
+};
+
+/**
+ * Helper to determine evaluation predicate based on score:
+ * - 90.01 - 100.00 : Sangat Memuaskan
+ * - 80.01 - 90.00  : Memuaskan
+ * - 70.01 - 80.00  : Cukup Memuaskan (atau >= 70.00)
+ * - Di bawah 70.00 : Perlu Peningkatan
+ */
+const getScorePredicate = (score) => {
+    if (score === null || score === undefined || score === "") return null;
+    const num = Number(score);
+    if (isNaN(num)) return null;
+    if (num > 90.00) {
+        return {
+            label: "Sangat Memuaskan",
+            badgeClass: "predicate-gold",
+            pillClass: "bg-warning-subtle text-warning-emphasis border border-warning",
+            icon: "fa-crown",
+            desc: "Hasil luar biasa! Anda menunjukkan penguasaan materi pelatihan pada level tertinggi (Sangat Memuaskan)."
+        };
+    }
+    if (num > 80.00) {
+        return {
+            label: "Memuaskan",
+            badgeClass: "predicate-teal",
+            pillClass: "bg-success-subtle text-success border border-success-subtle",
+            icon: "fa-medal",
+            desc: "Hasil memuaskan! Anda telah menguasai kompetensi pembelajaran dengan sangat baik."
+        };
+    }
+    if (num >= 70.00) {
+        return {
+            label: "Cukup Memuaskan",
+            badgeClass: "predicate-blue",
+            pillClass: "bg-info-subtle text-info-emphasis border border-info-subtle",
+            icon: "fa-circle-check",
+            desc: "Selamat! Anda telah memenuhi standar batas kompetensi kelulusan minimal dengan baik."
+        };
+    }
+    return {
+        label: "Perlu Peningkatan",
+        badgeClass: "predicate-danger",
+        pillClass: "bg-danger-subtle text-danger border border-danger-subtle",
+        icon: "fa-triangle-exclamation",
+        desc: "Nilai belum mencapai batas kelulusan minimal. Pelajari kembali materi modul dan tingkatkan pemahaman."
+    };
+};
 
 function CourseDetail() {
     const param = useParams();
@@ -116,6 +263,9 @@ function CourseDetail() {
     // ✨ Deskripsi Ringkas Materi Pelajaran: state & ref (Expanded by default)
     const [isLessonDescriptionExpanded, setIsLessonDescriptionExpanded] = useState(true);
     const lessonDescriptionRef = useRef(null);
+
+    // ✨ Petunjuk & Keterangan Kuis: state (Expanded by default)
+    const [isQuizDescriptionExpanded, setIsQuizDescriptionExpanded] = useState(true);
 
     // ✨ Tampilan Tag Kursus: 1 baris default, toggle show/hide seluruh tag
     const [showAllCourseTags, setShowAllCourseTags] = useState(false);
@@ -268,17 +418,68 @@ function CourseDetail() {
     const hasCourseGames = courseGames.length > 0;
     const allGamesCompleted = !hasCourseGames || courseGames.every(g => Boolean(g.user_is_passed || (g.user_attempts_count || 0) > 0 || (Array.isArray(g.attempts) && g.attempts.length > 0)));
 
-    const canTakePostTest = hasPrePostTest && allLessonsCompleted && allRegularQuizzesPassed && allGamesCompleted && (prePostQuiz?.can_take_post_test !== undefined ? prePostQuiz.can_take_post_test : true);
+    // Check if Post-Test is embedded in curriculum
+    const isPostTestEmbedded = (() => {
+        if (!course?.curriculum) return false;
+        for (const v of course.curriculum) {
+            for (const it of (v.variant_items || v.items || [])) {
+                if (it.item_type === 'post_test') return true;
+            }
+        }
+        return false;
+    })();
+
+    const canTakeEmbeddedPostTest = (() => {
+        if (!hasPrePostTest) return false;
+        if (!isPostTestEmbedded) {
+            return allLessonsCompleted && allRegularQuizzesPassed && allGamesCompleted && (prePostQuiz?.can_take_post_test !== undefined ? prePostQuiz.can_take_post_test : true);
+        }
+        // If embedded, check if all items preceding post_test in curriculum are completed
+        const flattened = [];
+        for (const v of (course?.curriculum || [])) {
+            for (const it of (v.variant_items || v.items || [])) {
+                flattened.push(it);
+            }
+        }
+        const postTestIdx = flattened.findIndex(it => it.item_type === 'post_test');
+        if (postTestIdx === -1) return false;
+        for (let i = 0; i < postTestIdx; i++) {
+            const prev = flattened[i];
+            if (prev.item_type === 'pre_test') {
+                if (!hasCompletedPretest) return false;
+            } else {
+                const isQuiz = prev.item_type === 'quiz' || Boolean(prev.quiz_id) || Boolean(prev.quiz);
+                if (isQuiz) {
+                    const qId = prev.quiz_id || (prev.quiz && typeof prev.quiz === 'object' ? prev.quiz.quiz_id : prev.quiz);
+                    const matched = (quizzes || []).find(q => q.quiz_id === qId || String(q.id) === String(qId)) || prev.quiz_detail;
+                    if (!matched?.is_passed && !prev.is_completed) return false;
+                } else {
+                    const isDone = Boolean(
+                        prev.is_completed ||
+                        course?.completed_lesson?.some(cl => cl.variant_item?.variant_item_id === prev.variant_item_id)
+                    );
+                    if (!isDone) return false;
+                }
+            }
+        }
+        return true;
+    })();
+
+    const canTakePostTest = isPostTestEmbedded
+        ? canTakeEmbeddedPostTest
+        : (hasPrePostTest && allLessonsCompleted && allRegularQuizzesPassed && allGamesCompleted && (prePostQuiz?.can_take_post_test !== undefined ? prePostQuiz.can_take_post_test : true));
 
     const postTestLockReason = !hasPrePostTest
         ? null
-        : !allLessonsCompleted
-            ? 'Selesaikan seluruh materi kurikulum kursus terlebih dahulu untuk membuka Post-test.'
-            : !allRegularQuizzesPassed
-                ? 'Selesaikan dan luluskan semua kuis materi terlebih dahulu untuk membuka Post-test.'
-                : !allGamesCompleted
-                    ? 'Selesaikan seluruh tantangan mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test.'
-                    : (prePostQuiz?.lock_reason || null);
+        : isPostTestEmbedded
+            ? (!canTakePostTest ? 'Selesaikan seluruh materi kurikulum sebelum Post-test ini terlebih dahulu untuk membukanya.' : null)
+            : !allLessonsCompleted
+                ? 'Selesaikan seluruh materi kurikulum kursus terlebih dahulu untuk membuka Post-test.'
+                : !allRegularQuizzesPassed
+                    ? 'Selesaikan dan luluskan semua kuis materi terlebih dahulu untuk membuka Post-test.'
+                    : !allGamesCompleted
+                        ? 'Selesaikan seluruh tantangan mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test.'
+                        : (prePostQuiz?.lock_reason || null);
 
     const handleStartPretest = () => {
         if (prePostQuiz) {
@@ -2044,8 +2245,23 @@ function CourseDetail() {
     const handleJumpToVideoTimestamp = useCallback((targetVariantItemId, seconds) => {
         const secNum = Math.max(0, Math.floor(Number(seconds) || 0));
 
-        // 1. Verifikasi Prasyarat Pre-test
-        if (pretestRequired && !hasCompletedPretest) {
+        // 1. Verifikasi Prasyarat Pre-test & Evaluasi Kuncian
+        const flattened = [];
+        if (course?.curriculum) {
+            for (const variant of course.curriculum) {
+                const items = variant.variant_items || variant.items || [];
+                for (const it of items) {
+                    flattened.push({
+                        ...it,
+                        sectionTitle: variant.title
+                    });
+                }
+            }
+        }
+
+        const isPreTestEmbedded = flattened.some(it => it.item_type === 'pre_test');
+        // Jika Pre-test TIDAK disisipkan di dalam bagian kurikulum, wajib selesai sebelum materi apa pun dibuka
+        if (!isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
             Toast().fire({
                 icon: 'warning',
                 title: 'Kurikulum Terkunci 🔒',
@@ -2060,41 +2276,40 @@ function CourseDetail() {
         let isLocked = false;
         let lockReason = '';
 
-        if (course?.curriculum && targetVariantItemId) {
-            const flattened = [];
-            for (const variant of course.curriculum) {
-                const items = variant.variant_items || variant.items || [];
-                for (const it of items) {
-                    flattened.push({
-                        ...it,
-                        sectionTitle: variant.title
-                    });
-                }
-            }
-
+        if (targetVariantItemId) {
             const targetIdx = flattened.findIndex(it => it.variant_item_id === targetVariantItemId);
             if (targetIdx !== -1) {
                 targetLesson = flattened[targetIdx];
                 // Periksa apakah semua materi dan kuis sebelumnya sudah selesai / lulus
                 for (let i = 0; i < targetIdx; i++) {
                     const prev = flattened[i];
-                    const isQuiz = prev.item_type === 'quiz' || Boolean(prev.quiz_id) || Boolean(prev.quiz);
                     let isDone = false;
 
-                    if (isQuiz) {
-                        const qId = prev.quiz_id || (prev.quiz && typeof prev.quiz === 'object' ? prev.quiz.quiz_id : prev.quiz);
-                        const matchedQuiz = (quizzes || []).find(q => q.quiz_id === qId || String(q.id) === String(qId)) || prev.quiz_detail;
-                        isDone = Boolean(matchedQuiz?.is_passed || prev.is_completed);
+                    if (prev.item_type === 'pre_test') {
+                        isDone = Boolean(hasCompletedPretest);
+                    } else if (prev.item_type === 'post_test') {
+                        isDone = Boolean(hasCompletedPosttest);
                     } else {
-                        isDone = Boolean(
-                            prev.is_completed ||
-                            course.completed_lesson?.some(cl => cl.variant_item?.variant_item_id === prev.variant_item_id)
-                        );
+                        const isQuiz = prev.item_type === 'quiz' || Boolean(prev.quiz_id) || Boolean(prev.quiz);
+                        if (isQuiz) {
+                            const qId = prev.quiz_id || (prev.quiz && typeof prev.quiz === 'object' ? prev.quiz.quiz_id : prev.quiz);
+                            const matchedQuiz = (quizzes || []).find(q => q.quiz_id === qId || String(q.id) === String(qId)) || prev.quiz_detail;
+                            isDone = Boolean(matchedQuiz?.is_passed || prev.is_completed);
+                        } else {
+                            isDone = Boolean(
+                                prev.is_completed ||
+                                course.completed_lesson?.some(cl => cl.variant_item?.variant_item_id === prev.variant_item_id)
+                            );
+                        }
                     }
 
                     if (!isDone) {
                         isLocked = true;
-                        lockReason = `Selesaikan ${isQuiz ? 'kuis' : 'pembelajaran'} "${prev.title}" terlebih dahulu sebelum membuka materi ini.`;
+                        lockReason = prev.item_type === 'pre_test'
+                            ? `Selesaikan Pre-test diagnostik terlebih dahulu.`
+                            : prev.item_type === 'post_test'
+                                ? `Selesaikan Post-test evaluasi akhir terlebih dahulu.`
+                                : `Selesaikan ${prev.item_type === 'quiz' || Boolean(prev.quiz_id) ? 'kuis' : 'pembelajaran'} "${prev.title}" terlebih dahulu sebelum membuka materi ini.`;
                         break;
                     }
                 }
@@ -3795,17 +4010,12 @@ function CourseDetail() {
             // Preserve attempt info from the quiz list
 
             const quizWithAttemptInfo = {
-
                 ...fullQuizData,
-
+                current_mode: quiz.current_mode || fullQuizData.current_mode,
                 can_attempt: fullQuizData.can_attempt !== undefined ? fullQuizData.can_attempt : (quiz.can_attempt !== undefined ? quiz.can_attempt : true),
-
                 today_attempts: fullQuizData.today_attempts !== undefined ? fullQuizData.today_attempts : (quiz.today_attempts || 0),
-
                 best_score: fullQuizData.best_score !== undefined ? fullQuizData.best_score : (quiz.best_score || 0),
-
                 is_passed: fullQuizData.is_passed !== undefined ? fullQuizData.is_passed : Boolean(quiz.is_passed)
-
             };
 
 
@@ -3872,25 +4082,33 @@ function CourseDetail() {
             course.curriculum.forEach((sec, sIdx) => {
                 const items = sec.variant_items || sec.items || [];
                 items.forEach((it, lIdx) => {
-                    const isQuizItem = it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
+                    const isPreTest = it.item_type === 'pre_test';
+                    const isPostTest = it.item_type === 'post_test';
+                    const isQuizItem = isPreTest || isPostTest || it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
                     flatItems.push({
                         variant_item_id: it.variant_item_id,
                         id: it.id,
                         isQuiz: isQuizItem,
+                        isPreTest,
+                        isPostTest,
                         quiz_id: it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (typeof it.quiz === 'string' ? it.quiz : null)),
                         sectionIndex: sIdx,
                         lessonIndex: lIdx,
                         title: it.title,
                         sectionTitle: sec.title,
                         file_type: it.file_type,
-                        raw: it
+                        raw: isPreTest && prePostQuiz ? { ...prePostQuiz, current_mode: 'pre_test' } : isPostTest && prePostQuiz ? { ...prePostQuiz, current_mode: 'post_test' } : it
                     });
                 });
             });
         }
 
-        // KASUS 1: Jika yang selesai adalah PRE-TEST -> Arahkan ke Pelajaran Pertama di Kurikulum!
+        // KASUS 1: Jika yang selesai adalah PRE-TEST -> Arahkan ke item berikutnya di kurikulum
         if (isCurrentPreTest) {
+            const preTestIndex = flatItems.findIndex(it => it.isPreTest);
+            if (preTestIndex !== -1 && preTestIndex < flatItems.length - 1) {
+                return flatItems[preTestIndex + 1];
+            }
             if (flatItems.length > 0) {
                 return flatItems[0];
             }
@@ -3931,7 +4149,8 @@ function CourseDetail() {
                     file_type: "game"
                 };
             }
-            if (hasPrePostTest && !hasCompletedPosttest && prePostQuiz) {
+            const isPostTestEmbedded = flatItems.some(it => it.isPostTest);
+            if (!isPostTestEmbedded && hasPrePostTest && !hasCompletedPosttest && prePostQuiz) {
                 return {
                     isPostTest: true,
                     isQuiz: true,
@@ -4179,9 +4398,12 @@ function CourseDetail() {
         // Kunci agar hanya berjalan sekali pada saat initial page load / refresh
         initialFocusHandledRef.current = true;
 
-        // 1. PRIORITAS 1: Pre-test (jika kursus memiliki Pre-test dan belum dikerjakan)
-        if (hasPrePostTest && !hasCompletedPretest && prePostQuiz) {
-            console.log('[InitialAutoFocus] Priority 1: Opening Pre-Test');
+        const isPreTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'pre_test'));
+        const isPostTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'post_test'));
+
+        // 1. PRIORITAS 1: Pre-test default (hanya jika Pre-Test berada di posisi awal default, bukan disematkan di dalam bagian kurikulum)
+        if (!isPreTestEmbedded && hasPrePostTest && !hasCompletedPretest && prePostQuiz) {
+            console.log('[InitialAutoFocus] Priority 1: Opening Pre-Test (Default top position)');
             handleStartPretest();
             return;
         }
@@ -4192,8 +4414,17 @@ function CourseDetail() {
             for (const section of course.curriculum) {
                 const items = section.variant_items || section.items || [];
                 for (const item of items) {
-                    const isQuizItem = item.item_type === 'quiz' || Boolean(item.quiz_id) || Boolean(item.quiz);
-                    if (isQuizItem) {
+                    if (item.item_type === 'pre_test') {
+                        if (!hasCompletedPretest) {
+                            firstIncomplete = { type: 'pre_test', quiz: prePostQuiz || item, raw: item };
+                            break;
+                        }
+                    } else if (item.item_type === 'post_test') {
+                        if (!hasCompletedPosttest) {
+                            firstIncomplete = { type: 'post_test', quiz: prePostQuiz || item, raw: item };
+                            break;
+                        }
+                    } else if (item.item_type === 'quiz' || Boolean(item.quiz_id) || Boolean(item.quiz)) {
                         const targetQuizId = item.quiz_id || (item.quiz && typeof item.quiz === 'object' ? item.quiz.quiz_id : (typeof item.quiz === 'string' ? item.quiz : null));
                         const matchedQuiz = (quizzes || []).find(q =>
                             (targetQuizId && (String(q.quiz_id) === String(targetQuizId) || String(q.id) === String(targetQuizId))) ||
@@ -4228,7 +4459,13 @@ function CourseDetail() {
         }
 
         if (firstIncomplete) {
-            if (firstIncomplete.type === 'quiz') {
+            if (firstIncomplete.type === 'pre_test') {
+                console.log('[InitialAutoFocus] Priority 2: Focusing on embedded Pre-Test');
+                handleStartPretest();
+            } else if (firstIncomplete.type === 'post_test') {
+                console.log('[InitialAutoFocus] Priority 2: Focusing on embedded Post-Test');
+                handleStartPosttest();
+            } else if (firstIncomplete.type === 'quiz') {
                 console.log('[InitialAutoFocus] Priority 2: Focusing on first incomplete quiz:', firstIncomplete.quiz?.title);
                 setActiveTab('quiz');
                 handleQuizShow(firstIncomplete.quiz);
@@ -4258,8 +4495,8 @@ function CourseDetail() {
             }
         }
 
-        // 4. PRIORITAS 4: Post-test (hanya jika kurikulum dan gamifikasi selesai tapi post-test belum dikerjakan)
-        if (hasPrePostTest && !hasCompletedPosttest && prePostQuiz) {
+        // 4. PRIORITAS 4: Post-test (hanya jika TIDAK disematkan di kurikulum, dan kurikulum & gamifikasi selesai tapi post-test belum dikerjakan)
+        if (!isPostTestEmbedded && hasPrePostTest && !hasCompletedPosttest && prePostQuiz) {
             console.log('[InitialAutoFocus] Priority 4: Opening Post-Test');
             handleStartPosttest();
             return;
@@ -4288,7 +4525,7 @@ function CourseDetail() {
             for (const section of course.curriculum) {
                 const items = section.variant_items || section.items || [];
                 for (const item of items) {
-                    const isQuiz = item.item_type === 'quiz' || Boolean(item.quiz_id) || Boolean(item.quiz);
+                    const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id) || Boolean(item.quiz);
                     if (!isQuiz) {
                         firstLessonInCourse = item;
                         break;
@@ -9375,6 +9612,70 @@ function CourseDetail() {
 
                                                                 <div className="quiz-intro">
 
+                                                                    {/* Petunjuk & Keterangan Kuis (Gaya Keterangan Pelajaran) */}
+                                                                    {(selectedQuiz.description || isPreTest || isPostTest) && (
+                                                                        <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
+                                                                            <div
+                                                                                className="lesson-brief-header"
+                                                                                onClick={() => setIsQuizDescriptionExpanded(prev => !prev)}
+                                                                                role="button"
+                                                                                tabIndex={0}
+                                                                                aria-expanded={isQuizDescriptionExpanded}
+                                                                            >
+                                                                                <div className="lesson-brief-title-area">
+                                                                                    <div className="lesson-brief-icon-circle">
+                                                                                        <i className="fas fa-book-reader"></i>
+                                                                                    </div>
+                                                                                    <div className="lesson-brief-headings">
+                                                                                        <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                                            <span className="lesson-brief-badge">
+                                                                                                <i className="fas fa-info-circle me-1"></i>
+                                                                                                {isPreTest ? "Petunjuk Pre-Test" : isPostTest ? "Petunjuk Post-Test" : "Petunjuk & Keterangan Kuis"}
+                                                                                            </span>
+                                                                                            {selectedQuiz.title && (
+                                                                                                <span className="lesson-brief-item-title text-truncate" title={selectedQuiz.title}>
+                                                                                                    {selectedQuiz.title}
+                                                                                                </span>
+                                                                                            )}
+                                                                                        </div>
+                                                                                        <span className="lesson-brief-subtext">
+                                                                                            {isQuizDescriptionExpanded 
+                                                                                                ? "Klik untuk menciutkan petunjuk pengerjaan ini" 
+                                                                                                : "Klik untuk membaca petunjuk dan tata tertib kuis"}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn-toggle-lesson-brief"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        setIsQuizDescriptionExpanded(prev => !prev);
+                                                                                    }}
+                                                                                    aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
+                                                                                >
+                                                                                    <span className="toggle-text d-none d-sm-inline">
+                                                                                        {isQuizDescriptionExpanded ? "Sembunyikan" : "Tampilkan"}
+                                                                                    </span>
+                                                                                    <i className={`fas fa-chevron-${isQuizDescriptionExpanded ? 'up' : 'down'} toggle-icon`}></i>
+                                                                                </button>
+                                                                            </div>
+                                                                            {isQuizDescriptionExpanded && (
+                                                                                <div className="lesson-brief-body">
+                                                                                    <div className="lesson-brief-content">
+                                                                                        {renderFormattedQuizDescription(
+                                                                                            selectedQuiz.description || (
+                                                                                                isPreTest
+                                                                                                    ? "📌 Petunjuk Pre-test:\n• Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus.\n• Tidak ada batas nilai kelulusan minimal (murni evaluasi awal).\n• Setelah menyelesaikan pre-test, seluruh materi kurikulum akan terbuka otomatis."
+                                                                                                    : "📌 Petunjuk Post-test:\n• Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum.\n• Skor minimal kelulusan diperlukan untuk menerbitkan sertifikat resmi."
+                                                                                            )
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+
                                                                     <div className="quiz-info-cards">
 
                                                                         <div className="quiz-info-card">
@@ -9400,13 +9701,9 @@ function CourseDetail() {
                                                                         </div>
 
                                                                         <div className="quiz-info-card">
-
                                                                             <i className={`fas ${isPreTest ? 'fa-check text-success' : 'fa-trophy text-amber'}`}></i>
-
-                                                                            <span className="info-number">{isPreTest ? "Bebas" : `${selectedQuiz.passing_score ?? 70}%`}</span>
-
-                                                                            <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "KKM Lulus"}</span>
-
+                                                                            <span className="info-number">{isPreTest ? "Bebas" : (selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70)}</span>
+                                                                            <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "Skor Minimal Lulus"}</span>
                                                                         </div>
 
                                                                         {selectedQuiz.quiz_type === 'pre_post_test' ? (
@@ -9486,15 +9783,11 @@ function CourseDetail() {
 
                                                                                     <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Post-test.</li>
 
-                                                                                    <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Minimal kelulusan: <strong>{selectedQuiz.passing_score ?? 70}%</strong>).</li>
-
+                                                                                    <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{formatScoreValue(selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70)}</strong>).</li>
                                                                                 </>
-
                                                                             ) : (
-
                                                                                 <>
-
-                                                                                    <li>Anda perlu <strong>{selectedQuiz.passing_score ?? 70}%</strong> untuk lulus kuis ini</li>
+                                                                                    <li>Anda memerlukan skor minimal <strong>{formatScoreValue(selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70)}</strong> untuk lulus kuis ini</li>
 
                                                                                     <li>Anda dapat mencoba kuis ini maksimal 3 kali per hari</li>
 
@@ -9524,12 +9817,12 @@ function CourseDetail() {
                                                                             (isPreTest && selectedQuiz.has_pre_test) ? (
                                                                                 <button className="btn btn-secondary btn-sm" disabled>
                                                                                     <i className="fas fa-lock me-1"></i>
-                                                                                    Pre-test Sudah Selesai (Nilai: {Math.round(selectedQuiz.pre_test_score || 0)})
+                                                                                    Pre-test Sudah Selesai (Nilai: {formatScoreValue(selectedQuiz.pre_test_score || 0)})
                                                                                 </button>
                                                                             ) : (isPostTest && selectedQuiz.has_post_test) ? (
                                                                                 <button className="btn btn-secondary btn-sm" disabled>
                                                                                     <i className="fas fa-lock me-1"></i>
-                                                                                    Post-test Sudah Selesai (Nilai: {Math.round(selectedQuiz.post_test_score || 0)})
+                                                                                    Post-test Sudah Selesai (Nilai: {formatScoreValue(selectedQuiz.post_test_score || 0)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score)?.label}` : '')})
                                                                                 </button>
                                                                             ) : (isPostTest && !canTakePostTest) ? (
                                                                                 <div className="d-flex flex-column align-items-end gap-1">
@@ -10105,28 +10398,17 @@ function CourseDetail() {
 
                                                                                         ? "Anda telah berhasil lulus kuis ini dengan baik!"
 
-                                                                                        : `Anda membutuhkan ${selectedQuiz.passing_score ?? 70}% atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
-
+                                                                                        : `Anda membutuhkan skor minimal ${selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
                                                                         </p>
-
                                                                     </div>
 
-
-
                                                                     <div className="quiz-result-stats-cards">
-
                                                                         <div className="result-stat-card">
-
-                                                                            <i className="fas fa-percent"></i>
-
-                                                                            <span className="stat-label">Skor</span>
-
+                                                                            <i className="fas fa-award text-amber"></i>
+                                                                            <span className="stat-label">Skor Akhir</span>
                                                                             <span className={`stat-number ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
-
-                                                                                {typeof quizResult.score === 'number' ? Number(quizResult.score).toFixed(1).replace(/\.0$/, '') : quizResult.score}%
-
+                                                                                {typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}
                                                                             </span>
-
                                                                         </div>
 
                                                                         {selectedQuiz.scoring_mode === 'weighted' && quizResult.points_earned !== undefined && quizResult.points_earned !== null ? (
@@ -10187,7 +10469,41 @@ function CourseDetail() {
 
                                                                     </div>
 
-
+                                                                    {/* Lencana Predikat Kelulusan (Post-Test / Evaluasi Kuis) */}
+                                                                    {!isPreTest && (() => {
+                                                                        const pred = getScorePredicate(quizResult.score);
+                                                                        if (!pred) return null;
+                                                                        return (
+                                                                            <div className={`quiz-predicate-feedback-card p-3 my-2 rounded-3 border ${pred.badgeClass} shadow-xs`}>
+                                                                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                                                    <div className="d-flex align-items-center gap-2.5">
+                                                                                        <div className="predicate-avatar-icon">
+                                                                                            <i className={`fas ${pred.icon}`}></i>
+                                                                                        </div>
+                                                                                        <div>
+                                                                                            <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                                                                                <span className="text-uppercase fw-bold text-muted small" style={{ letterSpacing: '0.5px', fontSize: '11px' }}>
+                                                                                                    Umpan Balik Predikat
+                                                                                                </span>
+                                                                                                <span className={`badge rounded-pill fw-bold px-2.5 py-1 ${pred.pillClass}`} style={{ fontSize: '11px' }}>
+                                                                                                    Predikat {pred.label}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                            <p className="predicate-desc mb-0 small text-slate-700" style={{ lineHeight: '1.4' }}>
+                                                                                                {pred.desc}
+                                                                                            </p>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <div className="predicate-score-pill text-center px-3 py-1.5 rounded-2 border bg-white shadow-2xs">
+                                                                                        <small className="text-muted d-block" style={{ fontSize: '10px', fontWeight: 600 }}>SKOR AKHIR</small>
+                                                                                        <strong className="fs-6 fw-bold text-slate-800">
+                                                                                            {typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}
+                                                                                        </strong>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </div>
+                                                                        );
+                                                                    })()}
 
                                                                     {/* Transparansi Evaluasi Pre-Test vs Post-Test (Learning Gain) */}
                                                                     {quizResult.learning_comparison && (
@@ -10205,8 +10521,8 @@ function CourseDetail() {
                                                                             <div className="row g-2 align-items-center text-center">
                                                                                 <div className="col-4">
                                                                                     <div className="p-2 rounded bg-light border">
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Pre-Test</small>
-                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.pre_score}%</strong>
+                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Pre-Test</small>
+                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.pre_score}</strong>
                                                                                     </div>
                                                                                 </div>
                                                                                 <div className="col-4">
@@ -10219,8 +10535,8 @@ function CourseDetail() {
                                                                                 </div>
                                                                                 <div className="col-4">
                                                                                     <div className="p-2 rounded bg-light border">
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Post-Test</small>
-                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.post_score}%</strong>
+                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Post-Test</small>
+                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.post_score}</strong>
                                                                                     </div>
                                                                                 </div>
                                                                             </div>
@@ -10284,7 +10600,7 @@ function CourseDetail() {
 
                                                                                         ? "Nilai sempurna! Lanjutkan dengan kuis berikutnya atau review materi."
 
-                                                                                        : `Anda mendapat ${typeof quizResult.score === 'number' ? Number(quizResult.score).toFixed(1).replace(/\.0$/, '') : quizResult.score}%. Coba lagi untuk mencapai skor lulus minimal ${selectedQuiz.passing_score ?? 70}%.`}
+                                                                                        : `Anda mendapat skor ${typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}. Coba lagi untuk mencapai skor lulus minimal ${selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}.`}
 
                                                                         </p>
 

@@ -784,8 +784,8 @@ class VariantItemSerializer(serializers.ModelSerializer):
             self.Meta.depth = 1  # Reduced from 3 to 1
     
     def get_content_type(self, obj):
-        if obj.item_type == 'quiz' or obj.quiz_id:
-            return "quiz"
+        if obj.item_type in ['quiz', 'pre_test', 'post_test'] or obj.quiz_id:
+            return obj.item_type if obj.item_type in ['pre_test', 'post_test'] else "quiz"
         if obj.learning_module_id:
             return "scorm"
         ft = obj.file_type
@@ -1100,13 +1100,15 @@ class CertificateSerializer(serializers.ModelSerializer):
     pdf_file_url = serializers.SerializerMethodField(read_only=True)  # ✨ PHASE 4.220: PDF file URL (kept for download)
     formatted_certificate_id = serializers.SerializerMethodField(read_only=True)  # ✨ PHASE 4.227: Professional certificate ID format
     total_jam_pelatihan = serializers.SerializerMethodField(read_only=True)
+    predicate = serializers.ReadOnlyField()
+    final_score = serializers.ReadOnlyField()
 
     class Meta:
         fields = [
             'id', 'course', 'user', 'enrollment', 'certificate_id', 'formatted_certificate_id',
             'validation_token', 'is_valid', 'integrity_status', 'date', 'course_title', 'course_slug', 'course_level',
             'course_category', 'course_image', 'student_name', 'student_nip', 'student_position', 'student_organization_unit',
-            'instructor_name', 'qr_code_url', 'image_file_url', 'pdf_file_url', 'total_jam_pelatihan', 'created_at', 'updated_at'
+            'instructor_name', 'qr_code_url', 'image_file_url', 'pdf_file_url', 'total_jam_pelatihan', 'predicate', 'final_score', 'created_at', 'updated_at'
         ]
         model = api_models.Certificate
 
@@ -1232,7 +1234,7 @@ class CertificateTemplateConfigSerializer(serializers.ModelSerializer):
             'certificate_title', 'certificate_subtitle', 'statement_text',
             'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip',
             'instructor_signature_image', 'instructor_signature_url', 'instructor_title', 'show_instructor_signature',
-            'show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code',
+            'show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code', 'show_predicate',
             'created_at', 'updated_at'
         ]
 
@@ -2461,7 +2463,7 @@ class QuizSerializer(serializers.ModelSerializer):
         fields = [
             'quiz_id', 'title', 'description', 'quiz_type', 
             'scoring_mode', 'passing_score', 'duration_minutes', 'blueprint_rules',
-            'presentation_mode', 'is_active', 'date', 
+            'question_display_count', 'default_choice_count', 'presentation_mode', 'is_active', 'date', 
             'questions', 'total_questions', 'course_title'
         ]
 
@@ -2481,13 +2483,14 @@ class QuizAttemptSerializer(serializers.ModelSerializer):
     quiz_title = serializers.SerializerMethodField()
     pass_status = serializers.ReadOnlyField()
     percentage_display = serializers.ReadOnlyField()
+    predicate = serializers.ReadOnlyField()
     
     class Meta:
         model = api_models.QuizAttempt
         fields = [
             'attempt_id', 'quiz', 'quiz_title', 'score', 'total_questions', 
             'correct_answers', 'points_earned', 'max_possible_points', 'assigned_questions',
-            'is_passed', 'pass_status', 'percentage_display',
+            'is_passed', 'pass_status', 'percentage_display', 'predicate',
             'time_taken', 'date_attempted', 'attempt_type'
         ]
         read_only_fields = ['attempt_id', 'is_passed', 'date_attempted']

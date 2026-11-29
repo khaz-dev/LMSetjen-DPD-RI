@@ -9,6 +9,13 @@ import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../utils/constants";
 import { getCourseCurriculumSummary } from "../../utils/courseUtils";
 import "./LecturesTab.css";
 
+const formatScoreValue = (val) => {
+    if (val === undefined || val === null || val === "") return "70";
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
+};
+
 const LecturesTab = ({
     course,
     enrollmentId,
@@ -329,10 +336,14 @@ const LecturesTab = ({
         course.curriculum.forEach((sec, sIdx) => {
             const items = sec.variant_items || sec.items || [];
             items.forEach((it, lIdx) => {
-                const isQuizItem = it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
+                const isPreTest = it.item_type === 'pre_test';
+                const isPostTest = it.item_type === 'post_test';
+                const isQuizItem = isPreTest || isPostTest || it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
                 flattenedCurriculumItems.push({
                     variant_item_id: it.variant_item_id,
                     isQuiz: isQuizItem,
+                    isPreTest,
+                    isPostTest,
                     quiz_id: it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (typeof it.quiz === 'string' ? it.quiz : null)),
                     sectionIndex: sIdx,
                     lessonIndex: lIdx,
@@ -344,8 +355,17 @@ const LecturesTab = ({
         });
     }
 
+    const isPreTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPreTest);
+    const isPostTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPostTest);
+
     const isItemCompletedOrPassed = (flatItem) => {
         if (!flatItem) return true;
+        if (flatItem.isPreTest) {
+            return Boolean(hasCompletedPretest);
+        }
+        if (flatItem.isPostTest) {
+            return Boolean(hasCompletedPosttest);
+        }
         if (flatItem.isQuiz) {
             const q = quizzes?.find(qz => qz.quiz_id === flatItem.quiz_id || String(qz.id) === String(flatItem.quiz_id));
             return Boolean(q?.is_passed || flatItem.raw?.quiz_detail?.is_passed || flatItem.raw?.is_completed);
@@ -1393,7 +1413,7 @@ const LecturesTab = ({
             </div>
             
             {/* 📌 Pre-test Diagnostic: Auto-pinned at top of curriculum */}
-            {prePostQuiz && (
+            {prePostQuiz && !isPreTestEmbedded && (
                 <div 
                     className={`pretest-curriculum-item mb-3 p-3 rounded-3 border ${selectedQuiz?.quiz_id === prePostQuiz.quiz_id && (!prePostQuiz.has_pre_test || selectedQuiz?.current_mode === 'pre_test') ? 'active border-teal shadow-sm bg-light' : hasCompletedPretest ? 'completed border-success-subtle bg-light' : 'pending border-warning bg-white shadow-sm'}`}
                     onClick={() => {
@@ -1423,7 +1443,7 @@ const LecturesTab = ({
                         <div>
                             {hasCompletedPretest ? (
                                 <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-                                    <i className="fas fa-check-circle me-1"></i>Selesai (Nilai: {Math.round(prePostQuiz.pre_test_score || 0)})
+                                    <i className="fas fa-check-circle me-1"></i>Selesai (Skor: {Number(prePostQuiz.pre_test_score || 0).toFixed(1).replace(/\.0$/, '')})
                                 </span>
                             ) : (
                                 <button type="button" className="btn btn-sm btn-teal fw-bold px-3 py-1 text-nowrap">
@@ -1552,13 +1572,18 @@ const LecturesTab = ({
                                 const itemId = l.variant_item_id;
 
                                 // Sequential item lock evaluation (for lessons & quizzes)
-                                const isItemQuiz = l.item_type === 'quiz' || Boolean(l.quiz_id) || Boolean(l.quiz);
+                                const isItemPreTest = l.item_type === 'pre_test';
+                                const isItemPostTest = l.item_type === 'post_test';
+                                const isItemQuiz = !isItemPreTest && !isItemPostTest && (l.item_type === 'quiz' || Boolean(l.quiz_id) || Boolean(l.quiz));
                                 const matchedQuiz = isItemQuiz ? ((quizzes || []).find(q => q.quiz_id === l.quiz_id || q.quiz_id === l.quiz?.quiz_id) || l.quiz_detail || l.quiz) : null;
                                 const isQuizPassed = Boolean(matchedQuiz?.is_passed || l.is_completed);
                                 const isQuizSelected = Boolean(selectedQuiz && (selectedQuiz.quiz_id === l.quiz_id || selectedQuiz.quiz_id === matchedQuiz?.quiz_id));
 
+                                const isPreTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (!prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'pre_test'));
+                                const isPostTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test'));
+
                                 const lessonLockStatus = (() => {
-                                    if (pretestRequired && !hasCompletedPretest) {
+                                    if (!isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
                                         return { locked: true, reason: "Selesaikan Pre-test terlebih dahulu untuk membuka kurikulum pembelajaran." };
                                     }
                                     if (isSectionLocked.locked) {
@@ -1571,14 +1596,150 @@ const LecturesTab = ({
                                         if (!isPrevDone) {
                                             return {
                                                 locked: true,
-                                                reason: prevFlat.isQuiz
-                                                    ? `Luluskan kuis "${prevFlat.title}" terlebih dahulu.`
-                                                    : `Selesaikan pelajaran "${prevFlat.title}" terlebih dahulu.`
+                                                reason: prevFlat.isPreTest
+                                                    ? "Selesaikan Pre-test diagnostik terlebih dahulu."
+                                                    : prevFlat.isPostTest
+                                                        ? "Selesaikan Post-test evaluasi akhir terlebih dahulu."
+                                                        : prevFlat.isQuiz
+                                                            ? `Luluskan kuis "${prevFlat.title}" terlebih dahulu.`
+                                                            : `Selesaikan pelajaran "${prevFlat.title}" terlebih dahulu.`
                                             };
                                         }
                                     }
                                     return { locked: false, reason: "" };
                                 })();
+
+                                // If this item is Pre-Test item, render specialized Pre-Test Row
+                                if (isItemPreTest) {
+                                    return (
+                                        <div key={l.variant_item_id || lessonIndex} className="mb-0">
+                                            <div 
+                                                className={`lesson-item pretest-curriculum-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${hasCompletedPretest ? "completed" : ""} ${isPreTestSelected ? "active" : ""} position-relative`}
+                                                onClick={() => {
+                                                    if (lessonLockStatus.locked) {
+                                                        Toast().fire({
+                                                            icon: 'warning',
+                                                            title: 'Pre-Test Terkunci',
+                                                            text: lessonLockStatus.reason,
+                                                            timer: 4000
+                                                        });
+                                                        return;
+                                                    }
+                                                    if (onSelectQuiz && prePostQuiz) {
+                                                        onSelectQuiz({ ...prePostQuiz, current_mode: 'pre_test' });
+                                                    } else if (onStartPretest) {
+                                                        onStartPretest();
+                                                    }
+                                                }}
+                                                style={{
+                                                    cursor: lessonLockStatus.locked ? 'not-allowed' : 'pointer'
+                                                }}
+                                            >
+                                                <div className={`lesson-progress-indicator ${lessonLockStatus.locked ? "locked" : hasCompletedPretest ? "completed" : ""}`}>
+                                                    {lessonLockStatus.locked || hasCompletedPretest ? null : (
+                                                        <i className="fas fa-clipboard-check text-success" style={{ fontSize: "12px" }}></i>
+                                                    )}
+                                                </div>
+
+                                                <div className="lesson-info d-flex flex-column flex-grow-1 min-w-0">
+                                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle px-1 py-0" style={{ fontSize: '10px' }}>
+                                                            <i className="fas fa-clipboard-check me-1"></i>Pre-Test
+                                                        </span>
+                                                        <span className="lesson-title text-truncate fw-semibold" title={l.title || "Pre-Test Diagnostik"}>
+                                                            {l.title || "Pre-Test Diagnostik"}
+                                                        </span>
+                                                    </div>
+                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
+                                                        <span>{prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Pertanyaan Diagnostik</span>
+                                                    </div>
+                                                </div>
+
+                                                <div className="lesson-actions ms-2">
+                                                    {hasCompletedPretest ? (
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-check me-1"></i>Selesai (Skor: {Number(prePostQuiz?.pre_test_score || 0).toFixed(1).replace(/\.0$/, '')})
+                                                        </span>
+                                                    ) : lessonLockStatus.locked ? (
+                                                        <span className="badge bg-light text-muted border px-2 py-1" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-lock me-1"></i>Terkunci
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-sm btn-outline-success py-0 px-2" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-play me-1"></i>Mulai Pre-Test
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                }
+
+                                // If this item is Post-Test item, render specialized Post-Test Row
+                                if (isItemPostTest) {
+                                    return (
+                                        <div key={l.variant_item_id || lessonIndex} className="mb-0">
+                                            <div 
+                                                className={`lesson-item posttest-curriculum-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${hasCompletedPosttest ? "completed" : ""} ${isPostTestSelected ? "active" : ""} position-relative`}
+                                                onClick={() => {
+                                                    if (lessonLockStatus.locked) {
+                                                        Toast().fire({
+                                                            icon: 'warning',
+                                                            title: 'Post-Test Terkunci',
+                                                            text: lessonLockStatus.reason,
+                                                            timer: 4000
+                                                        });
+                                                        return;
+                                                    }
+                                                    if (onSelectQuiz && prePostQuiz) {
+                                                        onSelectQuiz({ ...prePostQuiz, current_mode: 'post_test' });
+                                                    }
+                                                }}
+                                                style={{
+                                                    cursor: lessonLockStatus.locked ? 'not-allowed' : 'pointer'
+                                                }}
+                                            >
+                                                <div className={`lesson-progress-indicator ${lessonLockStatus.locked ? "locked" : hasCompletedPosttest ? "completed" : ""}`}>
+                                                    {lessonLockStatus.locked || hasCompletedPosttest ? null : (
+                                                        <i className="fas fa-award text-danger" style={{ fontSize: "12px" }}></i>
+                                                    )}
+                                                </div>
+
+                                                <div className="lesson-info d-flex flex-column flex-grow-1 min-w-0">
+                                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                                        <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-1 py-0" style={{ fontSize: '10px' }}>
+                                                            <i className="fas fa-award me-1"></i>Post-Test
+                                                        </span>
+                                                        <span className="lesson-title text-truncate fw-semibold" title={l.title || "Post-Test Evaluasi Akhir"}>
+                                                            {l.title || "Post-Test Evaluasi Akhir"}
+                                                        </span>
+                                                    </div>
+                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
+                                                        <span>{prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Pertanyaan Evaluasi</span>
+                                                        <span>&bull;</span>
+                                                        <span>Skor Minimal: {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}</span>
+                                                    </div>
+                                                </div>
+
+                                                <div className="lesson-actions ms-2">
+                                                    {hasCompletedPosttest ? (
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {Number(prePostQuiz?.post_test_score || 0).toFixed(1).replace(/\.0$/, '')})
+                                                        </span>
+                                                    ) : lessonLockStatus.locked ? (
+                                                        <span className="badge bg-light text-muted border px-2 py-1" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-lock me-1"></i>Terkunci
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-sm btn-outline-danger py-0 px-2" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-play me-1"></i>Mulai Post-Test
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                }
 
                                 // If this item is a Quiz item, render specialized Quiz Row
                                 if (isItemQuiz) {
@@ -1622,14 +1783,14 @@ const LecturesTab = ({
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
                                                         <span>{matchedQuiz?.total_questions || matchedQuiz?.questions?.length || 0} Pertanyaan</span>
                                                         <span>&bull;</span>
-                                                        <span>Passing Grade: {matchedQuiz?.passing_score || 70}</span>
+                                                        <span>Skor Minimal: {matchedQuiz?.passing_score !== undefined ? formatScoreValue(matchedQuiz.passing_score) : 70}</span>
                                                     </div>
                                                 </div>
 
                                                 <div className="lesson-actions ms-2">
                                                     {isQuizPassed ? (
                                                         <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: '11px' }}>
-                                                            <i className="fas fa-check me-1"></i>Lulus (Nilai: {Math.round(matchedQuiz?.best_score || 0)})
+                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {formatScoreValue(matchedQuiz?.best_score || 0)})
                                                         </span>
                                                     ) : lessonLockStatus.locked ? (
                                                         <span className="badge bg-light text-muted border px-2 py-1" style={{ fontSize: '11px' }}>
@@ -1841,7 +2002,7 @@ const LecturesTab = ({
             )}
 
 {/* 📌 Post-test Evaluation: Auto-pinned at end of curriculum */}
-            {prePostQuiz && (
+            {prePostQuiz && !isPostTestEmbedded && (
                 <div 
                     className={`posttest-curriculum-item mt-3 p-3 rounded-3 border ${selectedQuiz?.quiz_id === prePostQuiz.quiz_id && (prePostQuiz.has_pre_test || selectedQuiz?.current_mode === 'post_test') ? 'active border-danger shadow-sm bg-light' : hasCompletedPosttest ? 'completed border-success-subtle bg-light' : !canTakePostTest ? 'locked border-secondary-subtle bg-light opacity-75' : 'pending border-danger bg-white shadow-sm'}`}
                     onClick={() => {
@@ -1883,7 +2044,7 @@ const LecturesTab = ({
                         <div>
                             {hasCompletedPosttest ? (
                                 <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-                                    <i className="fas fa-check-circle me-1"></i>Selesai (Nilai: {Math.round(prePostQuiz.post_test_score || 0)})
+                                    <i className="fas fa-check-circle me-1"></i>Selesai (Skor: {Number(prePostQuiz.post_test_score || 0).toFixed(1).replace(/\.0$/, '')})
                                 </span>
                             ) : !canTakePostTest ? (
                                 <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1" title={postTestLockReason || 'Terkunci'}>

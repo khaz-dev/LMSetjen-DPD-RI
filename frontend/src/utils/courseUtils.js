@@ -383,7 +383,7 @@ export const getCourseCurriculumSummary = (course) => {
             if (Array.isArray(items) && items.length > 0) {
                 hasNestedItems = true;
                 items.forEach((item) => {
-                    const isQuiz = item.item_type === 'quiz' || Boolean(item.quiz_id) || Boolean(item.quiz);
+                    const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id) || Boolean(item.quiz);
                     if (isQuiz) {
                         curriculumQuizzes++;
                     } else {

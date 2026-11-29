@@ -2388,6 +2388,7 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                     quiz_data['has_post_test'] = has_post
                     quiz_data['pre_test_score'] = float(pre_att.score) if pre_att else 0
                     quiz_data['post_test_score'] = float(post_att.score) if post_att else 0
+                    quiz_data['post_test_predicate'] = post_att.predicate if post_att else None
                     quiz_data['can_take_post_test'] = can_take_post
 
                     if not has_pre:
@@ -2455,21 +2456,43 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                         assigned_q_ids = []
                         sorted_rules = sorted(blueprint_rules, key=lambda r: int(r.get('start_num', 0) or 0))
                         for rule in sorted_rules:
+                            source_quiz_id = rule.get('source_quiz_id') or rule.get('quiz_id')
                             var_id = rule.get('variant_id') or rule.get('module_id')
                             q_count = int(rule.get('question_count') or (int(rule.get('end_num', 1)) - int(rule.get('start_num', 1)) + 1))
                             if q_count <= 0:
                                 continue
 
-                            var_filter = Q(variant__variant_id=var_id) if var_id else Q()
-                            if var_id and str(var_id).isdigit():
-                                var_filter = var_filter | Q(variant__id=int(var_id))
+                            mod_questions = []
 
-                            mod_questions = list(api_models.QuizQuestion.objects.filter(Q(quiz=quiz) & var_filter).prefetch_related('choices'))
+                            # 1. Direct pull from designated source Quiz's question bank
+                            if source_quiz_id:
+                                src_q_filter = Q(quiz__quiz_id=str(source_quiz_id))
+                                if str(source_quiz_id).isdigit():
+                                    src_q_filter = src_q_filter | Q(quiz__id=int(source_quiz_id))
+                                mod_questions = list(api_models.QuizQuestion.objects.filter(src_q_filter).prefetch_related('choices'))
+
+                            # 2. Fallback to curriculum module/variant if source_quiz_id not specified or no questions found
+                            if not mod_questions and var_id:
+                                var_filter = Q(variant__variant_id=var_id) if var_id else Q()
+                                if var_id and str(var_id).isdigit():
+                                    var_filter = var_filter | Q(variant__id=int(var_id))
+                                if var_id:
+                                    var_filter = var_filter | Q(quiz__variant_items__variant__variant_id=var_id)
+                                    if str(var_id).isdigit():
+                                        var_filter = var_filter | Q(quiz__variant_items__variant__id=int(var_id))
+
+                                mod_questions = list(api_models.QuizQuestion.objects.filter(Q(quiz=quiz) & var_filter).prefetch_related('choices'))
+                                if not mod_questions:
+                                    mod_questions = list(api_models.QuizQuestion.objects.filter(Q(quiz__course=quiz.course) & var_filter).prefetch_related('choices'))
+
+                            # 3. Fallback to current quiz questions if still not found
                             if not mod_questions:
-                                mod_questions = list(api_models.QuizQuestion.objects.filter(Q(quiz__course=quiz.course) & var_filter).prefetch_related('choices'))
+                                mod_questions = list(api_models.QuizQuestion.objects.filter(quiz=quiz).prefetch_related('choices'))
 
                             if mod_questions:
-                                sampled = random.sample(mod_questions, min(q_count, len(mod_questions)))
+                                available = [q for q in mod_questions if q.question_id not in assigned_q_ids]
+                                pool = available if len(available) >= q_count else mod_questions
+                                sampled = random.sample(pool, min(q_count, len(pool)))
                                 for sq in sampled:
                                     if sq.question_id not in assigned_q_ids:
                                         assigned_q_ids.append(sq.question_id)
@@ -2482,6 +2505,38 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                         serialized_questions = api_serializer.QuizQuestionSerializer(selected_questions, many=True).data
                         quiz_data['questions'] = serialized_questions
                         quiz_data['total_questions'] = len(selected_questions)
+                elif quiz.quiz_type == 'quiz' and getattr(quiz, 'question_display_count', 0) and quiz.question_display_count > 0:
+                    # Random question sampling from question bank for regular modular quiz
+                    from django.core.cache import cache
+                    import random
+                    cache_key = f"quiz_blueprint_assigned_{user.id}_{quiz.quiz_id}_quiz"
+                    cached_q_ids = cache.get(cache_key)
+
+                    all_bank_questions = list(api_models.QuizQuestion.objects.filter(quiz=quiz).prefetch_related('choices'))
+                    total_bank_count = len(all_bank_questions)
+
+                    selected_questions = []
+                    if cached_q_ids:
+                        q_map = {q.question_id: q for q in all_bank_questions}
+                        for q_id in cached_q_ids:
+                            if q_id in q_map:
+                                selected_questions.append(q_map[q_id])
+
+                    if not selected_questions and total_bank_count > 0:
+                        sample_size = min(int(quiz.question_display_count), total_bank_count)
+                        selected_questions = random.sample(all_bank_questions, sample_size)
+                        assigned_q_ids = [q.question_id for q in selected_questions]
+                        cache.set(cache_key, assigned_q_ids, timeout=86400)
+
+                    if selected_questions:
+                        if getattr(quiz, 'presentation_mode', 'ordered') == 'random':
+                            random.shuffle(selected_questions)
+                        serialized_questions = api_serializer.QuizQuestionSerializer(selected_questions, many=True).data
+                        quiz_data['questions'] = serialized_questions
+                        quiz_data['total_questions'] = len(selected_questions)
+                        quiz_data['is_bank_sampled'] = True
+                        quiz_data['bank_total_questions'] = total_bank_count
+                        quiz_data['display_question_count'] = len(selected_questions)
                 elif getattr(quiz, 'presentation_mode', 'ordered') == 'random' and 'questions' in quiz_data and isinstance(quiz_data['questions'], list):
                     import random
                     shuffled_questions = list(quiz_data['questions'])
@@ -2678,9 +2733,8 @@ class StudentQuizSubmitAPIView(generics.CreateAPIView):
                     _points_awarded=False
                 )
 
-                # Clear cached blueprint questions after submission
-                if cached_assigned_q_ids:
-                    cache.delete(cache_key)
+                # Clear cached blueprint/bank questions after submission so next attempt gets a fresh random draw (Option A)
+                cache.delete(cache_key)
 
                 # Refresh the attempt from database
                 attempt.refresh_from_db()
@@ -2760,6 +2814,7 @@ class StudentQuizSubmitAPIView(generics.CreateAPIView):
                     "message": "Quiz submitted successfully",
                     "attempt": attempt_serializer.data,
                     "score": score,
+                    "predicate": attempt.predicate,
                     "correct_answers": correct_answers,
                     "total_questions": total_questions,
                     "points_earned": float(points_earned),

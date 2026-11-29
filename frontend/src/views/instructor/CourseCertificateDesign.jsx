@@ -82,6 +82,7 @@ function CourseCertificateDesign() {
         show_watermark: true,
         show_bpsdm_logo: true,
         show_qr_code: true,
+        show_predicate: true,
         custom_background_url: null,
         instructor_signature_url: null,
         pptx_template_url: null
@@ -919,6 +920,19 @@ function CourseCertificateDesign() {
                                                                     />
                                                                     <label className="form-check-label fs-8" htmlFor="show_bpsdm_logo">
                                                                         Tampilkan Logo LMSetjen DPD RI (Kanan Atas)
+                                                                    </label>
+                                                                </div>
+                                                                <div className="form-check form-switch mb-0">
+                                                                    <input
+                                                                        className="form-check-input"
+                                                                        type="checkbox"
+                                                                        id="show_predicate"
+                                                                        name="show_predicate"
+                                                                        checked={formData.show_predicate !== false}
+                                                                        onChange={handleInputChange}
+                                                                    />
+                                                                    <label className="form-check-label fs-8" htmlFor="show_predicate">
+                                                                        Tampilkan Predikat Kelulusan (*Sangat Memuaskan, Memuaskan, Cukup Memuaskan*)
                                                                     </label>
                                                                 </div>
                                                             </div>

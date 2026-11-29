@@ -66,6 +66,7 @@ function CertificateSettingsAdmin() {
         show_watermark: true,
         show_bpsdm_logo: true,
         show_qr_code: true,
+        show_predicate: true,
         custom_background_url: null,
         pptx_template_url: null
     });
@@ -793,6 +794,22 @@ function CertificateSettingsAdmin() {
                                                 <label className="form-check-label" htmlFor="toggleQr">
                                                     <i className="fas fa-qrcode text-dark me-1"></i>
                                                     QR Code Validasi Digital
+                                                </label>
+                                            </div>
+                                        </div>
+                                        <div className="col-sm-6">
+                                            <div className="form-check form-switch cert-switch-item">
+                                                <input
+                                                    className="form-check-input"
+                                                    type="checkbox"
+                                                    id="togglePredicate"
+                                                    name="show_predicate"
+                                                    checked={formData.show_predicate !== false}
+                                                    onChange={handleInputChange}
+                                                />
+                                                <label className="form-check-label" htmlFor="togglePredicate">
+                                                    <i className="fas fa-medal text-warning me-1"></i>
+                                                    Tampilkan Predikat Kelulusan
                                                 </label>
                                             </div>
                                         </div>

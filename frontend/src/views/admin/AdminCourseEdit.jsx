@@ -904,7 +904,7 @@ function AdminCourseEdit() {
     // Helper to accurately detect content type from item attributes & file URL
     const detectItemContentType = (itm) => {
         if (!itm) return "video";
-        if (itm.item_type === "quiz" || itm.quiz_id || itm.quiz) {
+        if (itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test" || itm.quiz_id || itm.quiz) {
             return "quiz";
         }
         if (
@@ -3964,7 +3964,7 @@ function AdminCourseEdit() {
                                                             const itemKey = `${secIdx}-${itmIdx}`;
                                                             const fileLower = (itm.file || "").toLowerCase();
                                                             const resolvedType = itm.content_type || detectItemContentType(itm);
-                                                            const isItemQuiz = resolvedType === "quiz" || itm.item_type === "quiz" || Boolean(itm.quiz_id);
+                                                            const isItemQuiz = resolvedType === "quiz" || itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test" || Boolean(itm.quiz_id);
                                                             const isItemScorm = !isItemQuiz && (
                                                                 resolvedType === "scorm" ||
                                                                 resolvedType === "h5p" ||

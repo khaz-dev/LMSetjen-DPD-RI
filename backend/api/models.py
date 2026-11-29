@@ -614,6 +614,11 @@ class Course(models.Model):
                         target_quiz.description = quiz.description
                         target_quiz.quiz_type = quiz.quiz_type
                         target_quiz.presentation_mode = quiz.presentation_mode
+                        target_quiz.scoring_mode = getattr(quiz, 'scoring_mode', 'standard')
+                        target_quiz.passing_score = getattr(quiz, 'passing_score', 70.00)
+                        target_quiz.duration_minutes = getattr(quiz, 'duration_minutes', 15)
+                        target_quiz.blueprint_rules = getattr(quiz, 'blueprint_rules', [])
+                        target_quiz.question_display_count = getattr(quiz, 'question_display_count', 0)
                         target_quiz.is_active = quiz.is_active
                         target_quiz.save()
                         print(f"[Content Copy] [OK] Updated existing quiz '{target_quiz.title}' (ID: {target_quiz.id}, preserving student QuizAttempts)")
@@ -623,6 +628,7 @@ class Course(models.Model):
                         for question in quiz.questions.all():
                             new_q = QuizQuestion.objects.create(
                                 quiz=target_quiz,
+                                variant=variant_map.get(question.variant_id) if question.variant_id else None,
                                 question_text=question.question_text,
                                 order=question.order,
                             )
@@ -631,6 +637,7 @@ class Course(models.Model):
                                     question=new_q,
                                     choice_text=choice.choice_text,
                                     is_correct=choice.is_correct,
+                                    point_weight=getattr(choice, 'point_weight', 0.00),
                                     order=choice.order,
                                 )
                         quiz_map[quiz.id] = target_quiz
@@ -641,12 +648,18 @@ class Course(models.Model):
                             description=quiz.description,
                             quiz_type=quiz.quiz_type,
                             presentation_mode=quiz.presentation_mode,
+                            scoring_mode=getattr(quiz, 'scoring_mode', 'standard'),
+                            passing_score=getattr(quiz, 'passing_score', 70.00),
+                            duration_minutes=getattr(quiz, 'duration_minutes', 15),
+                            blueprint_rules=getattr(quiz, 'blueprint_rules', []),
+                            question_display_count=getattr(quiz, 'question_display_count', 0),
                             is_active=quiz.is_active,
                         )
                         used_target_quiz_ids.add(new_quiz.id)
                         for question in quiz.questions.all():
                             new_q = QuizQuestion.objects.create(
                                 quiz=new_quiz,
+                                variant=variant_map.get(question.variant_id) if question.variant_id else None,
                                 question_text=question.question_text,
                                 order=question.order,
                             )
@@ -655,6 +668,7 @@ class Course(models.Model):
                                     question=new_q,
                                     choice_text=choice.choice_text,
                                     is_correct=choice.is_correct,
+                                    point_weight=getattr(choice, 'point_weight', 0.00),
                                     order=choice.order,
                                 )
                         quiz_map[quiz.id] = new_quiz
@@ -1077,6 +1091,8 @@ class VariantItem(models.Model):
     ITEM_TYPE_CHOICES = (
         ('lesson', 'Pelajaran'),
         ('quiz', 'Kuis'),
+        ('pre_test', 'Pre-Test'),
+        ('post_test', 'Post-Test'),
     )
 
     variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="variant_items")
@@ -1126,7 +1142,7 @@ class VariantItem(models.Model):
     @property
     def file_type(self):
         """Determine file type based on item_type, URL extension or linked learning_module"""
-        if self.item_type == 'quiz' or self.quiz_id:
+        if self.item_type in ['quiz', 'pre_test', 'post_test'] or self.quiz_id:
             return "quiz"
         if self.learning_module_id:
             return "h5p" if self.learning_module.module_type == "h5p" else "scorm"
@@ -1506,6 +1522,29 @@ class Question_Answer_Message_Report(models.Model):
     
 # Cart, CartOrder, and CartOrderItem models removed - not used in this LMS
     
+def calculate_score_predicate(score):
+    """
+    Menghitung predikat kelulusan berdasarkan skor:
+    - 90.01 - 100.00: Sangat Memuaskan
+    - 80.01 - 90.00: Memuaskan
+    - 70.01 - 80.00: Cukup Memuaskan (atau >= 70.00)
+    - Di bawah 70.00: Perlu Peningkatan
+    """
+    if score is None:
+        return None
+    try:
+        s = float(score)
+    except (ValueError, TypeError):
+        return None
+    if s > 90.00:
+        return "Sangat Memuaskan"
+    elif s > 80.00:
+        return "Memuaskan"
+    elif s >= 70.00:
+        return "Cukup Memuaskan"
+    return "Perlu Peningkatan"
+
+
 class Certificate(models.Model):
     # ✨ PHASE 4.227: Convert month number to Roman numerals for certificate ID format
     MONTH_ROMAN = {
@@ -1547,6 +1586,29 @@ class Certificate(models.Model):
         month_roman = self.MONTH_ROMAN.get(created_month, 'I')
         
         return f"KP.04/LMS/{self.certificate_id}/DPDRI/{month_roman}/{created_year}"
+
+    @property
+    def final_score(self):
+        """Ambil skor kelulusan dari post-test atau kuis terkait kursus ini"""
+        from django.apps import apps
+        QuizAttemptModel = apps.get_model('api', 'QuizAttempt')
+        attempt = QuizAttemptModel.objects.filter(
+            user=self.user,
+            quiz__course=self.course,
+            attempt_type='post_test',
+            is_passed=True
+        ).order_by('-score').first()
+        if not attempt:
+            attempt = QuizAttemptModel.objects.filter(
+                user=self.user,
+                quiz__course=self.course,
+                is_passed=True
+            ).order_by('-score').first()
+        return float(attempt.score) if attempt and attempt.score is not None else None
+
+    @property
+    def predicate(self):
+        return calculate_score_predicate(self.final_score)
     
     class Meta:
         unique_together = ['course', 'user']  # One certificate per user per course
@@ -1614,6 +1676,10 @@ class CertificateTemplateConfig(models.Model):
     show_watermark = models.BooleanField(default=True)
     show_bpsdm_logo = models.BooleanField(default=True)
     show_qr_code = models.BooleanField(default=True)
+    show_predicate = models.BooleanField(
+        default=True,
+        help_text="Tampilkan predikat kelulusan (Sangat Memuaskan, Memuaskan, Cukup Memuaskan) pada sertifikat"
+    )
     
     created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True, null=True, blank=True)
@@ -2790,6 +2856,8 @@ class Quiz(models.Model):
     passing_score = models.DecimalField(max_digits=5, decimal_places=2, default=70.00, help_text="Nilai minimal kelulusan (skor 0.00 - 100.00, mendukung desimal)")
     duration_minutes = models.PositiveIntegerField(default=15, null=True, blank=True, help_text="Durasi pengerjaan kuis dalam menit (0 atau null = tanpa batas waktu)")
     blueprint_rules = models.JSONField(default=list, blank=True, null=True, help_text="Aturan distribusi nomor soal acak per modul untuk Pre/Post-Test")
+    question_display_count = models.PositiveIntegerField(default=0, null=True, blank=True, help_text="Jumlah soal yang disajikan ke peserta secara acak dari bank soal (0 = semua soal)")
+    default_choice_count = models.PositiveIntegerField(default=4, help_text="Jumlah pilihan jawaban default per soal saat membuat pertanyaan baru (2 - 8)")
     is_active = models.BooleanField(default=True)
     date = models.DateTimeField(default=timezone.now)
 
@@ -2876,6 +2944,10 @@ class QuizAttempt(models.Model):
     @property
     def pass_status(self):
         return "PASSED" if self.is_passed else "FAILED"
+
+    @property
+    def predicate(self):
+        return calculate_score_predicate(self.score)
 
     def save(self, *args, **kwargs):
         # Calculate if passed (Pre-test has no minimum passing score requirement)

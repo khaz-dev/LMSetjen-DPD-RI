@@ -405,6 +405,14 @@
     border-left: 3.5px solid #f59e0b !important;
 }
 
+.curriculum-item-card-enhanced.is-pre-test {
+    border-left: 4px solid #10b981 !important;
+}
+
+.curriculum-item-card-enhanced.is-post-test {
+    border-left: 4px solid #ef4444 !important;
+}
+
 .curriculum-item-card-enhanced:hover {
     border-color: #cbd5e1;
     border-left-color: #0f766e;
@@ -414,6 +422,16 @@
 .curriculum-item-card-enhanced.is-quiz:hover {
     border-left-color: #f59e0b;
     box-shadow: 0 4px 12px rgba(245, 158, 11, 0.1);
+}
+
+.curriculum-item-card-enhanced.is-pre-test:hover {
+    border-left-color: #10b981;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.12);
+}
+
+.curriculum-item-card-enhanced.is-post-test:hover {
+    border-left-color: #ef4444;
+    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.12);
 }
 
 .curriculum-item-card-enhanced:last-child {
@@ -432,6 +450,14 @@
 
 .curriculum-item-header-enhanced.quiz-header {
     background: linear-gradient(135deg, #b45309 0%, #d97706 100%) !important;
+}
+
+.curriculum-item-header-enhanced.pre-test-header {
+    background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+}
+
+.curriculum-item-header-enhanced.post-test-header {
+    background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%) !important;
 }
 
 .curriculum-item-header-enhanced.scorm-header {

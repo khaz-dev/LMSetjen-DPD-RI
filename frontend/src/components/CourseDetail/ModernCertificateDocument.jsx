@@ -34,7 +34,20 @@ const ModernCertificateDocument = React.forwardRef(({
     const showWatermark = cfg.show_watermark !== false;
     const showBpsdmLogo = cfg.show_bpsdm_logo !== false;
     const showQrCode = cfg.show_qr_code !== false;
+    const showPredicate = cfg.show_predicate !== false;
     const customBg = cfg.custom_background_url || null;
+
+    // Resolve Grade Predicate (90.01-100: Sangat Memuaskan, 80.01-90: Memuaskan, 70.01-80: Cukup Memuaskan)
+    const resolvePredicate = (score) => {
+        if (score === null || score === undefined || score === "") return null;
+        const num = Number(score);
+        if (isNaN(num)) return null;
+        if (num > 90.00) return "Sangat Memuaskan";
+        if (num > 80.00) return "Memuaskan";
+        if (num >= 70.00) return "Cukup Memuaskan";
+        return "Lulus";
+    };
+    const finalPredicate = certificate?.predicate || resolvePredicate(certificate?.final_score) || 'Memuaskan';
 
     // Resolve accurate student name
     const studentName = userData?.full_name || certificate?.student_name || certificate?.user?.full_name || 'Peserta Pelatihan';
@@ -218,9 +231,11 @@ const ModernCertificateDocument = React.forwardRef(({
                         <span className="cert-meta-chip">
                             <i className="fas fa-tag me-1"></i> {categoryName}
                         </span>
-                        <span className="cert-meta-chip chip-gold" style={{ borderColor: accentColor }}>
-                            <i className="fas fa-check-double me-1" style={{ color: accentColor }}></i> Predikat: Lulus Memuaskan
-                        </span>
+                        {showPredicate && (
+                            <span className="cert-meta-chip chip-gold" style={{ borderColor: accentColor }}>
+                                <i className="fas fa-check-double me-1" style={{ color: accentColor }}></i> Predikat: {finalPredicate}
+                            </span>
+                        )}
                     </div>
                 </div>
 

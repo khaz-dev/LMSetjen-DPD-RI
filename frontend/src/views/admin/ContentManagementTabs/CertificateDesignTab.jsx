@@ -97,6 +97,7 @@ function CertificateDesignTab() {
         show_watermark: true,
         show_bpsdm_logo: true,
         show_qr_code: true,
+        show_predicate: true,
         custom_background_url: null,
         pptx_template_url: null
     });
@@ -863,6 +864,29 @@ function CertificateDesignTab() {
                                                         id="toggleQr"
                                                         name="show_qr_code"
                                                         checked={formData.show_qr_code}
+                                                        onChange={handleInputChange}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="col-12 col-md-6">
+                                            <div className="cert-toggle-item d-flex align-items-center justify-content-between p-3 border rounded-3 bg-white">
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <div className="cert-toggle-icon rounded-circle bg-warning-subtle text-warning d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }}>
+                                                        <i className="fas fa-medal fs-5"></i>
+                                                    </div>
+                                                    <div>
+                                                        <div className="cert-toggle-label">Predikat Kelulusan</div>
+                                                        <div className="cert-toggle-sub">Sangat Memuaskan / Memuaskan / Cukup</div>
+                                                    </div>
+                                                </div>
+                                                <div className="form-check form-switch p-0 m-0">
+                                                    <input
+                                                        className="form-check-input cert-switch"
+                                                        type="checkbox"
+                                                        id="togglePredicate"
+                                                        name="show_predicate"
+                                                        checked={formData.show_predicate !== false}
                                                         onChange={handleInputChange}
                                                     />
                                                 </div>

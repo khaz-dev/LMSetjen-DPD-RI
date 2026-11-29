@@ -950,25 +950,35 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
                 quiz_id = item_data.get("quiz_id")
 
                 target_quiz = None
-                if item_type == 'quiz' or (quiz_id and str(quiz_id) not in ["null", "undefined", ""]):
-                    item_type = 'quiz'
+                if item_type in ['quiz', 'pre_test', 'post_test'] or (quiz_id and str(quiz_id) not in ["null", "undefined", ""]):
+                    if item_type not in ['pre_test', 'post_test']:
+                        item_type = 'quiz'
                     target_quiz = api_models.Quiz.objects.filter(course=course, quiz_id=quiz_id).first()
                     if not target_quiz and quiz_id:
                         try:
                             target_quiz = api_models.Quiz.objects.filter(course=course, id=int(quiz_id)).first()
                         except (ValueError, TypeError):
                             pass
+                    if not target_quiz and item_type in ['pre_test', 'post_test']:
+                        target_quiz = api_models.Quiz.objects.filter(course=course, quiz_type='pre_post_test').first()
+
                     if target_quiz and (not item_title or item_title.strip() == ''):
-                        item_title = target_quiz.title
+                        if item_type == 'pre_test':
+                            item_title = f"{target_quiz.title} (Pre-test)"
+                        elif item_type == 'post_test':
+                            item_title = f"{target_quiz.title} (Post-test)"
+                        else:
+                            item_title = target_quiz.title
                     
                     # Prevent duplicate quiz assignment across multiple variant items in the same course
                     if target_quiz:
-                        if target_quiz.id in attached_quiz_ids:
-                            print(f"[Curriculum Update] ⚠️ Quiz {target_quiz.id} ({target_quiz.title}) already attached to another item in this course! Skipping duplicate attachment.")
+                        quiz_key = f"{target_quiz.id}_{item_type}" if item_type in ['pre_test', 'post_test'] else str(target_quiz.id)
+                        if quiz_key in attached_quiz_ids:
+                            print(f"[Curriculum Update] ⚠️ Quiz key {quiz_key} already attached to another item in this course! Skipping duplicate attachment.")
                             target_quiz = None
                             item_type = 'lesson'
                         else:
-                            attached_quiz_ids.add(target_quiz.id)
+                            attached_quiz_ids.add(quiz_key)
                 
                 # Skip empty items
                 if not item_title or item_title.strip() == '':

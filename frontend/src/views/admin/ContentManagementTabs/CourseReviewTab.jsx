@@ -2254,8 +2254,8 @@ function CourseReviewTab({ onCountsUpdated }) {
                                                     <div className="d-flex align-items-center gap-3 mt-1 text-muted" style={{ fontSize: "0.72rem" }}>
                                                         {quiz.passing_score !== undefined && (
                                                             <span>
-                                                                <i className="fas fa-percentage me-1" style={{ color: "#0d9488" }}></i>
-                                                                Kelulusan: <strong>{quiz.passing_score}%</strong>
+                                                                <i className="fas fa-award me-1" style={{ color: "#0d9488" }}></i>
+                                                                Min Skor: <strong>{Number(quiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1')}</strong>
                                                             </span>
                                                         )}
                                                         {quiz.questions_count !== undefined && (

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import Toast, { DeleteConfirmation } from "../plugin/Toast";
 import apiInstance from "../../utils/axios";
@@ -32,6 +33,17 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 /**
+ * Helper to format scores with up to 2 decimal places, removing unnecessary trailing zeroes
+ * e.g. 70.00 -> "70", 70.10 -> "70.1", 70.01 -> "70.01"
+ */
+const formatScoreValue = (val) => {
+    if (val === undefined || val === null || val === "") return "70";
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
+};
+
+/**
  * Sortable Question Card Component for @dnd-kit
  * Allows drag-and-drop reordering as well as direct Up/Down step navigation
  */
@@ -50,6 +62,9 @@ function SortableQuestionCard({
     questionForm,
     setQuestionForm,
     handleChoiceChange,
+    handleAddChoice,
+    handleRemoveChoice,
+    handleSetChoiceCount,
     isSubmitting,
     currentQuiz,
     course,
@@ -143,14 +158,43 @@ function SortableQuestionCard({
                         </div>
 
                         <div className="form-group mb-0">
-                            <div className="d-flex justify-content-between align-items-center mb-2">
-                                <label className="form-label mb-0">Pilihan Jawaban *</label>
-                                <span className="form-help mb-0">
-                                    <i className="fas fa-info-circle me-1"></i>
-                                    {currentQuiz?.scoring_mode === "weighted"
-                                        ? "Isi bobot poin tiap pilihan jawaban dan tandai kunci utama"
-                                        : "Pilih radio untuk menandai kunci jawaban yang benar"}
-                                </span>
+                            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div className="d-flex align-items-center gap-2">
+                                    <label className="form-label mb-0 fw-semibold">Pilihan Jawaban *</label>
+                                    <span className="badge bg-light text-muted border px-2 py-1" style={{ fontSize: "0.72rem" }}>
+                                        {questionForm.choices.length} Pilihan (A - {String.fromCharCode(64 + questionForm.choices.length)})
+                                    </span>
+                                </div>
+                                <div className="d-flex align-items-center gap-1">
+                                    <span className="text-muted small me-1" style={{ fontSize: "0.74rem" }}>Preset:</span>
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${questionForm.choices.length === 2 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                        style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                        onClick={() => handleSetChoiceCount(2)}
+                                        title="Ubah menjadi 2 Pilihan (A - B / Benar-Salah)"
+                                    >
+                                        2 Opsi (A-B)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${questionForm.choices.length === 4 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                        style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                        onClick={() => handleSetChoiceCount(4)}
+                                        title="Ubah menjadi 4 Pilihan (A - D)"
+                                    >
+                                        4 Opsi (A-D)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${questionForm.choices.length === 5 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                        style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                        onClick={() => handleSetChoiceCount(5)}
+                                        title="Ubah menjadi 5 Pilihan (A - E)"
+                                    >
+                                        5 Opsi (A-E)
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="choices-form-list">
@@ -159,7 +203,7 @@ function SortableQuestionCard({
                                         key={cIndex}
                                         className={`choice-input-group ${choice.is_correct ? "is-selected-correct" : ""}`}
                                         onClick={(e) => {
-                                            if (e.target.tagName !== 'INPUT' || e.target.type === 'radio') {
+                                            if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON' && !e.target.closest('button')) {
                                                 handleChoiceChange(cIndex, "is_correct", true);
                                             }
                                         }}
@@ -192,12 +236,12 @@ function SortableQuestionCard({
                                                 <span className="text-muted fw-semibold" style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>Poin:</span>
                                                 <input
                                                     type="number"
-                                                    step="0.1"
+                                                    step="0.01"
                                                     min="0"
                                                     className="form-control form-control-sm text-center"
                                                     style={{ width: "72px", fontWeight: "700" }}
                                                     value={choice.point_weight !== undefined ? choice.point_weight : 0}
-                                                    onChange={(e) => handleChoiceChange(cIndex, "point_weight", parseFloat(e.target.value) || 0)}
+                                                    onChange={(e) => handleChoiceChange(cIndex, "point_weight", e.target.value)}
                                                     placeholder="0"
                                                     title="Bobot poin jika peserta memilih jawaban ini"
                                                 />
@@ -208,8 +252,39 @@ function SortableQuestionCard({
                                                 <i className="fas fa-check me-1"></i>Kunci Jawaban
                                             </span>
                                         )}
+                                        {questionForm.choices.length > 2 && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-remove-choice ms-1"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleRemoveChoice(cIndex);
+                                                }}
+                                                title={`Hapus Pilihan ${String.fromCharCode(65 + cIndex)}`}
+                                            >
+                                                <i className="fas fa-trash-alt"></i>
+                                            </button>
+                                        )}
                                     </div>
                                 ))}
+                            </div>
+
+                            {/* Tombol Tambah Pilihan Jawaban */}
+                            <div className="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1 gap-2">
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-teal d-inline-flex align-items-center gap-1 px-3 py-1"
+                                    onClick={handleAddChoice}
+                                    disabled={questionForm.choices.length >= 8}
+                                    style={{ fontSize: "0.8rem", borderRadius: "6px" }}
+                                >
+                                    <i className="fas fa-plus"></i>
+                                    <span>Tambah Pilihan Jawaban ({String.fromCharCode(65 + questionForm.choices.length)})</span>
+                                </button>
+                                <span className="text-muted" style={{ fontSize: "0.74rem" }}>
+                                    <i className="fas fa-info-circle me-1"></i>
+                                    Tandai radio bulat pada pilihan yang merupakan kunci jawaban (Maks. 8 pilihan)
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -343,7 +418,7 @@ function SortableQuestionCard({
                         </div>
                         {currentQuiz?.scoring_mode === "weighted" && (
                             <span className="badge bg-primary-subtle text-primary ms-auto me-2 px-2 py-1" style={{ fontSize: "0.72rem" }}>
-                                {choice.point_weight || 0} Poin
+                                {formatScoreValue(choice.point_weight || 0)} Poin
                             </span>
                         )}
                         {choice.is_correct && (
@@ -436,6 +511,534 @@ function parseCSV(text) {
     return rows;
 }
 
+/**
+ * ✨ Helper to render formatted text with bullet points, numbered lists, bold, and callouts
+ */
+function renderFormattedText(text) {
+    if (!text || typeof text !== "string") return null;
+
+    const lines = text.split("\n");
+    const elements = [];
+    let listBuffer = [];
+    let listType = null;
+
+    const flushList = () => {
+        if (listBuffer.length === 0) return;
+        if (listType === "number") {
+            elements.push(
+                <ol key={`ol-${elements.length}`} className="quiz-desc-list numbered-list ps-3 mb-2" style={{ fontSize: "0.86rem", lineHeight: "1.65" }}>
+                    {listBuffer.map((item, idx) => (
+                        <li key={idx} dangerouslySetInnerHTML={{ __html: item }} />
+                    ))}
+                </ol>
+            );
+        } else {
+            elements.push(
+                <ul key={`ul-${elements.length}`} className="quiz-desc-list bullet-list ps-3 mb-2" style={{ fontSize: "0.86rem", lineHeight: "1.65" }}>
+                    {listBuffer.map((item, idx) => (
+                        <li key={idx} dangerouslySetInnerHTML={{ __html: item }} />
+                    ))}
+                </ul>
+            );
+        }
+        listBuffer = [];
+        listType = null;
+    };
+
+    const formatInline = (str) => {
+        let escaped = str
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        escaped = escaped.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+        escaped = escaped.replace(/\*(.*?)\*/g, "<em>$1</em>");
+        escaped = escaped.replace(/`([^`]+)`/g, "<code class='quiz-desc-code'>$1</code>");
+        return escaped;
+    };
+
+    lines.forEach((line, lineIdx) => {
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+            flushList();
+            elements.push(<div key={`br-${lineIdx}`} className="quiz-desc-spacer" style={{ height: "0.4rem" }} />);
+            return;
+        }
+
+        if (trimmed.startsWith(">")) {
+            flushList();
+            const quoteContent = formatInline(trimmed.replace(/^>\s*/, ""));
+            elements.push(
+                <div key={`quote-${lineIdx}`} className="quiz-desc-callout p-2 px-3 rounded mb-2 border-start border-3 border-teal bg-teal-subtle text-dark" style={{ fontSize: "0.84rem" }}>
+                    <i className="fas fa-info-circle text-teal me-2"></i>
+                    <span dangerouslySetInnerHTML={{ __html: quoteContent }} />
+                </div>
+            );
+            return;
+        }
+
+        const numMatch = trimmed.match(/^(\d+)[\.\)]\s+(.*)/);
+        if (numMatch) {
+            if (listType && listType !== "number") flushList();
+            listType = "number";
+            listBuffer.push(formatInline(numMatch[2]));
+            return;
+        }
+
+        const bulletMatch = trimmed.match(/^[•\-\*]\s+(.*)/);
+        if (bulletMatch) {
+            if (listType && listType !== "bullet") flushList();
+            listType = "bullet";
+            listBuffer.push(formatInline(bulletMatch[1]));
+            return;
+        }
+
+        flushList();
+        elements.push(
+            <p key={`p-${lineIdx}`} className="mb-1" style={{ fontSize: "0.86rem", lineHeight: "1.6" }} dangerouslySetInnerHTML={{ __html: formatInline(trimmed) }} />
+        );
+    });
+
+    flushList();
+    return elements;
+}
+
+/**
+ * ✨ Quiz Description & Instructions Editor Component (similar to LessonDescriptionEditor)
+ * Provides inline quick formatting, smart list continuation on Enter, and fullscreen/modal editor with live preview.
+ */
+function QuizDescriptionEditor({ value = "", onChange, quizTitle = "Kuis" }) {
+    const [localText, setLocalText] = useState(value || "");
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [modalText, setModalText] = useState(value || "");
+    const [activeModalTab, setActiveModalTab] = useState("write"); // 'write' | 'preview'
+    const textareaRef = useRef(null);
+    const modalTextareaRef = useRef(null);
+
+    useEffect(() => {
+        setLocalText(value || "");
+    }, [value]);
+
+    const handleTextChange = (newVal) => {
+        setLocalText(newVal);
+        if (typeof onChange === "function") {
+            onChange(newVal);
+        }
+    };
+
+    const handleOpenModal = () => {
+        setModalText(localText);
+        setActiveModalTab("write");
+        setIsModalOpen(true);
+    };
+
+    const handleApplyModal = () => {
+        handleTextChange(modalText);
+        setIsModalOpen(false);
+    };
+
+    // Smart Enter handler for list continuation
+    const handleSmartEnter = (e, isModal = false) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            const ta = isModal ? modalTextareaRef.current : textareaRef.current;
+            const current = isModal ? modalText : localText;
+            const setFn = isModal ? setModalText : handleTextChange;
+            if (!ta) return;
+
+            const pos = ta.selectionStart;
+            const lineStart = current.lastIndexOf("\n", pos - 1) + 1;
+            const nextNewline = current.indexOf("\n", pos);
+            const lineEnd = nextNewline === -1 ? current.length : nextNewline;
+            const currentLine = current.substring(lineStart, lineEnd);
+
+            // Empty numbered item
+            const emptyNum = currentLine.match(/^(\d+)[\.\)]\s*$/);
+            if (emptyNum) {
+                e.preventDefault();
+                const next = current.substring(0, lineStart) + current.substring(pos);
+                setFn(next);
+                setTimeout(() => { ta.setSelectionRange(lineStart, lineStart); }, 0);
+                return;
+            }
+
+            // Empty bullet item
+            const emptyBullet = currentLine.match(/^[•\-\*]\s*$/);
+            if (emptyBullet) {
+                e.preventDefault();
+                const next = current.substring(0, lineStart) + current.substring(pos);
+                setFn(next);
+                setTimeout(() => { ta.setSelectionRange(lineStart, lineStart); }, 0);
+                return;
+            }
+
+            // Active numbered item
+            const numMatch = currentLine.match(/^(\d+)[\.\)]\s+/);
+            if (numMatch && pos >= lineStart + numMatch[0].length) {
+                e.preventDefault();
+                const nextNum = parseInt(numMatch[1], 10) + 1;
+                const insertStr = `\n${nextNum}. `;
+                const next = current.substring(0, pos) + insertStr + current.substring(pos);
+                setFn(next);
+                setTimeout(() => { ta.setSelectionRange(pos + insertStr.length, pos + insertStr.length); }, 0);
+                return;
+            }
+
+            // Active bullet item
+            const bulletMatch = currentLine.match(/^[•\-\*]\s+/);
+            if (bulletMatch && pos >= lineStart + bulletMatch[0].length) {
+                e.preventDefault();
+                const insertStr = "\n• ";
+                const next = current.substring(0, pos) + insertStr + current.substring(pos);
+                setFn(next);
+                setTimeout(() => { ta.setSelectionRange(pos + insertStr.length, pos + insertStr.length); }, 0);
+                return;
+            }
+        }
+    };
+
+    const applyAction = (action, isModal = false) => {
+        const ta = isModal ? modalTextareaRef.current : textareaRef.current;
+        const current = isModal ? modalText : localText;
+        const setFn = isModal ? setModalText : handleTextChange;
+        if (!ta) return;
+
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const sel = current.substring(start, end);
+
+        if (action === "bold") {
+            if (sel.startsWith("**") && sel.endsWith("**") && sel.length >= 4) {
+                const unwrapped = sel.substring(2, sel.length - 2);
+                const next = current.substring(0, start) + unwrapped + current.substring(end);
+                setFn(next);
+                setTimeout(() => { ta.focus(); ta.setSelectionRange(start, start + unwrapped.length); }, 20);
+            } else {
+                const repl = sel ? `**${sel}**` : "**teks tebal**";
+                const next = current.substring(0, start) + repl + current.substring(end);
+                setFn(next);
+                setTimeout(() => { ta.focus(); ta.setSelectionRange(start + 2, start + repl.length - 2); }, 20);
+            }
+        } else if (action === "italic") {
+            const repl = sel ? `*${sel}*` : "*teks miring*";
+            const next = current.substring(0, start) + repl + current.substring(end);
+            setFn(next);
+            setTimeout(() => { ta.focus(); ta.setSelectionRange(start + 1, start + repl.length - 1); }, 20);
+        } else if (action === "bullet") {
+            const lineStart = current.lastIndexOf("\n", start - 1) + 1;
+            let lineEnd = current.indexOf("\n", end);
+            if (lineEnd === -1) lineEnd = current.length;
+            const block = current.substring(lineStart, lineEnd);
+            const lines = block.split("\n");
+            const allBulleted = lines.every(l => !l.trim() || /^[•\-\*]\s*/.test(l));
+            const newLines = lines.map(l => {
+                const cl = l.replace(/^(\d+[\.\)]\s*|[•\-\*]\s*)/, "");
+                return allBulleted ? cl : `• ${cl}`;
+            });
+            const nextBlock = newLines.join("\n");
+            const next = current.substring(0, lineStart) + nextBlock + current.substring(lineEnd);
+            setFn(next);
+            setTimeout(() => { ta.focus(); ta.setSelectionRange(lineStart, lineStart + nextBlock.length); }, 20);
+        } else if (action === "number") {
+            const lineStart = current.lastIndexOf("\n", start - 1) + 1;
+            let lineEnd = current.indexOf("\n", end);
+            if (lineEnd === -1) lineEnd = current.length;
+            const block = current.substring(lineStart, lineEnd);
+            const lines = block.split("\n");
+            let cNum = 1;
+            const newLines = lines.map(l => {
+                const cl = l.replace(/^(\d+[\.\)]\s*|[•\-\*]\s*)/, "");
+                if (cl.trim() || lines.length === 1) {
+                    const res = `${cNum}. ${cl}`;
+                    cNum++;
+                    return res;
+                }
+                return l;
+            });
+            const nextBlock = newLines.join("\n");
+            const next = current.substring(0, lineStart) + nextBlock + current.substring(lineEnd);
+            setFn(next);
+            setTimeout(() => { ta.focus(); ta.setSelectionRange(lineStart, lineStart + nextBlock.length); }, 20);
+        } else if (action === "callout") {
+            const repl = sel ? `> ${sel}` : "> Catatan: Pastikan membaca instruksi soal dengan seksama.";
+            const next = current.substring(0, start) + repl + current.substring(end);
+            setFn(next);
+            setTimeout(() => { ta.focus(); }, 20);
+        } else if (action === "template") {
+            const tpl = `📌 Petunjuk Pengerjaan Kuis:\n1. Bacalah setiap butir pertanyaan dan pilihan jawaban dengan teliti.\n2. Pilihlah satu jawaban yang menurut Anda paling tepat.\n3. Periksa kembali jawaban Anda sebelum mengklik tombol Kirim Kuis.\n\n⚠️ Ketentuan Evaluasi:\n• Waktu pengerjaan berjalan otomatis saat kuis dimulai.\n• Anda memerlukan skor minimal kelulusan untuk menyelesaikan kuis ini.`;
+            const next = current.trim() ? `${current}\n\n${tpl}` : tpl;
+            setFn(next);
+            setTimeout(() => { ta.focus(); }, 20);
+        }
+    };
+
+    return (
+        <div className="quiz-desc-editor-container">
+            {/* Header / Toolbar Row */}
+            <div className="d-flex align-items-center justify-content-between mb-1">
+                <div className="d-flex align-items-center gap-1 flex-wrap">
+                    <span className="quiz-compact-label mb-0 me-1">
+                        <i className="fas fa-align-left text-teal me-1"></i>Petunjuk / Deskripsi Kuis:
+                    </span>
+                    <div className="btn-group btn-group-xs me-1">
+                        <button
+                            type="button"
+                            className="btn btn-xs btn-outline-secondary py-0 px-1.5"
+                            style={{ fontSize: "0.72rem" }}
+                            onClick={() => applyAction("bullet", false)}
+                            title="Sisipkan Bullet Poin (•)"
+                        >
+                            <i className="fas fa-list-ul text-teal"></i>
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-xs btn-outline-secondary py-0 px-1.5"
+                            style={{ fontSize: "0.72rem" }}
+                            onClick={() => applyAction("number", false)}
+                            title="Sisipkan Penomoran (1. 2.)"
+                        >
+                            <i className="fas fa-list-ol text-teal"></i>
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-xs btn-outline-secondary py-0 px-1.5"
+                            style={{ fontSize: "0.72rem" }}
+                            onClick={() => applyAction("bold", false)}
+                            title="Tebalkan Teks (**teks**)"
+                        >
+                            <i className="fas fa-bold text-teal"></i>
+                        </button>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn btn-xs btn-outline-amber py-0 px-1.5 text-nowrap"
+                        style={{ fontSize: "0.7rem", color: "#d97706", borderColor: "#fde68a", backgroundColor: "#fffbeb" }}
+                        onClick={() => applyAction("template", false)}
+                        title="Gunakan Template Standar Petunjuk Kuis"
+                    >
+                        <i className="fas fa-magic me-1"></i>Template
+                    </button>
+                </div>
+
+                <button
+                    type="button"
+                    className="btn btn-xs btn-outline-teal py-0 px-2 d-inline-flex align-items-center gap-1 flex-shrink-0"
+                    style={{ fontSize: "0.72rem" }}
+                    onClick={handleOpenModal}
+                    title="Buka Editor Layar Luas dengan Pratinjau Langsung"
+                >
+                    <i className="fas fa-expand-alt"></i>
+                    <span>Editor Luas</span>
+                </button>
+            </div>
+
+            {/* Inline Textarea */}
+            <textarea
+                ref={textareaRef}
+                className="form-control form-control-sm"
+                rows="3"
+                value={localText}
+                onChange={(e) => handleTextChange(e.target.value)}
+                onKeyDown={(e) => handleSmartEnter(e, false)}
+                placeholder="Tuliskan petunjuk pengerjaan, tata tertib, atau cakupan materi kuis ini (opsional)..."
+                style={{ fontSize: "0.82rem", lineHeight: "1.55" }}
+            />
+            <div className="d-flex justify-content-between align-items-center mt-0.5 px-0.5">
+                <small className="text-muted" style={{ fontSize: "0.68rem" }}>
+                    {localText ? `${localText.length} karakter` : "Opsional"} &bull; Mendukung format poin, nomor, &amp; tebal
+                </small>
+                {localText && (
+                    <small className="text-muted" style={{ fontSize: "0.68rem" }}>
+                        Format: <strong>**teks**</strong>, <em>*teks*</em>, <code>• bullet</code>
+                    </small>
+                )}
+            </div>
+
+            {/* Modal Editor Luas */}
+            {isModalOpen && typeof document !== "undefined" && createPortal(
+                <div
+                    className="modal fade show d-block"
+                    tabIndex="-1"
+                    style={{ backgroundColor: "rgba(15, 23, 42, 0.65)", zIndex: 1070 }}
+                >
+                    <div className="modal-dialog modal-dialog-centered modal-lg">
+                        <div className="modal-content shadow-lg border-0 rounded-3 overflow-hidden">
+                            <div className="modal-header py-2 px-3 bg-light border-bottom">
+                                <div className="d-flex align-items-center gap-2">
+                                    <div className="p-1 rounded bg-teal text-white d-flex align-items-center justify-content-center" style={{ width: 28, height: 28 }}>
+                                        <i className="fas fa-file-signature small"></i>
+                                    </div>
+                                    <div>
+                                        <h6 className="modal-title fw-bold mb-0" style={{ fontSize: "0.95rem" }}>
+                                            Editor Petunjuk &amp; Keterangan Kuis
+                                        </h6>
+                                        <small className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                            {quizTitle || "Kuis Tanpa Judul"}
+                                        </small>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn-close btn-sm"
+                                    onClick={() => setIsModalOpen(false)}
+                                    aria-label="Close"
+                                ></button>
+                            </div>
+
+                            <div className="modal-body p-3">
+                                {/* Toolbar & Tab Switcher */}
+                                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 p-1.5 bg-light rounded border">
+                                    <div className="d-flex align-items-center gap-1 flex-wrap">
+                                        <span className="small text-muted me-1 ps-1" style={{ fontSize: "0.72rem" }}>Format:</span>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("bullet", true)}
+                                            title="Sisipkan/Alihkan Bullet Poin"
+                                        >
+                                            <i className="fas fa-list-ul me-1 text-teal"></i>Bullet
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("number", true)}
+                                            title="Sisipkan Penomoran Otomatis"
+                                        >
+                                            <i className="fas fa-list-ol me-1 text-teal"></i>Nomor
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("bold", true)}
+                                            title="Tebalkan Teks (**teks**)"
+                                        >
+                                            <i className="fas fa-bold me-1 text-teal"></i>Tebal
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("italic", true)}
+                                            title="Miringkan Teks (*teks*)"
+                                        >
+                                            <i className="fas fa-italic me-1 text-teal"></i>Miring
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("callout", true)}
+                                            title="Sisipkan Catatan / Kotak Peringatan (> teks)"
+                                        >
+                                            <i className="fas fa-exclamation-triangle me-1 text-amber"></i>Catatan
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-white border py-0 px-2 text-dark bg-white"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => applyAction("template", true)}
+                                            title="Gunakan Template Standar Petunjuk Kuis"
+                                        >
+                                            <i className="fas fa-magic me-1 text-amber"></i>Template
+                                        </button>
+                                    </div>
+
+                                    {/* Tab View: Tulis vs Pratinjau */}
+                                    <div className="btn-group btn-group-sm">
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm ${activeModalTab === "write" ? "btn-teal text-white" : "btn-outline-secondary bg-white"}`}
+                                            style={{ fontSize: "0.74rem", padding: "0.15rem 0.6rem" }}
+                                            onClick={() => setActiveModalTab("write")}
+                                        >
+                                            <i className="fas fa-pen me-1"></i>Tulis
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm ${activeModalTab === "preview" ? "btn-teal text-white" : "btn-outline-secondary bg-white"}`}
+                                            style={{ fontSize: "0.74rem", padding: "0.15rem 0.6rem" }}
+                                            onClick={() => setActiveModalTab("preview")}
+                                        >
+                                            <i className="fas fa-eye me-1"></i>Pratinjau
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {activeModalTab === "write" ? (
+                                    <>
+                                        <textarea
+                                            ref={modalTextareaRef}
+                                            className="form-control"
+                                            rows="10"
+                                            style={{
+                                                fontSize: "0.92rem",
+                                                lineHeight: 1.65,
+                                                fontFamily: "inherit"
+                                            }}
+                                            value={modalText}
+                                            onChange={(e) => setModalText(e.target.value)}
+                                            onKeyDown={(e) => handleSmartEnter(e, true)}
+                                            placeholder="Tuliskan petunjuk pengerjaan kuis di sini..."
+                                        />
+                                        <div className="d-flex justify-content-between align-items-center mt-2 px-1">
+                                            <small className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                                {modalText ? `${modalText.length} karakter` : "0 karakter"} &bull; Tekan <strong>Enter</strong> pada nomor/bullet untuk otomatis melanjutkan baris berikutnya.
+                                            </small>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="p-3 border rounded bg-white" style={{ minHeight: "260px", maxHeight: "380px", overflowY: "auto" }}>
+                                        <div className="d-flex align-items-center gap-2 mb-2 pb-2 border-bottom">
+                                            <i className="fas fa-eye text-teal"></i>
+                                            <span className="fw-bold small text-dark">Pratinjau Tampilan di Layar Peserta:</span>
+                                        </div>
+                                        {modalText.trim() ? (
+                                            <div className="quiz-desc-preview-body">
+                                                {renderFormattedText(modalText)}
+                                            </div>
+                                        ) : (
+                                            <div className="text-center py-4 text-muted">
+                                                <i className="fas fa-pencil-alt fs-3 mb-2 opacity-50"></i>
+                                                <p className="small mb-0">Belum ada petunjuk yang ditulis. Ketik pada tab <strong>Tulis</strong> untuk melihat hasil pratinjau di sini.</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="modal-footer py-2 px-3 bg-light border-top d-flex justify-content-between">
+                                <span className="text-muted small" style={{ fontSize: "0.72rem" }}>
+                                    <i className="fas fa-shield-alt text-teal me-1"></i>LMSetjen DPD RI &bull; Petunjuk Pembelajaran
+                                </span>
+                                <div className="d-flex gap-2">
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary px-3"
+                                        onClick={() => setIsModalOpen(false)}
+                                    >
+                                        Batalkan
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-teal px-3 text-white fw-semibold d-inline-flex align-items-center gap-1"
+                                        onClick={handleApplyModal}
+                                    >
+                                        <i className="fas fa-check"></i>
+                                        <span>Terapkan ke Kuis</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+        </div>
+    );
+}
+
 function CourseQuiz() {
     const { course_id } = useParams();
     const navigate = useNavigate()
@@ -459,6 +1062,8 @@ function CourseQuiz() {
         passing_score: 70.0,
         duration_minutes: 15,
         blueprint_rules: [],
+        question_display_count: 0,
+        default_choice_count: 4,
         presentation_mode: "ordered",
         is_active: true
     });
@@ -474,18 +1079,65 @@ function CourseQuiz() {
         ]
     });
 
-    // Blueprint Rules Helpers for Pre-Test & Post-Test
+    // UI States
+    const [showQuizModal, setShowQuizModal] = useState(false);
+    const [isAddingQuestion, setIsAddingQuestion] = useState(false);
+    const [editingQuiz, setEditingQuiz] = useState(null);
+    const [editingQuestion, setEditingQuestion] = useState(null);
+    const [activeTab, setActiveTab] = useState("overview");
+    const [quizTypeFilter, setQuizTypeFilter] = useState("all"); // Filter for quizzes in overview: 'all' | 'quiz' | 'pre_post_test'
+    const [questionsAdded, setQuestionsAdded] = useState(0); // Track questions added in current session
+    const [isContinuousAdd, setIsContinuousAdd] = useState(false); // Track if user wants to keep adding
+    const [isReordering, setIsReordering] = useState(false); // Track if drag/reordering is in progress
+
+    // Import & Export States
+    const [showImportModal, setShowImportModal] = useState(false);
+    const [showImportFormatGuide, setShowImportFormatGuide] = useState(false);
+    const [importTargetQuizId, setImportTargetQuizId] = useState("");
+    const [importNewQuizTitle, setImportNewQuizTitle] = useState("");
+    const [importNewQuizType, setImportNewQuizType] = useState("quiz");
+    const [importFile, setImportFile] = useState(null);
+    const [parsedQuestions, setParsedQuestions] = useState([]);
+    const [isImporting, setIsImporting] = useState(false);
+    const [importProgress, setImportProgress] = useState({ current: 0, total: 0, percent: 0 });
+    const [importError, setImportError] = useState("");
+    const [isDragOver, setIsDragOver] = useState(false);
+    const fileInputRef = useRef(null);
+
+    // Lock background scroll when modal is open to prevent outer page from scrolling
+    useEffect(() => {
+        if (showQuizModal || showImportModal) {
+            const originalOverflow = document.body.style.overflow;
+            document.body.style.overflow = "hidden";
+            return () => {
+                document.body.style.overflow = originalOverflow;
+            };
+        }
+    }, [showQuizModal, showImportModal]);
+
+    // Candidate source quizzes for Pre/Post-Test random sampling (other modular quizzes)
+    const candidateSourceQuizzes = useMemo(() => {
+        return (quizzes || []).filter(q => {
+            if (editingQuiz && (String(q.quiz_id) === String(editingQuiz.quiz_id) || String(q.id) === String(editingQuiz.id))) {
+                return false;
+            }
+            if (q.quiz_type === "pre_post_test") return false;
+            return true;
+        });
+    }, [quizzes, editingQuiz]);
+
+    // Blueprint Rules Helpers for Pre-Test & Post-Test (sampling from modular quiz question banks)
     const addBlueprintRule = () => {
         const currentRules = quizForm.blueprint_rules || [];
         const nextStart = currentRules.length > 0
             ? Math.max(...currentRules.map(r => parseInt(r.end_num || 0) || 0)) + 1
             : 1;
         const nextEnd = nextStart + 1;
-        const firstModule = course?.curriculum?.[0];
+        const firstQuiz = candidateSourceQuizzes[0];
         const newRule = {
             rule_id: `rule_${Date.now()}`,
-            variant_id: firstModule?.variant_id || firstModule?.id || "",
-            variant_title: firstModule?.title || "",
+            source_quiz_id: firstQuiz?.quiz_id || firstQuiz?.id || "",
+            source_quiz_title: firstQuiz?.title || "",
             start_num: nextStart,
             end_num: nextEnd,
             question_count: (nextEnd - nextStart + 1)
@@ -504,10 +1156,10 @@ function CourseQuiz() {
             const e = parseInt(field === 'end_num' ? value : updated[index].end_num) || s;
             updated[index].question_count = Math.max(1, e - s + 1);
         }
-        if (field === 'variant_id') {
-            const selMod = course?.curriculum?.find(m => String(m.variant_id) === String(value) || String(m.id) === String(value));
-            if (selMod) {
-                updated[index].variant_title = selMod.title;
+        if (field === 'source_quiz_id') {
+            const selQuiz = candidateSourceQuizzes.find(q => String(q.quiz_id) === String(value) || String(q.id) === String(value));
+            if (selQuiz) {
+                updated[index].source_quiz_title = selQuiz.title;
             }
         }
         setQuizForm({ ...quizForm, blueprint_rules: updated });
@@ -519,23 +1171,24 @@ function CourseQuiz() {
     };
 
     const autoGenerateBlueprint = () => {
-        if (!course?.curriculum || course.curriculum.length === 0) {
+        if (!candidateSourceQuizzes || candidateSourceQuizzes.length === 0) {
             Toast().fire({
                 icon: "warning",
-                title: "Belum ada modul kurikulum pada kursus ini"
+                title: "Belum Ada Kuis Modul",
+                text: "Soal Pre-Test & Post-Test diambil secara acak dari Bank Soal Kuis Modul yang sudah ada. Silakan buat kuis modul terlebih dahulu pada kursus ini."
             });
             return;
         }
         let currentNum = 1;
-        const generated = course.curriculum.map((mod, idx) => {
-            const count = 2; // Default 2 questions per module
+        const generated = candidateSourceQuizzes.map((qItem, idx) => {
+            const count = 2; // Default 2 questions per source quiz bank
             const s = currentNum;
             const e = currentNum + count - 1;
             currentNum = e + 1;
             return {
                 rule_id: `rule_auto_${idx}_${Date.now()}`,
-                variant_id: mod.variant_id || mod.id,
-                variant_title: mod.title,
+                source_quiz_id: qItem.quiz_id || qItem.id,
+                source_quiz_title: qItem.title,
                 start_num: s,
                 end_num: e,
                 question_count: count
@@ -544,33 +1197,9 @@ function CourseQuiz() {
         setQuizForm({ ...quizForm, blueprint_rules: generated });
         Toast().fire({
             icon: "success",
-            title: `Otomatis membuat ${generated.length} aturan modul!`
+            title: `Berhasil membuat ${generated.length} aturan kombinasi dari Bank Kuis!`
         });
     };
-
-    // UI States
-    const [showQuizModal, setShowQuizModal] = useState(false);
-    const [isAddingQuestion, setIsAddingQuestion] = useState(false);
-    const [editingQuiz, setEditingQuiz] = useState(null);
-    const [editingQuestion, setEditingQuestion] = useState(null);
-    const [activeTab, setActiveTab] = useState("overview");
-    const [quizTypeFilter, setQuizTypeFilter] = useState("all"); // Filter for quizzes in overview: 'all' | 'quiz' | 'pre_post_test'
-    const [questionsAdded, setQuestionsAdded] = useState(0); // Track questions added in current session
-    const [isContinuousAdd, setIsContinuousAdd] = useState(false); // Track if user wants to keep adding
-    const [isReordering, setIsReordering] = useState(false); // Track if drag/reordering is in progress
-
-    // Import & Export States
-    const [showImportModal, setShowImportModal] = useState(false);
-    const [importTargetQuizId, setImportTargetQuizId] = useState("");
-    const [importNewQuizTitle, setImportNewQuizTitle] = useState("");
-    const [importNewQuizType, setImportNewQuizType] = useState("quiz");
-    const [importFile, setImportFile] = useState(null);
-    const [parsedQuestions, setParsedQuestions] = useState([]);
-    const [isImporting, setIsImporting] = useState(false);
-    const [importProgress, setImportProgress] = useState({ current: 0, total: 0, percent: 0 });
-    const [importError, setImportError] = useState("");
-    const [isDragOver, setIsDragOver] = useState(false);
-    const fileInputRef = useRef(null);
 
     // Configure drag sensors for @dnd-kit
     const sensors = useSensors(
@@ -654,10 +1283,22 @@ function CourseQuiz() {
             return;
         }
 
+        if (quizForm.quiz_type === "quiz" && parseInt(quizForm.question_display_count || 0) > 0) {
+            const totalBank = editingQuiz ? (editingQuiz.total_questions || questions.length || 0) : 0;
+            if (editingQuiz && totalBank > 0 && parseInt(quizForm.question_display_count) > totalBank) {
+                Toast().fire({
+                    icon: "warning",
+                    title: `Jumlah soal tampil (${quizForm.question_display_count}) tidak boleh melebihi jumlah bank soal (${totalBank})`
+                });
+                return;
+            }
+        }
+
         try {
             setIsSubmitting(true);
             const quizData = {
                 ...quizForm,
+                passing_score: parseFloat(String(quizForm.passing_score).replace(',', '.')) || 0,
                 course_id: course_id
             };
 
@@ -838,7 +1479,7 @@ function CourseQuiz() {
                     question_id: questionId,
                     choice_text: choice.choice_text,
                     is_correct: choice.is_correct,
-                    point_weight: parseFloat(choice.point_weight || 0),
+                    point_weight: parseFloat(String(choice.point_weight || 0).replace(',', '.')) || 0,
                     order: index + 1
                 });
             }
@@ -954,6 +1595,8 @@ function CourseQuiz() {
             passing_score: 70.0,
             duration_minutes: 15,
             blueprint_rules: [],
+            question_display_count: 0,
+            default_choice_count: 4,
             presentation_mode: "ordered",
             is_active: true
         });
@@ -961,15 +1604,17 @@ function CourseQuiz() {
     };
 
     const resetQuestionForm = () => {
+        const choiceCount = currentQuiz?.default_choice_count ? parseInt(currentQuiz.default_choice_count) : 4;
+        const targetCount = Math.min(8, Math.max(2, choiceCount));
+        const initialChoices = Array.from({ length: targetCount }, (_, i) => ({
+            choice_text: "",
+            is_correct: i === 0,
+            point_weight: 0
+        }));
         setQuestionForm({
             question_text: "",
             variant_id: "",
-            choices: [
-                { choice_text: "", is_correct: false, point_weight: 0 },
-                { choice_text: "", is_correct: false, point_weight: 0 },
-                { choice_text: "", is_correct: false, point_weight: 0 },
-                { choice_text: "", is_correct: false, point_weight: 0 }
-            ]
+            choices: initialChoices
         });
         setEditingQuestion(null);
     };
@@ -982,7 +1627,14 @@ function CourseQuiz() {
             scoring_mode: quiz.scoring_mode || "standard",
             passing_score: quiz.passing_score !== undefined ? parseFloat(quiz.passing_score) : 70.0,
             duration_minutes: quiz.duration_minutes !== undefined ? parseInt(quiz.duration_minutes) : 15,
-            blueprint_rules: Array.isArray(quiz.blueprint_rules) ? quiz.blueprint_rules : [],
+            blueprint_rules: Array.isArray(quiz.blueprint_rules)
+                ? quiz.blueprint_rules.map(r => ({
+                    ...r,
+                    source_quiz_id: r.source_quiz_id || r.quiz_id || ""
+                }))
+                : [],
+            question_display_count: quiz.question_display_count !== undefined ? parseInt(quiz.question_display_count) || 0 : 0,
+            default_choice_count: quiz.default_choice_count !== undefined ? parseInt(quiz.default_choice_count) || 4 : 4,
             presentation_mode: quiz.presentation_mode || "ordered",
             is_active: quiz.is_active
         });
@@ -994,24 +1646,29 @@ function CourseQuiz() {
         setIsAddingQuestion(false);
         const existingChoices = question.choices && Array.isArray(question.choices) ? question.choices : [];
         let formChoices = [];
-        if (existingChoices.length >= 4) {
-            formChoices = existingChoices.slice(0, 4).map(c => ({
+        if (existingChoices.length >= 2) {
+            formChoices = existingChoices.map(c => ({
                 choice_text: c.choice_text || "",
                 is_correct: !!c.is_correct,
                 point_weight: c.point_weight !== undefined ? parseFloat(c.point_weight) : 0
             }));
+        } else if (existingChoices.length === 1) {
+            formChoices = [
+                {
+                    choice_text: existingChoices[0].choice_text || "",
+                    is_correct: !!existingChoices[0].is_correct,
+                    point_weight: existingChoices[0].point_weight !== undefined ? parseFloat(existingChoices[0].point_weight) : 0
+                },
+                { choice_text: "", is_correct: false, point_weight: 0 },
+                { choice_text: "", is_correct: false, point_weight: 0 },
+                { choice_text: "", is_correct: false, point_weight: 0 }
+            ];
         } else {
             formChoices = [
-                ...existingChoices.map(c => ({
-                    choice_text: c.choice_text || "",
-                    is_correct: !!c.is_correct,
-                    point_weight: c.point_weight !== undefined ? parseFloat(c.point_weight) : 0
-                })),
-                ...Array(4 - existingChoices.length).fill(null).map(() => ({
-                    choice_text: "",
-                    is_correct: false,
-                    point_weight: 0
-                }))
+                { choice_text: "", is_correct: true, point_weight: 0 },
+                { choice_text: "", is_correct: false, point_weight: 0 },
+                { choice_text: "", is_correct: false, point_weight: 0 },
+                { choice_text: "", is_correct: false, point_weight: 0 }
             ];
         }
 
@@ -1043,6 +1700,66 @@ function CourseQuiz() {
             newChoices[index] = { ...newChoices[index], [field]: value };
         }
         setQuestionForm({ ...questionForm, choices: newChoices });
+    };
+
+    const handleAddChoice = () => {
+        if (questionForm.choices.length >= 8) {
+            Toast().fire({
+                icon: "warning",
+                title: "Maksimal 8 pilihan jawaban per pertanyaan"
+            });
+            return;
+        }
+        setQuestionForm(prev => ({
+            ...prev,
+            choices: [
+                ...prev.choices,
+                { choice_text: "", is_correct: false, point_weight: 0 }
+            ]
+        }));
+    };
+
+    const handleRemoveChoice = (indexToRemove) => {
+        if (questionForm.choices.length <= 2) {
+            Toast().fire({
+                icon: "warning",
+                title: "Minimal harus ada 2 pilihan jawaban"
+            });
+            return;
+        }
+        setQuestionForm(prev => {
+            const wasCorrect = prev.choices[indexToRemove]?.is_correct;
+            const newChoices = prev.choices.filter((_, idx) => idx !== indexToRemove);
+            // If the deleted choice was the correct one, make the first remaining one correct
+            if (wasCorrect && newChoices.length > 0 && !newChoices.some(c => c.is_correct)) {
+                newChoices[0].is_correct = true;
+            }
+            return {
+                ...prev,
+                choices: newChoices
+            };
+        });
+    };
+
+    const handleSetChoiceCount = (targetCount) => {
+        setQuestionForm(prev => {
+            let current = [...prev.choices];
+            if (current.length === targetCount) return prev;
+            if (current.length < targetCount) {
+                while (current.length < targetCount) {
+                    current.push({ choice_text: "", is_correct: false, point_weight: 0 });
+                }
+            } else {
+                current = current.slice(0, targetCount);
+                if (!current.some(c => c.is_correct) && current.length > 0) {
+                    current[0].is_correct = true;
+                }
+            }
+            return {
+                ...prev,
+                choices: current
+            };
+        });
     };
 
     const selectQuiz = (quiz) => {
@@ -1105,14 +1822,49 @@ function CourseQuiz() {
         setShowImportModal(true);
     };
 
+    const resolveModuleVariantId = (moduleValue) => {
+        if (!moduleValue || !course?.curriculum || course.curriculum.length === 0) return { variant_id: null, variant_title: "" };
+        const strVal = String(moduleValue).trim();
+        if (!strVal) return { variant_id: null, variant_title: "" };
+
+        // 1. Cek jika angka langsung (e.g. "1", "2")
+        const num = parseInt(strVal, 10);
+        if (!isNaN(num) && num >= 1 && num <= course.curriculum.length) {
+            const mod = course.curriculum[num - 1];
+            return { variant_id: mod.variant_id || mod.id, variant_title: mod.title };
+        }
+
+        // 2. Cek jika "Modul 1", "Modul 2"
+        const match = strVal.match(/modul\s*(\d+)/i);
+        if (match) {
+            const modIdx = parseInt(match[1], 10) - 1;
+            if (modIdx >= 0 && modIdx < course.curriculum.length) {
+                const mod = course.curriculum[modIdx];
+                return { variant_id: mod.variant_id || mod.id, variant_title: mod.title };
+            }
+        }
+
+        // 3. Cek pencocokan judul modul atau ID
+        const foundByTitle = course.curriculum.find(m =>
+            (m.title && m.title.toLowerCase().includes(strVal.toLowerCase())) ||
+            String(m.variant_id) === strVal ||
+            String(m.id) === strVal
+        );
+        if (foundByTitle) {
+            return { variant_id: foundByTitle.variant_id || foundByTitle.id, variant_title: foundByTitle.title };
+        }
+
+        return { variant_id: null, variant_title: "" };
+    };
+
     const handleExportTemplate = () => {
         const csvContent =
-            `No,Pertanyaan,Pilihan A,Pilihan B,Pilihan C,Pilihan D,Pilihan E,Kunci Jawaban
-1,"Apa tugas dan wewenang utama dari Dewan Perwakilan Daerah (DPD) RI menurut UUD 1945?","Mengajukan RUU terkait otonomi daerah dan hubungan pusat dengan daerah","Menetapkan Anggaran Pendapatan dan Belanja Negara (APBN) secara mandiri","Mengangkat dan memberhentikan para menteri kabinet pemerintahan","Memeriksa pertanggungjawaban pengelolaan keuangan negara","Mengadili perkara perselisihan sengketa hasil pemilihan umum","A"
-2,"Berapa jumlah anggota DPD RI dari setiap provinsi berdasarkan ketentuan konstitusi?","2 orang","3 orang","4 orang","5 orang","6 orang","C"
-3,"Kapan Dewan Perwakilan Daerah (DPD) RI resmi dibentuk dalam sistem ketatanegaraan Indonesia?","17 Agustus 1945","1 Oktober 2004","21 Mei 1998","5 Juli 1959","10 November 2001","B"
-4,"Manakah yang BUKAN merupakan wewenang DPD RI terkait fungsi pengawasan?","Pengawasan pelaksanaan undang-undang mengenai otonomi daerah","Pengawasan pembentukan dan pemekaran daerah","Pengawasan pelaksanaan anggaran pendapatan dan belanja negara","Pengawasan pelaksanaan pengelolaan sumber daya alam","Mengubah dan menetapkan Undang-Undang Dasar secara mandiri","E"
-5,"Sidang paripurna DPD RI diselenggarakan sekurang-kurangnya berapa kali dalam kurun satu tahun?","1 kali","2 kali","3 kali","4 kali","Sesuai kesepakatan seluruh anggota fraksi","A"`;
+            `No,Pertanyaan,Modul Asal,Pilihan A,Pilihan B,Pilihan C,Pilihan D,Pilihan E,Kunci Jawaban,Bobot Poin
+1,"Apa tugas dan wewenang utama dari Dewan Perwakilan Daerah (DPD) RI menurut UUD 1945?",1,"Mengajukan RUU terkait otonomi daerah dan hubungan pusat dengan daerah","Menetapkan Anggaran Pendapatan dan Belanja Negara (APBN) secara mandiri","Mengangkat dan memberhentikan para menteri kabinet pemerintahan","Memeriksa pertanggungjawaban pengelolaan keuangan negara","Mengadili perkara perselisihan sengketa hasil pemilihan umum","A",10
+2,"Berapa jumlah anggota DPD RI dari setiap provinsi berdasarkan ketentuan konstitusi?",2,"2 orang","3 orang","4 orang","5 orang","","C",10
+3,"Sidang paripurna DPD RI diselenggarakan sekurang-kurangnya sekali dalam kurun waktu satu tahun.",1,"Benar","Salah","","","","A",5
+4,"Manakah yang BUKAN merupakan wewenang DPD RI terkait fungsi pengawasan?",2,"Pengawasan pelaksanaan undang-undang mengenai otonomi daerah","Pengawasan pembentukan dan pemekaran daerah","Pengawasan pelaksanaan anggaran pendapatan dan belanja negara","Pengawasan pelaksanaan pengelolaan sumber daya alam","Mengubah dan menetapkan Undang-Undang Dasar secara mandiri","E",10
+5,"Di kota manakah kantor pusat Dewan Perwakilan Daerah (DPD) RI beroperasi?","","Jakarta","Surabaya","Medan","Makassar","","A",10`;
 
         const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
@@ -1149,34 +1901,63 @@ function CourseQuiz() {
                 return;
             }
 
-            const rows = [
-                ["No", "Pertanyaan", "Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D", "Pilihan E", "Kunci Jawaban"]
-            ];
+            // Hitung jumlah pilihan terbanyak di antara soal (minimal 5: A-E)
+            let maxChoiceCount = 5;
+            questionsToExport.forEach(q => {
+                if (q.choices && q.choices.length > maxChoiceCount) {
+                    maxChoiceCount = Math.min(8, q.choices.length);
+                }
+            });
+
+            // Susun header kolom dinamis
+            const headers = ["No", "Pertanyaan", "Modul Asal"];
+            for (let i = 0; i < maxChoiceCount; i++) {
+                headers.push(`Pilihan ${String.fromCharCode(65 + i)}`);
+            }
+            headers.push("Kunci Jawaban");
+            headers.push("Bobot Poin");
+
+            const rows = [headers];
 
             questionsToExport.forEach((q, idx) => {
                 const choices = q.choices || [];
-                const choiceA = choices[0]?.choice_text || "";
-                const choiceB = choices[1]?.choice_text || "";
-                const choiceC = choices[2]?.choice_text || "";
-                const choiceD = choices[3]?.choice_text || "";
-                const choiceE = choices[4]?.choice_text || "";
+                
+                // Cari nomor urut modul jika variant_id cocok dengan kurikulum
+                let moduleLabel = "";
+                if (q.variant_id && course?.curriculum) {
+                    const modIdx = course.curriculum.findIndex(m => String(m.variant_id) === String(q.variant_id) || String(m.id) === String(q.variant_id));
+                    if (modIdx !== -1) {
+                        moduleLabel = `${modIdx + 1}`; // Nomor modul, misal: 1
+                    } else if (q.variant_title) {
+                        moduleLabel = q.variant_title;
+                    }
+                } else if (q.variant_title) {
+                    moduleLabel = q.variant_title;
+                }
 
                 let keyLetter = "A";
+                let pointWeight = 0;
                 const correctIndex = choices.findIndex(c => c.is_correct);
                 if (correctIndex !== -1) {
                     keyLetter = String.fromCharCode(65 + correctIndex);
+                    pointWeight = choices[correctIndex]?.point_weight || 0;
                 }
 
-                rows.push([
+                const rowData = [
                     idx + 1,
                     `"${(q.question_text || "").replace(/"/g, '""')}"`,
-                    `"${choiceA.replace(/"/g, '""')}"`,
-                    `"${choiceB.replace(/"/g, '""')}"`,
-                    `"${choiceC.replace(/"/g, '""')}"`,
-                    `"${choiceD.replace(/"/g, '""')}"`,
-                    choiceE ? `"${choiceE.replace(/"/g, '""')}"` : '""',
-                    `"${keyLetter}"`
-                ]);
+                    moduleLabel ? `"${moduleLabel}"` : '""'
+                ];
+
+                for (let i = 0; i < maxChoiceCount; i++) {
+                    const text = choices[i]?.choice_text || "";
+                    rowData.push(text ? `"${text.replace(/"/g, '""')}"` : '""');
+                }
+
+                rowData.push(`"${keyLetter}"`);
+                rowData.push(pointWeight || (targetQuiz?.scoring_mode === "weighted" ? 0 : 10));
+
+                rows.push(rowData);
             });
 
             const csvContent = rows.map(r => r.join(",")).join("\r\n");
@@ -1293,41 +2074,57 @@ function CourseQuiz() {
 
         const headers = rows[0].map(h => (h || "").toLowerCase().trim());
         let questionIdx = -1;
-        let choiceAIdx = -1;
-        let choiceBIdx = -1;
-        let choiceCIdx = -1;
-        let choiceDIdx = -1;
-        let choiceEIdx = -1;
+        let moduleIdx = -1;
         let keyIdx = -1;
+        let pointIdx = -1;
+
+        const choiceLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
+        const choiceIndices = {};
+        choiceLetters.forEach(letter => {
+            choiceIndices[letter] = -1;
+        });
 
         headers.forEach((h, idx) => {
             if (h.includes("pertanyaan") || h.includes("soal") || h.includes("question") || h.includes("tanya")) {
                 questionIdx = idx;
+            } else if (h.includes("modul") || h.includes("module") || h.includes("variant") || h.includes("bab") || h.includes("materi")) {
+                moduleIdx = idx;
             } else if (h.includes("kunci") || h.includes("jawaban benar") || h.includes("key") || h.includes("correct") || h.includes("answer")) {
                 keyIdx = idx;
-            } else if (h.includes("pilihan a") || h.includes("opsi a") || h.includes("option a") || h === "a") {
-                choiceAIdx = idx;
-            } else if (h.includes("pilihan b") || h.includes("opsi b") || h.includes("option b") || h === "b") {
-                choiceBIdx = idx;
-            } else if (h.includes("pilihan c") || h.includes("opsi c") || h.includes("option c") || h === "c") {
-                choiceCIdx = idx;
-            } else if (h.includes("pilihan d") || h.includes("opsi d") || h.includes("option d") || h === "d") {
-                choiceDIdx = idx;
-            } else if (h.includes("pilihan e") || h.includes("opsi e") || h.includes("option e") || h === "e") {
-                choiceEIdx = idx;
+            } else if (h.includes("poin") || h.includes("bobot") || h.includes("point") || h.includes("score") || h.includes("nilai")) {
+                pointIdx = idx;
+            } else {
+                choiceLetters.forEach(letter => {
+                    const lLower = letter.toLowerCase();
+                    if (
+                        h === `pilihan ${lLower}` ||
+                        h === `opsi ${lLower}` ||
+                        h === `option ${lLower}` ||
+                        h === `choice ${lLower}` ||
+                        h === lLower ||
+                        h === `pilihan_${lLower}` ||
+                        h === `opsi_${lLower}`
+                    ) {
+                        choiceIndices[letter] = idx;
+                    }
+                });
             }
         });
 
-        // Fallback column indexing
+        // Fallback column indexing jika header tidak spesifik
         if (questionIdx === -1) {
-            if (rows[0].length >= 8) {
-                questionIdx = 1; choiceAIdx = 2; choiceBIdx = 3; choiceCIdx = 4; choiceDIdx = 5; choiceEIdx = 6; keyIdx = 7;
+            if (rows[0].length >= 9) {
+                questionIdx = 1; moduleIdx = 2;
+                choiceIndices["A"] = 3; choiceIndices["B"] = 4; choiceIndices["C"] = 5; choiceIndices["D"] = 6; choiceIndices["E"] = 7;
+                keyIdx = 8; pointIdx = 9;
+            } else if (rows[0].length >= 8) {
+                questionIdx = 1; choiceIndices["A"] = 2; choiceIndices["B"] = 3; choiceIndices["C"] = 4; choiceIndices["D"] = 5; choiceIndices["E"] = 6; keyIdx = 7;
             } else if (rows[0].length === 7) {
-                questionIdx = 1; choiceAIdx = 2; choiceBIdx = 3; choiceCIdx = 4; choiceDIdx = 5; keyIdx = 6;
+                questionIdx = 1; choiceIndices["A"] = 2; choiceIndices["B"] = 3; choiceIndices["C"] = 4; choiceIndices["D"] = 5; keyIdx = 6;
             } else if (rows[0].length >= 6) {
-                questionIdx = 0; choiceAIdx = 1; choiceBIdx = 2; choiceCIdx = 3; choiceDIdx = 4; keyIdx = 5;
+                questionIdx = 0; choiceIndices["A"] = 1; choiceIndices["B"] = 2; choiceIndices["C"] = 3; choiceIndices["D"] = 4; keyIdx = 5;
             } else {
-                setImportError("Format kolom CSV tidak dikenali. Pastikan terdapat kolom Pertanyaan, Pilihan A-D/E, dan Kunci Jawaban.");
+                setImportError("Format kolom CSV tidak dikenali. Pastikan terdapat kolom Pertanyaan, Pilihan (minimal A-B), dan Kunci Jawaban.");
                 return;
             }
         }
@@ -1345,28 +2142,55 @@ function CourseQuiz() {
             const qText = (row[questionIdx] || "").trim();
             const rawKey = (row[keyIdx] || "").trim().toUpperCase();
 
+            // Deteksi kunci jawaban
             let keyLetter = "";
-            if (rawKey.includes("A") || rawKey === "1") keyLetter = "A";
-            else if (rawKey.includes("B") || rawKey === "2") keyLetter = "B";
-            else if (rawKey.includes("C") || rawKey === "3") keyLetter = "C";
-            else if (rawKey.includes("D") || rawKey === "4") keyLetter = "D";
-            else if (rawKey.includes("E") || rawKey === "5") keyLetter = "E";
+            for (const letter of choiceLetters) {
+                if (rawKey === letter || rawKey.startsWith(letter) || rawKey.endsWith(letter)) {
+                    keyLetter = letter;
+                    break;
+                }
+            }
+            if (!keyLetter && /^[1-8]$/.test(rawKey)) {
+                keyLetter = String.fromCharCode(64 + parseInt(rawKey, 10));
+            }
 
-            const rawChoices = [
-                { letter: "A", text: (row[choiceAIdx] || "").trim() },
-                { letter: "B", text: (row[choiceBIdx] || "").trim() },
-                { letter: "C", text: (row[choiceCIdx] || "").trim() },
-                { letter: "D", text: (row[choiceDIdx] || "").trim() },
-                ...(choiceEIdx !== -1 && row[choiceEIdx] ? [{ letter: "E", text: (row[choiceEIdx] || "").trim() }] : [])
-            ];
+            // Deteksi Modul Asal
+            let moduleInfo = { variant_id: null, variant_title: "" };
+            if (moduleIdx !== -1 && row[moduleIdx]) {
+                moduleInfo = resolveModuleVariantId(row[moduleIdx]);
+            }
 
-            const validChoices = rawChoices
-                .filter(c => c.text !== "")
-                .map(c => ({
-                    choice_text: c.text,
-                    letter: c.letter,
-                    is_correct: c.letter === keyLetter
-                }));
+            // Kumpulkan pilihan jawaban yang terisi
+            const collectedChoices = [];
+            choiceLetters.forEach((letter, lIdx) => {
+                const cIdx = choiceIndices[letter];
+                let text = "";
+                if (cIdx !== -1 && row[cIdx] !== undefined) {
+                    text = (row[cIdx] || "").trim();
+                } else if (moduleIdx === -1 && questionIdx !== -1 && (questionIdx + 1 + lIdx) < row.length && (questionIdx + 1 + lIdx) !== keyIdx) {
+                    // Fallback berurutan setelah pertanyaan
+                    text = (row[questionIdx + 1 + lIdx] || "").trim();
+                }
+
+                if (text) {
+                    collectedChoices.push({
+                        letter,
+                        choice_text: text,
+                        is_correct: letter === keyLetter
+                    });
+                }
+            });
+
+            // Deteksi bobot poin
+            let pointVal = 0;
+            if (pointIdx !== -1 && row[pointIdx]) {
+                pointVal = parseFloat(row[pointIdx]) || 0;
+            }
+
+            const validChoices = collectedChoices.map(c => ({
+                ...c,
+                point_weight: c.is_correct ? (pointVal || 0) : 0
+            }));
 
             let isValid = true;
             let errorMsg = "";
@@ -1376,17 +2200,20 @@ function CourseQuiz() {
                 errorMsg = "Teks pertanyaan kosong";
             } else if (validChoices.length < 2) {
                 isValid = false;
-                errorMsg = "Pilihan jawaban kurang dari 2";
+                errorMsg = `Pilihan jawaban kurang dari 2 (terdeteksi ${validChoices.length})`;
             } else if (!validChoices.some(c => c.is_correct)) {
                 isValid = false;
-                errorMsg = `Kunci jawaban '${rawKey || "-"}' tidak cocok dengan pilihan jawaban`;
+                errorMsg = `Kunci jawaban '${rawKey || "-"}' tidak cocok dengan pilihan jawaban yang ada`;
             }
 
             parsed.push({
                 rowNumber: rowIdx + 1,
                 question_text: qText,
+                variant_id: moduleInfo.variant_id,
+                variant_title: moduleInfo.variant_title,
                 choices: validChoices,
-                rawKey: rawKey || "-",
+                rawKey: keyLetter || rawKey || "-",
+                point_weight: pointVal,
                 isValid,
                 errorMsg
             });
@@ -1414,25 +2241,34 @@ function CourseQuiz() {
             return;
         }
 
+        const choiceLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
+
         const parsed = items.map((item, idx) => {
             const qText = (item.question_text || item.pertanyaan || item.question || "").trim();
+            const rawModule = item.variant_id || item.variant || item.modul || item.module || item.bab || "";
+            const moduleInfo = resolveModuleVariantId(rawModule);
+            const rawPoint = parseFloat(item.point_weight || item.point || item.poin || item.bobot) || 0;
+
             let choices = [];
 
             if (Array.isArray(item.choices)) {
                 choices = item.choices.map((c, cIdx) => ({
                     choice_text: (c.choice_text || c.text || "").trim(),
                     letter: String.fromCharCode(65 + cIdx),
-                    is_correct: Boolean(c.is_correct)
+                    is_correct: Boolean(c.is_correct),
+                    point_weight: c.point_weight !== undefined ? parseFloat(c.point_weight) : (c.is_correct ? rawPoint : 0)
                 }));
             } else {
                 const rawKey = (item.kunci || item.correct_answer || item.answer || item.key || "").trim().toUpperCase();
-                ["A", "B", "C", "D", "E"].forEach((letter) => {
+                choiceLetters.forEach((letter) => {
                     const text = (item[`pilihan_${letter.toLowerCase()}`] || item[`opsi_${letter.toLowerCase()}`] || item[`choice_${letter.toLowerCase()}`] || item[letter] || item[letter.toLowerCase()] || "").trim();
                     if (text) {
+                        const isCorr = rawKey.includes(letter) || rawKey === letter;
                         choices.push({
                             choice_text: text,
                             letter,
-                            is_correct: rawKey.includes(letter)
+                            is_correct: isCorr,
+                            point_weight: isCorr ? rawPoint : 0
                         });
                     }
                 });
@@ -1447,7 +2283,7 @@ function CourseQuiz() {
                 errorMsg = "Teks pertanyaan kosong";
             } else if (validChoices.length < 2) {
                 isValid = false;
-                errorMsg = "Pilihan jawaban kurang dari 2";
+                errorMsg = `Pilihan jawaban kurang dari 2 (terdeteksi ${validChoices.length})`;
             } else if (!validChoices.some(c => c.is_correct)) {
                 isValid = false;
                 errorMsg = "Belum ada pilihan yang ditandai sebagai kunci jawaban";
@@ -1456,8 +2292,11 @@ function CourseQuiz() {
             return {
                 rowNumber: idx + 1,
                 question_text: qText,
+                variant_id: moduleInfo.variant_id,
+                variant_title: moduleInfo.variant_title,
                 choices: validChoices,
                 rawKey: validChoices.find(c => c.is_correct)?.letter || "-",
+                point_weight: rawPoint,
                 isValid,
                 errorMsg
             };
@@ -1501,20 +2340,22 @@ function CourseQuiz() {
             for (let i = 0; i < validQuestions.length; i++) {
                 const q = validQuestions[i];
 
-                // 1. Create question
+                // 1. Create question with variant_id (Modul Asal) if available
                 const qRes = await apiInstance.post("quiz/question/list-create/", {
                     question_text: q.question_text,
+                    variant_id: q.variant_id || null,
                     quiz_id: targetQuizId
                 });
                 const createdQuestion = qRes.data;
 
-                // 2. Create choices
+                // 2. Create choices with point_weight
                 for (let cIdx = 0; cIdx < q.choices.length; cIdx++) {
                     const choice = q.choices[cIdx];
                     await apiInstance.post("quiz/choice/list-create/", {
                         question_id: createdQuestion.question_id,
                         choice_text: choice.choice_text,
                         is_correct: choice.is_correct,
+                        point_weight: choice.point_weight !== undefined ? parseFloat(choice.point_weight) : 0,
                         order: cIdx + 1
                     });
                 }
@@ -1931,7 +2772,7 @@ function CourseQuiz() {
                                                                     {quiz.scoring_mode === "weighted" ? "Bobot Poin" : "Standar"}
                                                                 </span>
                                                                 <span className="badge-quiz-score" title="Nilai minimum kelulusan">
-                                                                    <i className="fas fa-award me-1"></i>Min {quiz.passing_score !== undefined ? quiz.passing_score : 70}%
+                                                                    <i className="fas fa-award me-1"></i>Min Skor {quiz.passing_score !== undefined ? formatScoreValue(quiz.passing_score) : 70}
                                                                 </span>
                                                                 <span className="badge-quiz-timer" title="Batas durasi waktu">
                                                                     <i className="fas fa-stopwatch me-1"></i>{quiz.duration_minutes ? `${quiz.duration_minutes} mnt` : "Tanpa Batas"}
@@ -1944,8 +2785,13 @@ function CourseQuiz() {
                                                                     {quiz.presentation_mode === "random" ? "Acak" : "Sesuai Urutan"}
                                                                 </span>
                                                                 {quiz.quiz_type === "pre_post_test" && quiz.blueprint_rules && quiz.blueprint_rules.length > 0 && (
-                                                                    <span className="badge-quiz-blueprint" title="Distribusi soal acak per modul">
-                                                                        <i className="fas fa-random me-1"></i>Blueprint ({quiz.blueprint_rules.length} Modul)
+                                                                    <span className="badge-quiz-blueprint" title="Kombinasi soal acak dari bank kuis modul">
+                                                                        <i className="fas fa-random me-1"></i>Blueprint ({quiz.blueprint_rules.length} Bank Kuis)
+                                                                    </span>
+                                                                )}
+                                                                {quiz.quiz_type === "quiz" && quiz.question_display_count > 0 && (
+                                                                    <span className="badge-quiz-blueprint bg-teal-subtle text-teal border" title={`Diacak ${quiz.question_display_count} butir soal untuk setiap peserta`}>
+                                                                        <i className="fas fa-dice me-1"></i>Acak {quiz.question_display_count} Soal
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -1955,8 +2801,12 @@ function CourseQuiz() {
                                                             )}
                                                             <div className="quiz-stats d-flex flex-row align-items-center flex-wrap">
                                                                 <div className="quiz-stat-pill stat-item d-inline-flex flex-row align-items-center">
-                                                                    <i className="fas fa-question me-1" style={{ color: '#0f766e' }}></i>
-                                                                    <span className="quiz-stat-text">{quiz.total_questions || 0} Pertanyaan</span>
+                                                                    <i className="fas fa-question me-1" style={{ color: "#0f766e" }}></i>
+                                                                    {quiz.question_display_count > 0 ? (
+                                                                        <span className="quiz-stat-text fw-bold text-teal" title="Sistem Bank Soal Acak">{quiz.question_display_count} Tampil / {quiz.total_questions || 0} Bank</span>
+                                                                    ) : (
+                                                                        <span className="quiz-stat-text">{quiz.total_questions || 0} Pertanyaan</span>
+                                                                    )}
                                                                 </div>
                                                                 <div className="quiz-stat-pill stat-item d-inline-flex flex-row align-items-center">
                                                                     <i className="fas fa-calendar text-success me-1"></i>
@@ -2013,7 +2863,7 @@ function CourseQuiz() {
                                                         {currentQuiz.scoring_mode === "weighted" ? "Bobot Poin" : "Standar"}
                                                     </span>
                                                     <span className="badge-quiz-score" title="Nilai minimum kelulusan">
-                                                        <i className="fas fa-award me-1"></i>Min {currentQuiz.passing_score !== undefined ? currentQuiz.passing_score : 70}%
+                                                        <i className="fas fa-award me-1"></i>Min Skor {currentQuiz.passing_score !== undefined ? formatScoreValue(currentQuiz.passing_score) : 70}
                                                     </span>
                                                     <span className="badge-quiz-timer" title="Batas durasi waktu">
                                                         <i className="fas fa-stopwatch me-1"></i>{currentQuiz.duration_minutes ? `${currentQuiz.duration_minutes} mnt` : "Tanpa Batas"}
@@ -2026,8 +2876,13 @@ function CourseQuiz() {
                                                         {currentQuiz.presentation_mode === "random" ? "Acak" : "Sesuai Urutan"}
                                                     </span>
                                                     {currentQuiz.quiz_type === "pre_post_test" && currentQuiz.blueprint_rules && currentQuiz.blueprint_rules.length > 0 && (
-                                                        <span className="badge-quiz-blueprint" title="Distribusi soal acak per modul">
-                                                            <i className="fas fa-random me-1"></i>Blueprint ({currentQuiz.blueprint_rules.length} Modul)
+                                                        <span className="badge-quiz-blueprint" title="Kombinasi soal acak dari bank kuis modul">
+                                                            <i className="fas fa-random me-1"></i>Blueprint ({currentQuiz.blueprint_rules.length} Bank Kuis)
+                                                        </span>
+                                                    )}
+                                                    {currentQuiz.quiz_type === "quiz" && currentQuiz.question_display_count > 0 && (
+                                                        <span className="badge-quiz-blueprint bg-teal-subtle text-teal border" title="Sistem Bank Soal Acak">
+                                                            <i className="fas fa-dice me-1"></i>Acak {currentQuiz.question_display_count} dari {questions.length} Soal Bank
                                                         </span>
                                                     )}
                                                     <span className={`status-badge ${currentQuiz.is_active ? "active" : "inactive"}`}>
@@ -2038,10 +2893,17 @@ function CourseQuiz() {
                                                 <p className="quiz-description text-muted small mb-0">{currentQuiz.description || "Kelola pertanyaan kuis untuk kursus ini"}</p>
                                             </div>
                                             <div className="d-flex align-items-center gap-2 flex-shrink-0">
-                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fw-semibold small">
-                                                    <i className="fas fa-list-ol me-1"></i>
-                                                    Total {questions.length} Pertanyaan
-                                                </span>
+                                                {currentQuiz.quiz_type === "quiz" && currentQuiz.question_display_count > 0 ? (
+                                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fw-semibold small" title="Peserta mengerjakan sejumlah soal acak ini">
+                                                        <i className="fas fa-random me-1"></i>
+                                                        Tampil {currentQuiz.question_display_count} / Total {questions.length} Bank Soal
+                                                    </span>
+                                                ) : (
+                                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fw-semibold small">
+                                                        <i className="fas fa-list-ol me-1"></i>
+                                                        Total {questions.length} Pertanyaan
+                                                    </span>
+                                                )}
                                                 {!isAddingQuestion && !editingQuestion && (
                                                     <button
                                                         type="button"
@@ -2117,6 +2979,9 @@ function CourseQuiz() {
                                                                 questionForm={questionForm}
                                                                 setQuestionForm={setQuestionForm}
                                                                 handleChoiceChange={handleChoiceChange}
+                                                                handleAddChoice={handleAddChoice}
+                                                                handleRemoveChoice={handleRemoveChoice}
+                                                                handleSetChoiceCount={handleSetChoiceCount}
                                                                 isSubmitting={isSubmitting}
                                                                 currentQuiz={currentQuiz}
                                                                 course={course}
@@ -2197,14 +3062,43 @@ function CourseQuiz() {
                                                                 </div>
 
                                                                 <div className="form-group mb-0">
-                                                                    <div className="d-flex justify-content-between align-items-center mb-2">
-                                                                        <label className="form-label mb-0">Pilihan Jawaban *</label>
-                                                                        <span className="form-help mb-0">
-                                                                            <i className="fas fa-info-circle me-1"></i>
-                                                                            {currentQuiz?.scoring_mode === "weighted"
-                                                                                ? "Isi bobot poin tiap pilihan jawaban dan tandai kunci utama"
-                                                                                : "Pilih radio untuk menandai kunci jawaban yang benar"}
-                                                                        </span>
+                                                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                                                        <div className="d-flex align-items-center gap-2">
+                                                                            <label className="form-label mb-0 fw-semibold">Pilihan Jawaban *</label>
+                                                                            <span className="badge bg-light text-muted border px-2 py-1" style={{ fontSize: "0.72rem" }}>
+                                                                                {questionForm.choices.length} Pilihan (A - {String.fromCharCode(64 + questionForm.choices.length)})
+                                                                            </span>
+                                                                        </div>
+                                                                        <div className="d-flex align-items-center gap-1">
+                                                                            <span className="text-muted small me-1" style={{ fontSize: "0.74rem" }}>Preset:</span>
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-xs ${questionForm.choices.length === 2 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                                                                style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                                                                onClick={() => handleSetChoiceCount(2)}
+                                                                                title="Ubah menjadi 2 Pilihan (A - B / Benar-Salah)"
+                                                                            >
+                                                                                2 Opsi (A-B)
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-xs ${questionForm.choices.length === 4 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                                                                style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                                                                onClick={() => handleSetChoiceCount(4)}
+                                                                                title="Ubah menjadi 4 Pilihan (A - D)"
+                                                                            >
+                                                                                4 Opsi (A-D)
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-xs ${questionForm.choices.length === 5 ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
+                                                                                style={{ fontSize: "0.72rem", padding: "0.15rem 0.5rem" }}
+                                                                                onClick={() => handleSetChoiceCount(5)}
+                                                                                title="Ubah menjadi 5 Pilihan (A - E)"
+                                                                            >
+                                                                                5 Opsi (A-E)
+                                                                            </button>
+                                                                        </div>
                                                                     </div>
 
                                                                     <div className="choices-form-list">
@@ -2213,7 +3107,7 @@ function CourseQuiz() {
                                                                                 key={cIndex}
                                                                                 className={`choice-input-group ${choice.is_correct ? "is-selected-correct" : ""}`}
                                                                                 onClick={(e) => {
-                                                                                    if (e.target.tagName !== 'INPUT' || e.target.type === 'radio') {
+                                                                                    if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON' && !e.target.closest('button')) {
                                                                                         handleChoiceChange(cIndex, "is_correct", true);
                                                                                     }
                                                                                 }}
@@ -2246,12 +3140,12 @@ function CourseQuiz() {
                                                                                         <span className="text-muted fw-semibold" style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>Poin:</span>
                                                                                         <input
                                                                                             type="number"
-                                                                                            step="0.1"
+                                                                                            step="0.01"
                                                                                             min="0"
                                                                                             className="form-control form-control-sm text-center"
                                                                                             style={{ width: "72px", fontWeight: "700" }}
                                                                                             value={choice.point_weight !== undefined ? choice.point_weight : 0}
-                                                                                            onChange={(e) => handleChoiceChange(cIndex, "point_weight", parseFloat(e.target.value) || 0)}
+                                                                                            onChange={(e) => handleChoiceChange(cIndex, "point_weight", e.target.value)}
                                                                                             placeholder="0"
                                                                                             title="Bobot poin jika peserta memilih jawaban ini"
                                                                                         />
@@ -2262,8 +3156,39 @@ function CourseQuiz() {
                                                                                         <i className="fas fa-check me-1"></i>Kunci Jawaban
                                                                                     </span>
                                                                                 )}
+                                                                                {questionForm.choices.length > 2 && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="btn btn-remove-choice ms-1"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            handleRemoveChoice(cIndex);
+                                                                                        }}
+                                                                                        title={`Hapus Pilihan ${String.fromCharCode(65 + cIndex)}`}
+                                                                                    >
+                                                                                        <i className="fas fa-trash-alt"></i>
+                                                                                    </button>
+                                                                                )}
                                                                             </div>
                                                                         ))}
+                                                                    </div>
+
+                                                                    {/* Tombol Tambah Pilihan Jawaban */}
+                                                                    <div className="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1 gap-2">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn btn-sm btn-outline-teal d-inline-flex align-items-center gap-1 px-3 py-1"
+                                                                            onClick={handleAddChoice}
+                                                                            disabled={questionForm.choices.length >= 8}
+                                                                            style={{ fontSize: "0.8rem", borderRadius: "6px" }}
+                                                                        >
+                                                                            <i className="fas fa-plus"></i>
+                                                                            <span>Tambah Pilihan Jawaban ({String.fromCharCode(65 + questionForm.choices.length)})</span>
+                                                                        </button>
+                                                                        <span className="text-muted" style={{ fontSize: "0.74rem" }}>
+                                                                            <i className="fas fa-info-circle me-1"></i>
+                                                                            Tandai radio bulat pada pilihan yang merupakan kunci jawaban (Maks. 8 pilihan)
+                                                                        </span>
                                                                     </div>
                                                                 </div>
                                                             </div>
@@ -2326,380 +3251,423 @@ function CourseQuiz() {
                             {showQuizModal && (
                                 <div className="quiz-modal-overlay">
                                     <div className={`quiz-modal ${quizForm.quiz_type === "pre_post_test" ? "quiz-modal-large" : ""}`}>
-                                        <div className="modal-header">
-                                            <h4>{editingQuiz ? "Edit Kuis" : "Buat Kuis Baru"}</h4>
+                                        <div className="quiz-modal-header">
+                                            <div className="d-flex align-items-center gap-2">
+                                                <div className="quiz-modal-icon-badge">
+                                                    <i className={`fas ${quizForm.quiz_type === "pre_post_test" ? "fa-graduation-cap" : "fa-clipboard-check"}`}></i>
+                                                </div>
+                                                <div>
+                                                    <div className="quiz-modal-title">
+                                                        {editingQuiz ? `Edit Kuis: ${quizForm.title || "Kuis"}` : "Buat Kuis Baru"}
+                                                    </div>
+                                                    <span className="quiz-modal-subtitle">
+                                                        Platform E-Learning Setjen DPD RI &bull; Pengaturan Parameter Kuis
+                                                    </span>
+                                                </div>
+                                            </div>
                                             <button
-                                                className="btn-close"
+                                                type="button"
+                                                className="quiz-modal-close-btn"
                                                 onClick={() => {
                                                     setShowQuizModal(false);
                                                     resetQuizForm();
                                                 }}
+                                                title="Tutup Modal"
                                             >
                                                 <i className="fas fa-times"></i>
                                             </button>
                                         </div>
                                         <form onSubmit={handleCreateQuiz}>
-                                            <div className="modal-body">
-                                                <div className="form-group">
-                                                    <label className="form-label">Judul Kuis *</label>
-                                                    <input
-                                                        type="text"
-                                                        className="form-control"
-                                                        value={quizForm.title}
-                                                        onChange={(e) => setQuizForm({ ...quizForm, title: e.target.value })}
-                                                        placeholder="Masukkan judul kuis"
-                                                        required
-                                                    />
+                                            <div className="quiz-modal-body">
+                                                {/* Baris 1: Judul Kuis & Tipe Kuis */}
+                                                <div className="row g-2 mb-2">
+                                                    <div className="col-12 col-md-7">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-heading text-teal me-1"></i>Judul Kuis *
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            className="form-control form-control-sm"
+                                                            value={quizForm.title}
+                                                            onChange={(e) => setQuizForm({ ...quizForm, title: e.target.value })}
+                                                            placeholder="Contoh: Kuis Pemahaman Modul 1"
+                                                            required
+                                                        />
+                                                    </div>
+                                                    <div className="col-12 col-md-5">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-tag text-teal me-1"></i>Tipe Kuis *
+                                                        </label>
+                                                        <div className="quiz-segmented-control">
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.quiz_type === "quiz" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, quiz_type: "quiz" })}
+                                                            >
+                                                                <i className="fas fa-clipboard-check me-1"></i>Kuis Modul
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.quiz_type === "pre_post_test" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, quiz_type: "pre_post_test" })}
+                                                            >
+                                                                <i className="fas fa-graduation-cap me-1"></i>Pre/Post-test
+                                                            </button>
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                                <div className="form-group">
-                                                    <label className="form-label">Deskripsi</label>
-                                                    <textarea
-                                                        className="form-control"
-                                                        rows="3"
+
+                                                {/* Baris 2: Petunjuk & Deskripsi Kuis (Cerdas & Layar Luas) */}
+                                                <div className="mb-2">
+                                                    <QuizDescriptionEditor
                                                         value={quizForm.description}
-                                                        onChange={(e) => setQuizForm({ ...quizForm, description: e.target.value })}
-                                                        placeholder="Masukkan deskripsi kuis (opsional)"
+                                                        onChange={(val) => setQuizForm({ ...quizForm, description: val })}
+                                                        quizTitle={quizForm.title || "Kuis"}
                                                     />
                                                 </div>
 
-                                                {/* Tipe Kuis */}
-                                                <div className="form-group mb-3">
-                                                    <label className="form-label fw-bold">Tipe Kuis *</label>
-                                                    <div className="quiz-option-grid">
-                                                        <label className={`quiz-option-card ${quizForm.quiz_type === "quiz" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="quiz_type"
-                                                                value="quiz"
-                                                                checked={quizForm.quiz_type === "quiz"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, quiz_type: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box quiz">
-                                                                <i className="fas fa-clipboard-check"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Kuis</div>
-                                                                <div className="option-desc">Kuis evaluasi materi reguler atau latihan per modul</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                        <label className={`quiz-option-card ${quizForm.quiz_type === "pre_post_test" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="quiz_type"
-                                                                value="pre_post_test"
-                                                                checked={quizForm.quiz_type === "pre_post_test"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, quiz_type: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box prepost">
-                                                                <i className="fas fa-graduation-cap"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Pre & Post-test</div>
-                                                                <div className="option-desc">Tes awal dan evaluasi akhir capaian kursus</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                    </div>
-                                                </div>
-
-                                                {/* Mode Penilaian */}
-                                                <div className="form-group mb-3">
-                                                    <label className="form-label fw-bold">Mode Penilaian *</label>
-                                                    <div className="quiz-option-grid">
-                                                        <label className={`quiz-option-card ${quizForm.scoring_mode === "standard" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="scoring_mode"
-                                                                value="standard"
-                                                                checked={quizForm.scoring_mode === "standard"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, scoring_mode: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box ordered">
-                                                                <i className="fas fa-check-double"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Standar (Jumlah Benar)</div>
-                                                                <div className="option-desc">1 jawaban benar per soal, skor berdasarkan persentase jawaban benar</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                        <label className={`quiz-option-card ${quizForm.scoring_mode === "weighted" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="scoring_mode"
-                                                                value="weighted"
-                                                                checked={quizForm.scoring_mode === "weighted"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, scoring_mode: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box quiz">
-                                                                <i className="fas fa-balance-scale"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Bobot Poin Tiap Pilihan</div>
-                                                                <div className="option-desc">Tiap pilihan jawaban memiliki bobot poin tersendiri untuk diakumulasi</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                    </div>
-                                                </div>
-
-                                                {/* Pengaturan Kelulusan & Durasi Waktu */}
-                                                <div className="row g-3 mb-3">
+                                                {/* Baris 3: Mode Penilaian & Penyajian Pertanyaan */}
+                                                <div className="row g-2 mb-2">
                                                     <div className="col-12 col-md-6">
-                                                        <label className="form-label fw-bold">
-                                                            <i className="fas fa-award text-warning me-1"></i>Skor Minimal Kelulusan (%) *
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-sliders-h text-teal me-1"></i>Mode Penilaian *
                                                         </label>
-                                                        <div className="input-group">
+                                                        <div className="quiz-segmented-control">
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.scoring_mode === "standard" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, scoring_mode: "standard" })}
+                                                                title="1 jawaban benar per soal, skor proporsional terhadap total pertanyaan"
+                                                            >
+                                                                <i className="fas fa-check-double me-1"></i>Standar (Benar)
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.scoring_mode === "weighted" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, scoring_mode: "weighted" })}
+                                                                title="Tiap pilihan memiliki bobot poin tersendiri"
+                                                            >
+                                                                <i className="fas fa-balance-scale me-1"></i>Bobot Poin
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                    <div className="col-12 col-md-6">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-sort-numeric-down text-teal me-1"></i>Penyajian Soal *
+                                                        </label>
+                                                        <div className="quiz-segmented-control">
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.presentation_mode === "ordered" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, presentation_mode: "ordered" })}
+                                                                title="Soal disajikan berurutan nomor 1, 2, 3..."
+                                                            >
+                                                                <i className="fas fa-sort-numeric-down me-1"></i>Sesuai Urutan
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`quiz-segment-btn ${quizForm.presentation_mode === "random" ? "active" : ""}`}
+                                                                onClick={() => setQuizForm({ ...quizForm, presentation_mode: "random" })}
+                                                                title="Urutan soal diacak untuk setiap peserta"
+                                                            >
+                                                                <i className="fas fa-random me-1"></i>Acak Urutan
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Baris 4: Parameter Kelulusan, Durasi, Pilihan Default, & Status Aktif */}
+                                                <div className="row g-2 mb-2 align-items-end">
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-award text-amber-500 me-1"></i>Skor Min. Lulus *
+                                                        </label>
+                                                        <div className="input-group input-group-sm">
                                                             <input
                                                                 type="number"
-                                                                step="0.1"
+                                                                step="0.01"
                                                                 min="0"
                                                                 max="100"
-                                                                className="form-control"
+                                                                className="form-control form-control-sm text-center fw-bold"
                                                                 value={quizForm.passing_score !== undefined ? quizForm.passing_score : 70}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, passing_score: parseFloat(e.target.value) || 0 })}
-                                                                placeholder="Contoh: 75"
+                                                                onChange={(e) => setQuizForm({ ...quizForm, passing_score: e.target.value })}
+                                                                placeholder="Contoh: 70.01"
                                                                 required
                                                             />
-                                                            <span className="input-group-text">%</span>
+                                                            <span className="input-group-text bg-light text-muted fw-semibold" style={{ fontSize: "0.75rem" }}>Skor</span>
                                                         </div>
-                                                        <small className="text-muted" style={{ fontSize: "0.75rem" }}>
-                                                            Nilai KKM untuk lulus kuis ini (mendukung desimal, misal 75).
+                                                        <small className="text-muted d-block mt-0.5" style={{ fontSize: "0.68rem", lineHeight: "1.1" }}>
+                                                            Contoh: 70.01 (tanpa tanda %)
                                                         </small>
                                                     </div>
-                                                    <div className="col-12 col-md-6">
-                                                        <label className="form-label fw-bold">
-                                                            <i className="fas fa-stopwatch text-teal me-1"></i>Durasi Pengerjaan (Menit) *
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-stopwatch text-teal me-1"></i>Durasi Waktu *
                                                         </label>
-                                                        <div className="input-group">
+                                                        <div className="input-group input-group-sm">
                                                             <input
                                                                 type="number"
                                                                 step="1"
                                                                 min="0"
-                                                                className="form-control"
+                                                                className="form-control form-control-sm text-center fw-bold"
                                                                 value={quizForm.duration_minutes !== undefined ? quizForm.duration_minutes : 15}
                                                                 onChange={(e) => setQuizForm({ ...quizForm, duration_minutes: parseInt(e.target.value) || 0 })}
                                                                 placeholder="15"
                                                                 required
                                                             />
-                                                            <span className="input-group-text">Menit</span>
+                                                            <span className="input-group-text bg-light text-muted fw-semibold" style={{ fontSize: "0.75rem" }}>Menit</span>
                                                         </div>
-                                                        <small className="text-muted" style={{ fontSize: "0.75rem" }}>
-                                                            Batas waktu pengerjaan. Masukkan 0 jika tanpa batas waktu.
+                                                        <small className="text-muted d-block mt-0.5" style={{ fontSize: "0.68rem", lineHeight: "1.1" }}>
+                                                            0 = Tanpa batas waktu
                                                         </small>
+                                                    </div>
+                                                    <div className="col-6 col-md-3">
+                                                        <label className="quiz-compact-label">
+                                                            <i className="fas fa-list-ol text-teal me-1"></i>Pilihan Default *
+                                                        </label>
+                                                        <select
+                                                            className="form-select form-select-sm fw-bold"
+                                                            value={quizForm.default_choice_count || 4}
+                                                            onChange={(e) => setQuizForm({ ...quizForm, default_choice_count: parseInt(e.target.value) || 4 })}
+                                                            title="Jumlah pilihan jawaban default saat membuat pertanyaan baru"
+                                                        >
+                                                            <option value={2}>2 Opsi (A - B)</option>
+                                                            <option value={3}>3 Opsi (A - C)</option>
+                                                            <option value={4}>4 Opsi (A - D)</option>
+                                                            <option value={5}>5 Opsi (A - E)</option>
+                                                            <option value={6}>6 Opsi (A - F)</option>
+                                                            <option value={7}>7 Opsi (A - G)</option>
+                                                            <option value={8}>8 Opsi (A - H)</option>
+                                                        </select>
+                                                        <small className="text-muted d-block mt-0.5" style={{ fontSize: "0.68rem", lineHeight: "1.1" }}>
+                                                            Opsi default form soal
+                                                        </small>
+                                                    </div>
+                                                    <div className="col-6 col-md-3">
+                                                        <div
+                                                            className={`quiz-status-toggle-card ${quizForm.is_active ? "is-active" : "is-inactive"}`}
+                                                            onClick={() => setQuizForm({ ...quizForm, is_active: !quizForm.is_active })}
+                                                            role="button"
+                                                            title="Klik untuk mengubah status aktif kuis"
+                                                        >
+                                                            <div className="d-flex align-items-center gap-2">
+                                                                <div className={`status-dot ${quizForm.is_active ? "bg-success" : "bg-secondary"}`}></div>
+                                                                <div className="flex-grow-1">
+                                                                    <div className="fw-bold" style={{ fontSize: "0.78rem", lineHeight: 1.2 }}>
+                                                                        {quizForm.is_active ? "Kuis Aktif" : "Kuis Nonaktif"}
+                                                                    </div>
+                                                                    <small className="text-muted" style={{ fontSize: "0.68rem" }}>
+                                                                        {quizForm.is_active ? "Terlihat peserta" : "Disembunyikan"}
+                                                                    </small>
+                                                                </div>
+                                                                <i className={`fas ${quizForm.is_active ? "fa-toggle-on text-success" : "fa-toggle-off text-muted"} fs-5`}></i>
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 </div>
 
-                                                {/* Blueprint Sebaran Soal Acak per Modul (Khusus Pre/Post-Test) */}
-                                                {quizForm.quiz_type === "pre_post_test" && (
-                                                    <div className="blueprint-config-box p-3 mb-3 border rounded">
-                                                        <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                                            <div>
-                                                                <h6 className="fw-bold mb-0 text-dark">
-                                                                    <i className="fas fa-random me-1 text-primary"></i>Blueprint Soal Acak per Modul
-                                                                </h6>
-                                                                <small className="text-muted" style={{ fontSize: "0.78rem" }}>
-                                                                    Tentukan rentang nomor soal yang diambil acak dari masing-masing modul aktif.
+                                                {/* Baris 5: Fitur Kondisional (Bank Soal Kuis Modul) */}
+                                                {quizForm.quiz_type === "quiz" && (
+                                                    <div className="bank-soal-compact-box p-2 mb-2 border rounded">
+                                                        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                                                            <div className="d-flex align-items-center gap-1">
+                                                                <span className="badge bg-teal text-white px-2 py-0.5" style={{ fontSize: "0.7rem" }}>
+                                                                    <i className="fas fa-database me-1"></i>Bank Soal
+                                                                </span>
+                                                                <strong className="text-dark" style={{ fontSize: "0.8rem" }}>Mekanisme Acak Soal Modul</strong>
+                                                            </div>
+                                                            {editingQuiz && (
+                                                                <span className="badge bg-light text-dark border px-2 py-0.5" style={{ fontSize: "0.72rem" }}>
+                                                                    Total Bank: <strong>{editingQuiz.total_questions || questions.length || 0} Soal</strong>
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="row g-2 align-items-center">
+                                                            <div className="col-12 col-md-6">
+                                                                <div className="d-flex align-items-center gap-2">
+                                                                    <span className="text-muted" style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}>
+                                                                        Tampilkan Acak:
+                                                                    </span>
+                                                                    <div className="input-group input-group-sm" style={{ width: "130px" }}>
+                                                                        <input
+                                                                            type="number"
+                                                                            min="0"
+                                                                            className="form-control form-control-sm text-center fw-bold"
+                                                                            value={quizForm.question_display_count || 0}
+                                                                            onChange={(e) => {
+                                                                                const val = parseInt(e.target.value) || 0;
+                                                                                setQuizForm({ ...quizForm, question_display_count: Math.max(0, val) });
+                                                                            }}
+                                                                            placeholder="0"
+                                                                        />
+                                                                        <span className="input-group-text" style={{ fontSize: "0.72rem" }}>Soal</span>
+                                                                    </div>
+                                                                </div>
+                                                                <small className="text-muted d-block mt-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                    * Masukkan <strong>0</strong> jika ingin menampilkan seluruh bank soal.
                                                                 </small>
                                                             </div>
-                                                            <div className="d-flex gap-2">
+                                                            <div className="col-12 col-md-6">
+                                                                <div className={`p-1.5 px-2 rounded border ${parseInt(quizForm.question_display_count || 0) > 0 ? "bg-teal-subtle text-teal border-teal-subtle" : "bg-white text-muted"}`} style={{ fontSize: "0.74rem" }}>
+                                                                    {parseInt(quizForm.question_display_count || 0) > 0 ? (
+                                                                        <span>
+                                                                            <i className="fas fa-dice text-teal me-1"></i>
+                                                                            Peserta disajikan <strong>{quizForm.question_display_count} butir soal acak</strong> per attempt.
+                                                                            {editingQuiz && (editingQuiz.total_questions || questions.length || 0) > 0 && parseInt(quizForm.question_display_count || 0) > (editingQuiz.total_questions || questions.length || 0) && (
+                                                                                <span className="text-danger fw-bold ms-1">
+                                                                                    (Melebihi total {editingQuiz.total_questions || questions.length || 0} soal!)
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span>
+                                                                            <i className="fas fa-layer-group me-1"></i>
+                                                                            <strong>Mode Penuh:</strong> Seluruh soal di kuis ini akan disajikan tanpa acakan sampel.
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {/* Baris 5: Fitur Kondisional (Blueprint Pre/Post-Test) */}
+                                                {quizForm.quiz_type === "pre_post_test" && (
+                                                    <div className="blueprint-compact-box p-2 mb-2 border rounded">
+                                                        <div className="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
+                                                            <div className="d-flex align-items-center gap-1">
+                                                                <span className="badge bg-primary text-white px-2 py-0.5" style={{ fontSize: "0.7rem" }}>
+                                                                    <i className="fas fa-random me-1"></i>Blueprint Pre/Post-Test
+                                                                </span>
+                                                                <strong className="text-dark" style={{ fontSize: "0.8rem" }}>Kombinasi Soal dari Bank Kuis Modul</strong>
+                                                            </div>
+                                                            <div className="d-flex gap-1">
                                                                 <button
                                                                     type="button"
-                                                                    className="btn btn-sm btn-outline-teal"
+                                                                    className="btn btn-xs btn-outline-teal px-2 py-0.5"
+                                                                    style={{ fontSize: "0.72rem" }}
                                                                     onClick={autoGenerateBlueprint}
-                                                                    title="Buat aturan otomatis membagi rata ke seluruh modul kurikulum"
+                                                                    title="Generate otomatis sebaran nomor dari seluruh bank kuis modul yang ada"
                                                                 >
                                                                     <i className="fas fa-magic me-1"></i>Auto Blueprint
                                                                 </button>
                                                                 <button
                                                                     type="button"
-                                                                    className="btn btn-sm btn-primary"
+                                                                    className="btn btn-xs btn-primary px-2 py-0.5"
+                                                                    style={{ fontSize: "0.72rem" }}
                                                                     onClick={addBlueprintRule}
                                                                 >
-                                                                    <i className="fas fa-plus me-1"></i>Tambah Aturan
+                                                                    <i className="fas fa-plus me-1"></i>Tambah Slot
                                                                 </button>
                                                             </div>
                                                         </div>
+                                                        <small className="text-muted d-block mb-1.5" style={{ fontSize: "0.71rem", lineHeight: "1.25" }}>
+                                                            Tentukan nomor urut soal dan pilih <strong>Bank Soal Kuis Asal</strong>. Misalnya Soal 1-2 diacak dari Kuis Modul 1, Soal 3-4 diacak dari Kuis Modul 2, dst.
+                                                        </small>
 
                                                         {(!quizForm.blueprint_rules || quizForm.blueprint_rules.length === 0) ? (
-                                                            <div className="text-center py-3 border border-dashed rounded bg-white">
-                                                                <i className="fas fa-layer-group text-muted mb-1" style={{ fontSize: "1rem" }}></i>
-                                                                <p className="text-muted mb-2" style={{ fontSize: "0.82rem" }}>
-                                                                    Belum ada aturan sebaran modul. Klik <strong>Auto Blueprint</strong> atau <strong>Tambah Aturan</strong> untuk memetakan nomor soal acak per modul (Contoh: Soal 1-2 Modul 1, Soal 3-4 Modul 2, dst).
+                                                            <div className="text-center py-2 px-3 border border-dashed rounded bg-white">
+                                                                <p className="text-muted mb-1" style={{ fontSize: "0.76rem" }}>
+                                                                    Belum ada aturan bank kuis. Klik <strong>Auto Blueprint</strong> untuk memetakan nomor soal secara otomatis dari bank kuis modul yang tersedia.
                                                                 </p>
                                                                 <button
                                                                     type="button"
-                                                                    className="btn btn-xs btn-outline-primary"
+                                                                    className="btn btn-xs btn-outline-primary py-0.5 px-2"
+                                                                    style={{ fontSize: "0.72rem" }}
                                                                     onClick={autoGenerateBlueprint}
                                                                 >
-                                                                    <i className="fas fa-magic me-1"></i>Generate Otomatis dari Modul Kursus
+                                                                    <i className="fas fa-magic me-1"></i>Generate Otomatis dari Bank Kuis
                                                                 </button>
                                                             </div>
                                                         ) : (
-                                                            <div className="blueprint-rules-list d-flex flex-column gap-2 mt-2">
+                                                            <div className="blueprint-rules-compact-list d-flex flex-column gap-1 mt-1">
                                                                 {quizForm.blueprint_rules.map((rule, rIdx) => (
-                                                                    <div key={rule.rule_id || rIdx} className="blueprint-rule-row card p-2 border shadow-none bg-white">
-                                                                        <div className="row g-2 align-items-center">
-                                                                            <div className="col-auto">
-                                                                                <span className="badge bg-secondary-subtle text-dark px-2 py-1">
-                                                                                    Slot #{rIdx + 1}
-                                                                                </span>
-                                                                            </div>
-                                                                            <div className="col-12 col-md-3">
-                                                                                <div className="d-flex align-items-center gap-1">
-                                                                                    <span className="text-muted" style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}>Soal No.</span>
-                                                                                    <input
-                                                                                        type="number"
-                                                                                        min="1"
-                                                                                        className="form-control form-control-sm text-center"
-                                                                                        style={{ width: "60px" }}
-                                                                                        value={rule.start_num || 1}
-                                                                                        onChange={(e) => updateBlueprintRule(rIdx, "start_num", e.target.value)}
-                                                                                        title="Nomor awal rentang soal"
-                                                                                    />
-                                                                                    <span className="text-muted">-</span>
-                                                                                    <input
-                                                                                        type="number"
-                                                                                        min="1"
-                                                                                        className="form-control form-control-sm text-center"
-                                                                                        style={{ width: "60px" }}
-                                                                                        value={rule.end_num || 2}
-                                                                                        onChange={(e) => updateBlueprintRule(rIdx, "end_num", e.target.value)}
-                                                                                        title="Nomor akhir rentang soal"
-                                                                                    />
-                                                                                </div>
-                                                                            </div>
-                                                                            <div className="col-12 col-md-5">
-                                                                                <select
-                                                                                    className="form-select form-select-sm"
-                                                                                    value={rule.variant_id || ""}
-                                                                                    onChange={(e) => updateBlueprintRule(rIdx, "variant_id", e.target.value)}
-                                                                                >
-                                                                                    <option value="">-- Pilih Modul Sumber Soal --</option>
-                                                                                    {course?.curriculum?.map((mod, mIdx) => (
-                                                                                        <option key={mod.variant_id || mod.id || mIdx} value={mod.variant_id || mod.id}>
-                                                                                            Modul {mIdx + 1}: {mod.title}
-                                                                                        </option>
-                                                                                    ))}
-                                                                                </select>
-                                                                            </div>
-                                                                            <div className="col-auto">
-                                                                                <span className="badge bg-teal-subtle text-teal border px-2 py-1" style={{ fontSize: "0.75rem" }}>
-                                                                                    <i className="fas fa-dice me-1"></i>{rule.question_count || (Math.max(1, (rule.end_num || 1) - (rule.start_num || 1) + 1))} Soal Acak
-                                                                                </span>
-                                                                            </div>
-                                                                            <div className="col-auto ms-auto">
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="btn btn-xs btn-outline-danger"
-                                                                                    onClick={() => removeBlueprintRule(rIdx)}
-                                                                                    title="Hapus Aturan Ini"
-                                                                                >
-                                                                                    <i className="fas fa-trash"></i>
-                                                                                </button>
-                                                                            </div>
+                                                                    <div key={rule.rule_id || rIdx} className="blueprint-rule-compact-row p-1.5 px-2 border rounded bg-white d-flex align-items-center gap-2 flex-wrap flex-sm-nowrap">
+                                                                        <span className="badge bg-secondary-subtle text-dark px-1.5 py-0.5" style={{ fontSize: "0.7rem", minWidth: "48px" }}>
+                                                                            Slot #{rIdx + 1}
+                                                                        </span>
+                                                                        <div className="d-flex align-items-center gap-1">
+                                                                            <span className="text-muted" style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>No.</span>
+                                                                            <input
+                                                                                type="number"
+                                                                                min="1"
+                                                                                className="form-control form-control-sm text-center py-0 px-1"
+                                                                                style={{ width: "48px", height: "26px", fontSize: "0.78rem" }}
+                                                                                value={rule.start_num || 1}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "start_num", e.target.value)}
+                                                                            />
+                                                                            <span className="text-muted">-</span>
+                                                                            <input
+                                                                                type="number"
+                                                                                min="1"
+                                                                                className="form-control form-control-sm text-center py-0 px-1"
+                                                                                style={{ width: "48px", height: "26px", fontSize: "0.78rem" }}
+                                                                                value={rule.end_num || 2}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "end_num", e.target.value)}
+                                                                            />
                                                                         </div>
+                                                                        <div className="flex-grow-1">
+                                                                            <select
+                                                                                className="form-select form-select-sm py-0 px-2"
+                                                                                style={{ height: "26px", fontSize: "0.76rem" }}
+                                                                                value={rule.source_quiz_id || rule.quiz_id || ""}
+                                                                                onChange={(e) => updateBlueprintRule(rIdx, "source_quiz_id", e.target.value)}
+                                                                            >
+                                                                                <option value="">-- Pilih Bank Kuis Asal --</option>
+                                                                                {candidateSourceQuizzes.map((qItem, qIdx) => (
+                                                                                    <option key={qItem.quiz_id || qItem.id || qIdx} value={qItem.quiz_id || qItem.id}>
+                                                                                        {qItem.title} ({qItem.total_questions || qItem.questions_count || qItem.questions?.length || 0} Soal di Bank)
+                                                                                    </option>
+                                                                                ))}
+                                                                            </select>
+                                                                        </div>
+                                                                        <span className="badge bg-teal-subtle text-teal border px-1.5 py-0.5 text-nowrap" style={{ fontSize: "0.7rem" }}>
+                                                                            <i className="fas fa-dice me-1"></i>{rule.question_count || (Math.max(1, (rule.end_num || 1) - (rule.start_num || 1) + 1))} Acak
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn btn-xs btn-outline-danger p-0 d-flex align-items-center justify-content-center"
+                                                                            style={{ width: "24px", height: "24px", minWidth: "24px" }}
+                                                                            onClick={() => removeBlueprintRule(rIdx)}
+                                                                            title="Hapus Aturan Ini"
+                                                                        >
+                                                                            <i className="fas fa-times" style={{ fontSize: "0.7rem" }}></i>
+                                                                        </button>
                                                                     </div>
                                                                 ))}
                                                             </div>
                                                         )}
                                                     </div>
                                                 )}
-
-                                                {/* Penyajian Pertanyaan */}
-                                                <div className="form-group mb-3">
-                                                    <label className="form-label fw-bold">Penyajian Pertanyaan *</label>
-                                                    <div className="quiz-option-grid">
-                                                        <label className={`quiz-option-card ${quizForm.presentation_mode === "ordered" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="presentation_mode"
-                                                                value="ordered"
-                                                                checked={quizForm.presentation_mode === "ordered"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, presentation_mode: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box ordered">
-                                                                <i className="fas fa-sort-numeric-down"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Sesuai Urutan</div>
-                                                                <div className="option-desc">Disajikan berurutan nomor 1, 2, 3...</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                        <label className={`quiz-option-card ${quizForm.presentation_mode === "random" ? "selected" : ""}`}>
-                                                            <input
-                                                                type="radio"
-                                                                name="presentation_mode"
-                                                                value="random"
-                                                                checked={quizForm.presentation_mode === "random"}
-                                                                onChange={(e) => setQuizForm({ ...quizForm, presentation_mode: e.target.value })}
-                                                                className="visually-hidden"
-                                                            />
-                                                            <div className="option-icon-box random">
-                                                                <i className="fas fa-random"></i>
-                                                            </div>
-                                                            <div className="option-text-box">
-                                                                <div className="option-title">Acak (Diacak)</div>
-                                                                <div className="option-desc">Urutan pertanyaan diacak untuk setiap peserta</div>
-                                                            </div>
-                                                            <div className="option-check">
-                                                                <i className="fas fa-check-circle"></i>
-                                                            </div>
-                                                        </label>
-                                                    </div>
-                                                </div>
-
-                                                <div className="form-group">
-                                                    <div className="form-check">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="form-check-input"
-                                                            id="isActive"
-                                                            checked={quizForm.is_active}
-                                                            onChange={(e) => setQuizForm({ ...quizForm, is_active: e.target.checked })}
-                                                        />
-                                                        <label className="form-check-label" htmlFor="isActive">
-                                                            Kuis Aktif (terlihat oleh peserta)
-                                                        </label>
-                                                    </div>
-                                                </div>
                                             </div>
-                                            <div className="modal-footer">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-secondary"
-                                                    onClick={() => {
-                                                        setShowQuizModal(false);
-                                                        resetQuizForm();
-                                                    }}
-                                                >
-                                                    Batalkan
-                                                </button>
-                                                <button
-                                                    type="submit"
-                                                    className="btn btn-update-course"
-                                                    disabled={isSubmitting}
-                                                >
-                                                    {isSubmitting && <span className="spinner-border spinner-border-sm me-2"></span>}
-                                                    {editingQuiz ? "Perbarui Kuis" : "Buat Kuis"}
-                                                </button>
+
+                                            {/* Modal Footer */}
+                                            <div className="quiz-modal-footer d-flex justify-content-between align-items-center">
+                                                <span className="text-muted d-none d-sm-inline" style={{ fontSize: "0.74rem" }}>
+                                                    <i className="fas fa-shield-alt text-teal me-1"></i>LMSetjen DPD RI &bull; Sistem Evaluasi
+                                                </span>
+                                                <div className="d-flex align-items-center gap-2 ms-auto">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-outline-secondary px-3"
+                                                        onClick={() => {
+                                                            setShowQuizModal(false);
+                                                            resetQuizForm();
+                                                        }}
+                                                    >
+                                                        Batalkan
+                                                    </button>
+                                                    <button
+                                                        type="submit"
+                                                        className="btn btn-sm btn-update-course px-3 d-inline-flex align-items-center gap-1"
+                                                        disabled={isSubmitting}
+                                                    >
+                                                        {isSubmitting && <span className="spinner-border spinner-border-sm me-1"></span>}
+                                                        <i className="fas fa-save me-1"></i>
+                                                        {editingQuiz ? "Perbarui Kuis" : "Simpan Kuis"}
+                                                    </button>
+                                                </div>
                                             </div>
                                         </form>
                                     </div>
@@ -2736,24 +3704,97 @@ function CourseQuiz() {
 
                                         <div className="modal-body">
                                             {/* Quick Guide & Download Template Banner */}
-                                            <div className="quiz-import-guide-banner mb-3">
-                                                <div className="d-flex align-items-center justify-content-between gap-3">
+                                            <div className="quiz-import-guide-banner mb-3 p-3 rounded border">
+                                                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
                                                     <div className="d-flex align-items-center gap-2 flex-grow-1">
                                                         <i className="fas fa-lightbulb text-warning fs-5 flex-shrink-0"></i>
-                                                        <span className="small text-secondary mb-0">
-                                                            Format file: <strong>CSV (.csv)</strong> atau <strong>JSON (.json)</strong>. Kolom: Pertanyaan, Pilihan A-E, Kunci Jawaban.
-                                                        </span>
+                                                        <div>
+                                                            <div className="fw-semibold text-dark" style={{ fontSize: "0.82rem" }}>
+                                                                Mendukung Pilihan Dinamis (2 - 8 Opsi) &amp; Bank Soal Modul
+                                                            </div>
+                                                            <div className="text-muted" style={{ fontSize: "0.74rem" }}>
+                                                                Format file: <strong>CSV (.csv)</strong> atau <strong>JSON (.json)</strong>. Anda dapat mengunduh template contoh di samping.
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-sm btn-outline-teal d-inline-flex align-items-center gap-1 flex-shrink-0 text-nowrap ms-auto"
-                                                        onClick={handleExportTemplate}
-                                                        title="Download file contoh CSV yang siap diisi"
-                                                    >
-                                                        <i className="fas fa-download"></i>
-                                                        <span>Unduh Template CSV</span>
-                                                    </button>
+                                                    <div className="d-flex align-items-center gap-2 ms-auto">
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                                                            style={{ fontSize: "0.76rem" }}
+                                                            onClick={() => setShowImportFormatGuide(!showImportFormatGuide)}
+                                                            title="Lihat petunjuk dan format kolom CSV"
+                                                        >
+                                                            <i className={`fas ${showImportFormatGuide ? "fa-chevron-up" : "fa-info-circle"} me-1`}></i>
+                                                            <span>{showImportFormatGuide ? "Tutup Panduan" : "Panduan Kolom"}</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-teal d-inline-flex align-items-center gap-1 text-nowrap"
+                                                            style={{ fontSize: "0.76rem" }}
+                                                            onClick={handleExportTemplate}
+                                                            title="Download file contoh CSV lengkap yang siap diisi"
+                                                        >
+                                                            <i className="fas fa-download"></i>
+                                                            <span>Unduh Template CSV</span>
+                                                        </button>
+                                                    </div>
                                                 </div>
+
+                                                {/* Collapsible Format Guide Table */}
+                                                {showImportFormatGuide && (
+                                                    <div className="mt-3 pt-2 border-top">
+                                                        <h6 className="fw-bold text-dark mb-2" style={{ fontSize: "0.78rem" }}>
+                                                            <i className="fas fa-table text-teal me-1"></i>Format Kolom Template CSV / Excel:
+                                                        </h6>
+                                                        <div className="table-responsive">
+                                                            <table className="table table-sm table-bordered mb-2 bg-white" style={{ fontSize: "0.72rem" }}>
+                                                                <thead className="table-light">
+                                                                    <tr>
+                                                                        <th>Nama Kolom</th>
+                                                                        <th>Sifat</th>
+                                                                        <th>Keterangan &amp; Contoh Pengisian</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    <tr>
+                                                                        <td><strong>No</strong></td>
+                                                                        <td><span className="badge bg-secondary-subtle text-dark">Opsional</span></td>
+                                                                        <td>Nomor urut pertanyaan (contoh: <code>1</code>, <code>2</code>, <code>3</code>).</td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>Pertanyaan</strong></td>
+                                                                        <td><span className="badge bg-danger-subtle text-danger">Wajib</span></td>
+                                                                        <td>Teks butir soal pertanyaan kuis.</td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>Modul Asal</strong></td>
+                                                                        <td><span className="badge bg-teal-subtle text-teal">Fitur Baru</span></td>
+                                                                        <td>Nomor modul kurikulum (contoh: ketik <code>1</code> untuk Modul 1, <code>2</code> untuk Modul 2). Digunakan Bank Soal Modul &amp; Pre/Post-Test.</td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>Pilihan A, B, C, D, E</strong></td>
+                                                                        <td><span className="badge bg-danger-subtle text-danger">Min. 2</span></td>
+                                                                        <td>Teks pilihan jawaban. Cukup isi pilihan yang dibutuhkan (misal: isi A &amp; B saja untuk Benar/Salah, A-D untuk 4 opsi, A-E untuk 5 opsi). Mendukung hingga Pilihan H.</td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>Kunci Jawaban</strong></td>
+                                                                        <td><span className="badge bg-danger-subtle text-danger">Wajib</span></td>
+                                                                        <td>Huruf kunci jawaban yang benar (contoh: <code>A</code>, <code>B</code>, <code>C</code>, dst.).</td>
+                                                                    </tr>
+                                                                    <tr>
+                                                                        <td><strong>Bobot Poin</strong></td>
+                                                                        <td><span className="badge bg-secondary-subtle text-dark">Opsional</span></td>
+                                                                        <td>Poin untuk kunci jawaban (contoh: <code>10</code> atau <code>5</code>). Jika dikosongkan, default bernilai 10.</td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                        <small className="text-muted d-block" style={{ fontSize: "0.7rem" }}>
+                                                            * <em>Tips:</em> Simpan file dalam format <strong>CSV (Comma Delimited / UTF-8)</strong> melalui Microsoft Excel atau Google Sheets.
+                                                        </small>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Target Quiz Selection */}
@@ -2900,6 +3941,28 @@ function CourseQuiz() {
                                                                         #{q.rowNumber}
                                                                     </span>
                                                                     <div className="flex-grow-1">
+                                                                        <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                                                            {q.variant_title && (
+                                                                                <span className="badge bg-teal-subtle text-teal border px-1.5 py-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                                    <i className="fas fa-layer-group me-1"></i>Modul: {q.variant_title}
+                                                                                </span>
+                                                                            )}
+                                                                            {q.isValid && (
+                                                                                <>
+                                                                                    <span className="badge bg-light text-muted border px-1.5 py-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                                        {q.choices.length} Pilihan (A - {String.fromCharCode(64 + q.choices.length)})
+                                                                                    </span>
+                                                                                    <span className="badge bg-success-subtle text-success border border-success-subtle px-1.5 py-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                                        <i className="fas fa-check me-1"></i>Kunci: {q.rawKey}
+                                                                                    </span>
+                                                                                    {q.point_weight > 0 && (
+                                                                                        <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5" style={{ fontSize: "0.68rem" }}>
+                                                                                            {formatScoreValue(q.point_weight)} Poin
+                                                                                        </span>
+                                                                                    )}
+                                                                                </>
+                                                                            )}
+                                                                        </div>
                                                                         <p className="mb-1 fw-semibold import-q-text">{q.question_text || <em>(Teks Pertanyaan Kosong)</em>}</p>
                                                                         {q.isValid ? (
                                                                             <div className="import-choices-preview d-flex flex-wrap gap-1 mt-1">

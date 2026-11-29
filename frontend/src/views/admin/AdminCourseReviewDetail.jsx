@@ -320,7 +320,7 @@ function AdminCourseReviewDetail() {
         sections.forEach((sec) => {
             const items = sec.variant_items || sec.items || [];
             items.forEach((item) => {
-                const isItemQuiz = item.item_type === "quiz" || Boolean(item.quiz_id) || Boolean(item.quiz) || Boolean(item.quiz_detail);
+                const isItemQuiz = item.item_type === "quiz" || item.item_type === "pre_test" || item.item_type === "post_test" || Boolean(item.quiz_id) || Boolean(item.quiz) || Boolean(item.quiz_detail);
                 if (isItemQuiz) {
                     curriculumQuizzesCount++;
                     return;
@@ -952,7 +952,7 @@ function AdminCourseReviewDetail() {
                                                 let secQuizzes = 0;
 
                                                 items.forEach((it) => {
-                                                    const isItQuiz = it.item_type === "quiz" || Boolean(it.quiz_id) || Boolean(it.quiz) || Boolean(it.quiz_detail);
+                                                    const isItQuiz = it.item_type === "quiz" || it.item_type === "pre_test" || it.item_type === "post_test" || Boolean(it.quiz_id) || Boolean(it.quiz) || Boolean(it.quiz_detail);
                                                     if (isItQuiz) {
                                                         secQuizzes++;
                                                     } else {
@@ -1001,7 +1001,7 @@ function AdminCourseReviewDetail() {
                                                                         {items.map((lecture, lIdx) => {
                                                                             const lectureId = lecture.variant_item_id || lecture.id || `lec-${lIdx}`;
                                                                             const isPreviewOpen = !!expandedLecturePreview[lectureId];
-                                                                            const isQuiz = lecture.item_type === "quiz" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz) || Boolean(lecture.quiz_detail);
+                                                                            const isQuiz = lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz) || Boolean(lecture.quiz_detail);
 
                                                                             const quizTargetId = lecture.quiz_id ||
                                                                                 (lecture.quiz && typeof lecture.quiz === 'object' ? (lecture.quiz.quiz_id || lecture.quiz.id) : lecture.quiz) ||
@@ -1101,7 +1101,7 @@ function AdminCourseReviewDetail() {
                                                                                                     </span>
                                                                                                     {targetQuiz?.passing_score && (
                                                                                                         <span className="badge bg-light text-secondary border small py-1" title="Nilai Kelulusan Minimum">
-                                                                                                            <i className="fas fa-award text-success me-1"></i> Min: {targetQuiz.passing_score}%
+                                                                                                            <i className="fas fa-award text-success me-1"></i> Min Skor: {Number(targetQuiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1')}
                                                                                                         </span>
                                                                                                     )}
                                                                                                     {targetQuiz?.duration_minutes ? (

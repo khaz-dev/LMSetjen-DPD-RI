@@ -10,6 +10,13 @@ import PptxRenderer from "../../components/Common/PptxRenderer";
 import PdfRenderer from "../../components/Common/PdfRenderer";
 import "./InstructorCoursePreview.css";
 
+const formatScoreValue = (val) => {
+    if (val === undefined || val === null || val === "") return "70";
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
+};
+
 /**
  * Instructor Course Preview Page
  * Compact, modern, and eye-catching course preview for instructors
@@ -565,8 +572,8 @@ function InstructorCoursePreview() {
                                                     const sectionId = section.id || section.variant_id || `section-${idx}`;
                                                     const items = section.items || section.variant_items || [];
                                                     const isExpanded = !!expandedSections[sectionId];
-                                                    const sectionLectures = items.filter(it => it.item_type !== 'quiz' && !it.quiz_id && !it.quiz).length;
-                                                    const sectionQuizzes = items.filter(it => it.item_type === 'quiz' || it.quiz_id || it.quiz).length;
+                                                    const sectionLectures = items.filter(it => it.item_type !== 'quiz' && it.item_type !== 'pre_test' && it.item_type !== 'post_test' && !it.quiz_id && !it.quiz).length;
+                                                    const sectionQuizzes = items.filter(it => it.item_type === 'quiz' || it.item_type === 'pre_test' || it.item_type === 'post_test' || it.quiz_id || it.quiz).length;
 
                                                     return (
                                                         <div key={sectionId} className={`icp-section-block ${isExpanded ? 'is-open' : ''}`}>
@@ -597,7 +604,7 @@ function InstructorCoursePreview() {
                                                                         <div className="icp-lecture-group">
                                                                             {items.map((lecture, lIdx) => {
                                                                                 const lectureId = lecture.id || lecture.variant_item_id || `lec-${idx}-${lIdx}`;
-                                                                                const isQuiz = lecture.item_type === "quiz" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz);
+                                                                                const isQuiz = lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz);
                                                                                 const targetQuiz = isQuiz ? ((course.quizzes || []).find(q => String(q.quiz_id) === String(lecture.quiz_id || (typeof lecture.quiz === 'object' ? lecture.quiz.quiz_id : lecture.quiz))) || lecture.quiz_detail) : null;
                                                                                 const rawFile = lecture.file || lecture.youtubeLink || lecture.gdriveLink || lecture.uploadedFile || "";
                                                                                 const fileUrl = rawFile.startsWith("http") || rawFile.startsWith("blob:") || rawFile.startsWith("data:")
@@ -661,7 +668,7 @@ function InstructorCoursePreview() {
                                                                                                             </span>
                                                                                                             <span className="icp-pill-micro pill-passing">
                                                                                                                 <i className="fas fa-award me-1"></i>
-                                                                                                                Passing: {targetQuiz?.passing_score || 70}%
+                                                                                                                Min Skor: {targetQuiz?.passing_score !== undefined ? formatScoreValue(targetQuiz.passing_score) : 70}
                                                                                                             </span>
                                                                                                             {targetQuiz?.duration_minutes ? (
                                                                                                                 <span className="icp-pill-micro pill-time">
@@ -888,7 +895,7 @@ function InstructorCoursePreview() {
                                                                     <span>&bull;</span>
                                                                     <span><i className="fas fa-question-circle me-1 text-danger"></i>{prePostQuiz.questions?.length || prePostQuiz.total_questions || prePostQuiz.question_count || 0} Soal</span>
                                                                     <span>&bull;</span>
-                                                                    <span className="text-danger fw-semibold"><i className="fas fa-award me-1"></i>Passing Grade: 70%</span>
+                                                                    <span className="text-danger fw-semibold"><i className="fas fa-award me-1"></i>Min Skor: {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}</span>
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -999,7 +1006,7 @@ function InstructorCoursePreview() {
                                                                         <div className="alert alert-light border rounded-2 p-2 mx-3 mt-2 mb-2 d-flex align-items-center gap-2 small text-secondary" style={{ backgroundColor: '#f8fafc', borderLeft: '4px solid #059669' }}>
                                                                             <i className="fas fa-info-circle text-success fs-5"></i>
                                                                             <div>
-                                                                                <strong>Kuis Terpadu Pre-Test & Post-Test:</strong> Soal pada kuis ini digunakan sebagai <em>Pre-Test Diagnostik</em> di awal kursus (tanpa passing grade) serta sebagai <em>Post-Test Evaluasi Akhir</em> setelah seluruh materi tuntas (passing grade 70%).
+                                                                                <strong>Kuis Terpadu Pre-Test & Post-Test:</strong> Soal pada kuis ini digunakan sebagai <em>Pre-Test Diagnostik</em> di awal kursus (tanpa syarat skor lulus) serta sebagai <em>Post-Test Evaluasi Akhir</em> setelah seluruh materi tuntas (skor kelulusan minimal {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}).
                                                                             </div>
                                                                         </div>
                                                                     )}

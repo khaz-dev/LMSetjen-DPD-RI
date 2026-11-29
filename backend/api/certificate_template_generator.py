@@ -69,6 +69,7 @@ def create_default_certificate_pptx(config=None, course=None):
             if active_config.signatory_sub_title: cfg_data['signatory_sub_title'] = active_config.signatory_sub_title
             if active_config.signatory_name: cfg_data['signatory_name'] = active_config.signatory_name
             if active_config.signatory_nip: cfg_data['signatory_nip'] = active_config.signatory_nip
+            if hasattr(active_config, 'show_predicate'): cfg_data['show_predicate'] = active_config.show_predicate
     except Exception:
         pass
 
@@ -280,7 +281,11 @@ def create_default_certificate_pptx(config=None, course=None):
     pb2.alignment = PP_ALIGN.CENTER
 
     pb3 = tf_b.add_paragraph()
-    pb3.text = '[ Beban Belajar: {{TOTAL_JP}} Jam Pelatihan (JP)  |  Kategori: {{KATEGORI_KURSUS}}  |  Predikat: Lulus Memuaskan ]'
+    show_pred = cfg_data.get('show_predicate', True)
+    if show_pred:
+        pb3.text = '[ Beban Belajar: {{TOTAL_JP}} Jam Pelatihan (JP)  |  Kategori: {{KATEGORI_KURSUS}}  |  Predikat: {{PREDIKAT}} ]'
+    else:
+        pb3.text = '[ Beban Belajar: {{TOTAL_JP}} Jam Pelatihan (JP)  |  Kategori: {{KATEGORI_KURSUS}} ]'
     pb3.font.name = 'Arial'
     pb3.font.size = Pt(9)
     pb3.font.bold = True
@@ -465,7 +470,7 @@ def inspect_pptx_placeholders(file_path):
     """
     known_placeholders = [
         '{{NAMA_SISWA}}', '{{JUDUL_KURSUS}}', '{{NOMOR_SERTIFIKAT}}',
-        '{{TANGGAL_LULUS}}', '{{TOTAL_JP}}', '{{NAMA_INSTRUKTUR}}', '{{KODE_QR}}',
+        '{{TANGGAL_LULUS}}', '{{TOTAL_JP}}', '{{PREDIKAT}}', '{{NAMA_INSTRUKTUR}}', '{{KODE_QR}}',
         '{{NIP_PEGAWAI}}', '{{NIP_SISWA}}', '{{JABATAN_PEGAWAI}}', '{{UNIT_KERJA}}',
         '{{JABATAN_PENANDATANGAN}}', '{{NIP_PENANDATANGAN}}'
     ]

@@ -1179,9 +1179,10 @@
     z-index: 2147483647 !important;
     backdrop-filter: blur(6px) !important;
     -webkit-backdrop-filter: blur(6px) !important;
-    padding: 1rem !important;
+    padding: 1.25rem 1rem !important;
     margin: 0 !important;
-    overflow-y: auto !important;
+    overflow: hidden !important; /* Mencegah scroll di luar modal */
+    overscroll-behavior: contain !important;
     box-sizing: border-box !important;
     animation: quizModalFadeIn 0.2s ease-out;
 }
@@ -1196,21 +1197,21 @@
     border-radius: 16px;
     box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.05);
     width: 100%;
-    max-width: 590px;
-    max-height: 92vh;
+    max-width: 630px;
+    max-height: calc(100vh - 2.5rem) !important;
+    height: auto;
     margin: auto !important;
     position: relative !important;
     z-index: 2147483647 !important;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
     animation: quizModalZoomIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    position: relative;
     border: 1px solid rgba(255, 255, 255, 0.8);
 }
 
 .quiz-modal-large {
-    max-width: 780px;
+    max-width: 840px !important;
 }
 
 @keyframes quizModalZoomIn {
@@ -1230,11 +1231,12 @@
     background: linear-gradient(135deg, #0f766e 0%, #115e59 55%, #1e293b 100%) !important;
     color: #ffffff !important;
     padding: 0.85rem 1.25rem !important;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
     position: relative;
+    flex-shrink: 0 !important;
 }
 
 .quiz-modal-icon-badge {
@@ -1299,7 +1301,10 @@
 .quiz-modal .quiz-modal-body {
     padding: 1rem 1.25rem 0.85rem !important;
     overflow-y: auto !important;
-    max-height: calc(92vh - 120px) !important;
+    overscroll-behavior: contain !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     background: #ffffff;
 }
 
@@ -1320,6 +1325,87 @@
 .quiz-modal .modal-body::-webkit-scrollbar-thumb:hover,
 .quiz-modal-body::-webkit-scrollbar-thumb:hover {
     background: #94a3b8;
+}
+
+/* Segmented Radio Control */
+.quiz-segmented-control {
+    display: flex;
+    background: #f1f5f9;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+    width: 100%;
+}
+
+.quiz-segment-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #64748b;
+    font-size: 0.775rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    white-space: nowrap;
+    text-align: center;
+    user-select: none;
+    line-height: 1.2;
+}
+
+.quiz-segment-btn:hover {
+    color: #0f766e;
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.quiz-segment-btn.active {
+    background: #ffffff;
+    color: #0f766e;
+    border-color: rgba(15, 118, 110, 0.25);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    font-weight: 700;
+}
+
+.quiz-compact-label {
+    display: flex;
+    align-items: center;
+    font-size: 0.775rem;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 0.25rem;
+    letter-spacing: -0.01em;
+}
+
+/* Compact Bank Soal Box */
+.bank-soal-compact-box {
+    background: linear-gradient(135deg, #f0fdfa 0%, #f7fee7 100%);
+    border: 1.5px solid #99f6e4 !important;
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(13, 148, 136, 0.06);
+}
+
+/* Compact Blueprint Box */
+.blueprint-compact-box {
+    background: #f8fafc;
+    border: 1.5px dashed #cbd5e1 !important;
+    border-radius: 10px;
+}
+
+.blueprint-rule-compact-row {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    transition: all 0.2s ease;
+}
+
+.blueprint-rule-compact-row:hover {
+    border-color: #0d9488;
+    box-shadow: 0 1px 4px rgba(13, 148, 136, 0.1);
 }
 
 /* Modal Fields & Labels */
@@ -1668,6 +1754,7 @@
     justify-content: flex-end !important;
     align-items: center !important;
     gap: 0.6rem !important;
+    flex-shrink: 0 !important;
 }
 
 .btn-quiz-cancel {
@@ -2123,6 +2210,45 @@
     display: inline-flex !important;
     align-items: center !important;
     animation: fadeIn 0.2s ease-in;
+}
+
+/* Button Remove Choice */
+.btn-remove-choice {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 6px !important;
+    color: #ef4444 !important;
+    border: 1px solid #fee2e2 !important;
+    background: #fef2f2 !important;
+    font-size: 0.72rem !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.btn-remove-choice:hover {
+    background: #ef4444 !important;
+    color: #ffffff !important;
+    border-color: #dc2626 !important;
+    transform: scale(1.08);
+    box-shadow: 0 2px 5px rgba(239, 68, 68, 0.25) !important;
+}
+
+.btn-teal {
+    background-color: #0f766e !important;
+    border-color: #0f766e !important;
+    color: #ffffff !important;
+}
+
+.btn-teal:hover {
+    background-color: #115e59 !important;
+    border-color: #115e59 !important;
+    color: #ffffff !important;
 }
 
 /* Question Form Footer */
@@ -3511,6 +3637,12 @@
     border-radius: 12px;
 }
 
+.bank-soal-config-box {
+    background: #f0fdfa;
+    border: 1.5px dashed #99f6e4 !important;
+    border-radius: 12px;
+}
+
 .blueprint-rule-row {
     background: #ffffff;
     border: 1px solid #e2e8f0;
@@ -3521,6 +3653,51 @@
 .blueprint-rule-row:hover {
     border-color: #0d9488;
     box-shadow: 0 2px 8px rgba(13, 148, 136, 0.08);
+}
+
+/* ==========================================================================
+   QUIZ DESCRIPTION & INSTRUCTION FORMATTING (LMSetjen DPD RI)
+   ========================================================================== */
+
+.quiz-desc-editor-container textarea:focus {
+    border-color: #0d9488 !important;
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.15) !important;
+}
+
+.quiz-desc-list {
+    margin-bottom: 0.5rem;
+}
+
+.quiz-desc-list.numbered-list {
+    list-style-type: decimal;
+}
+
+.quiz-desc-list.bullet-list {
+    list-style-type: disc;
+}
+
+.quiz-desc-list li {
+    margin-bottom: 0.25rem;
+}
+
+.quiz-desc-callout {
+    background-color: rgba(13, 148, 136, 0.08) !important;
+    border-left: 3.5px solid #0d9488 !important;
+}
+
+.quiz-desc-code {
+    background-color: #f1f5f9;
+    color: #0f766e;
+    padding: 0.1rem 0.35rem;
+    border-radius: 4px;
+    font-size: 0.82em;
+    font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.quiz-desc-preview-body {
+    font-size: 0.88rem;
+    line-height: 1.65;
+    color: #334155;
 }
 
 

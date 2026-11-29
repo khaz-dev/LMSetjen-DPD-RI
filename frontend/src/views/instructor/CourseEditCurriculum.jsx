@@ -1,5 +1,5 @@
 // React imports
-import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams, useNavigate } from "react-router-dom";
 
@@ -33,6 +33,13 @@ import Sidebar from "./Partials/Sidebar";
 import Header from "./Partials/Header";
 import MinimalLoader from "./Partials/MinimalLoader";
 import BaseHeader from "../partials/BaseHeader";
+
+const formatScoreValue = (val) => {
+    if (val === undefined || val === null || val === "") return "70";
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
+};
 import Footer from "../partials/Footer";
 import WorkflowStepper from "../../components/WorkflowStepper";
 import LessonCompletionQuestionEditor from "../../components/CourseEdit/LessonCompletionQuestionEditor"; // ✨ PHASE 4.143
@@ -604,6 +611,11 @@ function SortableSection({
     addLesson,
     addScormLesson,
     addQuiz,
+    addPreTest,
+    addPostTest,
+    prePostQuiz,
+    embeddedPreTestItem,
+    embeddedPostTestItem,
     children
 }) {
     const {
@@ -788,6 +800,32 @@ function SortableSection({
                             <i className="fas fa-clipboard-check small"></i>
                             <span>Sisipkan Kuis</span>
                         </button>
+                        {prePostQuiz && !embeddedPreTestItem && (
+                            <button
+                                type="button"
+                                className="btn btn-outline-success btn-sm px-3 py-1 fw-semibold d-inline-flex align-items-center shadow-sm"
+                                style={{ gap: "8px" }}
+                                onClick={() => addPreTest && addPreTest(variantIndex)}
+                                disabled={uiState.isSubmitting}
+                                title="Sisipkan Pre-Test Diagnostik ke bagian ini"
+                            >
+                                <i className="fas fa-clipboard-check text-success small"></i>
+                                <span>Sisipkan Pre-Test</span>
+                            </button>
+                        )}
+                        {prePostQuiz && !embeddedPostTestItem && (
+                            <button
+                                type="button"
+                                className="btn btn-outline-danger btn-sm px-3 py-1 fw-semibold d-inline-flex align-items-center shadow-sm"
+                                style={{ gap: "8px" }}
+                                onClick={() => addPostTest && addPostTest(variantIndex)}
+                                disabled={uiState.isSubmitting}
+                                title="Sisipkan Post-Test Evaluasi Akhir ke bagian ini"
+                            >
+                                <i className="fas fa-award text-danger small"></i>
+                                <span>Sisipkan Post-Test</span>
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
@@ -1404,10 +1442,17 @@ function SortableLessonItem({
     onOpenScormLibrary,
     courseQuizzes = [],
     availableScormModules = [],
-    setAvailableScormModules
+    setAvailableScormModules,
+    moveItemToSection,
+    prePostQuiz,
+    param
 }) {
-    const isItemQuiz = item?.item_type === 'quiz' || Boolean(item?.quiz_id);
-    const isItemScorm = !isItemQuiz && (
+    const routeParams = useParams();
+    const currentCourseId = course?.id || course?.course_id || param?.course_id || routeParams?.course_id;
+    const isItemPreTest = item?.item_type === 'pre_test';
+    const isItemPostTest = item?.item_type === 'post_test';
+    const isItemQuiz = !isItemPreTest && !isItemPostTest && (item?.item_type === 'quiz' || Boolean(item?.quiz_id));
+    const isItemScorm = !isItemPreTest && !isItemPostTest && !isItemQuiz && (
         Boolean(item?.learning_module_id) ||
         Boolean(item?.learning_module_info) ||
         item?.file_type === 'scorm' ||
@@ -1434,9 +1479,13 @@ function SortableLessonItem({
         variants.forEach((v, vIdx) => {
             (v.items || []).forEach((it, iIdx) => {
                 if (vIdx === variantIndex && iIdx === itemIndex) return; // skip self
-                const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (it.quiz || null));
-                if (qId) {
-                    usedQuizIds.add(String(qId));
+                if (it.item_type === 'pre_test' || it.item_type === 'post_test') {
+                    usedQuizIds.add(`${it.quiz_id}_${it.item_type}`);
+                } else {
+                    const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (it.quiz || null));
+                    if (qId) {
+                        usedQuizIds.add(String(qId));
+                    }
                 }
             });
         });
@@ -1682,10 +1731,10 @@ function SortableLessonItem({
         <div
             ref={setNodeRef}
             style={style}
-            className={`curriculum-item-card-enhanced ${isItemQuiz ? 'is-quiz' : isItemH5p ? 'is-h5p is-scorm' : isItemScorm ? 'is-scorm' : 'is-media'} ${isDragging ? 'dragging' : ''}`}
+            className={`curriculum-item-card-enhanced ${isItemPreTest ? 'is-pre-test' : isItemPostTest ? 'is-post-test' : isItemQuiz ? 'is-quiz' : isItemH5p ? 'is-h5p is-scorm' : isItemScorm ? 'is-scorm' : 'is-media'} ${isDragging ? 'dragging' : ''}`}
         >
             {/* Header: Compact, Sleek, Eye-Catching */}
-            <div className={`curriculum-item-header-enhanced ${isItemQuiz ? 'quiz-header' : isItemH5p ? 'h5p-header' : isItemScorm ? 'scorm-header' : ''}`}>
+            <div className={`curriculum-item-header-enhanced ${isItemPreTest ? 'pre-test-header' : isItemPostTest ? 'post-test-header' : isItemQuiz ? 'quiz-header' : isItemH5p ? 'h5p-header' : isItemScorm ? 'scorm-header' : ''}`}>
                 <div className="d-flex align-items-center justify-content-between">
                     <div className="d-flex align-items-center gap-1 flex-wrap flex-grow-1 overflow-hidden me-2">
                         {/* Drag Handle */}
@@ -1722,21 +1771,41 @@ function SortableLessonItem({
                         </div>
 
                         {/* Number Badge */}
-                        <span className={`lesson-number-badge ${isItemQuiz ? 'bg-warning-subtle text-dark border-warning' : ''}`}>
-                            <i className={`fas ${isItemQuiz ? 'fa-clipboard-check text-warning' :
-                                isItemH5p ? 'fa-puzzle-piece text-primary' :
-                                    isItemScorm ? 'fa-cube text-teal' :
-                                        isItemAudio ? 'fa-headphones text-info' :
-                                            isItemPpt ? 'fa-file-powerpoint text-warning' :
-                                                isItemPdf ? 'fa-file-pdf text-danger' :
-                                                    isItemWord ? 'fa-file-word text-primary' :
-                                                        isItemWebLink ? 'fa-link text-secondary' :
-                                                            'fa-play-circle text-teal'
-                                } me-1`}></i>
-                            {isItemQuiz ? `Kuis ${itemIndex + 1}` : `Pelajaran ${itemIndex + 1}`}
-                        </span>
+                        {isItemPreTest ? (
+                            <span className="lesson-number-badge bg-success text-white border-0 fw-bold px-2 py-0">
+                                <i className="fas fa-clipboard-check me-1"></i>Pre-Test
+                            </span>
+                        ) : isItemPostTest ? (
+                            <span className="lesson-number-badge bg-danger text-white border-0 fw-bold px-2 py-0">
+                                <i className="fas fa-award me-1"></i>Post-Test
+                            </span>
+                        ) : (
+                            <span className={`lesson-number-badge ${isItemQuiz ? 'bg-warning-subtle text-dark border-warning' : ''}`}>
+                                <i className={`fas ${isItemQuiz ? 'fa-clipboard-check text-warning' :
+                                    isItemH5p ? 'fa-puzzle-piece text-primary' :
+                                        isItemScorm ? 'fa-cube text-teal' :
+                                            isItemAudio ? 'fa-headphones text-info' :
+                                                isItemPpt ? 'fa-file-powerpoint text-warning' :
+                                                    isItemPdf ? 'fa-file-pdf text-danger' :
+                                                        isItemWord ? 'fa-file-word text-primary' :
+                                                            isItemWebLink ? 'fa-link text-secondary' :
+                                                                'fa-play-circle text-teal'
+                                    } me-1`}></i>
+                                {isItemQuiz ? `Kuis ${itemIndex + 1}` : `Pelajaran ${itemIndex + 1}`}
+                            </span>
+                        )}
 
                         {/* Format Badges */}
+                        {isItemPreTest && (
+                            <span className="badge bg-success-subtle text-success border border-success-subtle shadow-xs d-inline-flex align-items-center">
+                                <i className="fas fa-check-circle me-1"></i>Diagnostik
+                            </span>
+                        )}
+                        {isItemPostTest && (
+                            <span className="badge bg-danger-subtle text-danger border border-danger-subtle shadow-xs d-inline-flex align-items-center">
+                                <i className="fas fa-lock me-1"></i>Evaluasi Akhir
+                            </span>
+                        )}
                         {isItemScorm && (
                             <>
                                 <span className={`badge ${isItemH5p ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'badge-scorm-pill'} shadow-xs d-inline-flex align-items-center`}>
@@ -1793,25 +1862,126 @@ function SortableLessonItem({
                         </span>
                     </div>
 
-                    {/* Delete Action Button */}
-                    {variant.items.length > 1 && (
-                        <button
-                            type="button"
-                            className="btn btn-danger btn-sm py-0 px-2"
-                            style={{ fontSize: "0.72rem" }}
-                            onClick={() => removeLesson(variantIndex, itemIndex, variant?.variant_id, item?.variant_item_id)}
-                            disabled={uiState.isSubmitting}
-                            title="Hapus materi pelajaran ini"
-                        >
-                            <i className="fas fa-times me-1"></i>Hapus
-                        </button>
-                    )}
+                    <div className="d-flex align-items-center gap-1">
+                        {/* Section switcher for moving between sections */}
+                        {variants && variants.length > 1 && (
+                            <div className="dropdown d-inline-block">
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-secondary btn-sm py-0 px-2 dropdown-toggle shadow-xs d-inline-flex align-items-center gap-1"
+                                    data-bs-toggle="dropdown"
+                                    aria-expanded="false"
+                                    style={{ fontSize: "0.72rem", height: "22px" }}
+                                    title="Pindahkan item ini ke bagian lain"
+                                >
+                                    <i className="fas fa-exchange-alt"></i>
+                                    <span>Pindah Bagian</span>
+                                </button>
+                                <ul className="dropdown-menu dropdown-menu-end shadow" style={{ fontSize: "0.8rem", minWidth: "180px" }}>
+                                    <li className="dropdown-header small text-muted">Pindahkan ke:</li>
+                                    {variants.map((v, vIdx) => (
+                                        <li key={vIdx}>
+                                            <button
+                                                type="button"
+                                                className={`dropdown-item ${vIdx === variantIndex ? 'active fw-bold' : ''}`}
+                                                onClick={() => moveItemToSection && moveItemToSection(variantIndex, itemIndex, vIdx)}
+                                                disabled={vIdx === variantIndex}
+                                            >
+                                                <i className={`fas ${vIdx === variantIndex ? 'fa-check me-2' : 'fa-folder me-2 text-teal'}`}></i>
+                                                Bagian {vIdx + 1}: {v.title || `Bagian ${vIdx + 1}`}
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+
+                        {/* Delete / Remove Action Button */}
+                        {(variant.items.length > 1 || isItemPreTest || isItemPostTest) && (
+                            <button
+                                type="button"
+                                className="btn btn-danger btn-sm py-0 px-2"
+                                style={{ fontSize: "0.72rem", height: "22px" }}
+                                onClick={() => removeLesson(variantIndex, itemIndex, variant?.variant_id, item?.variant_item_id)}
+                                disabled={uiState.isSubmitting}
+                                title={isItemPreTest ? "Keluarkan Pre-Test dari bagian ini" : isItemPostTest ? "Keluarkan Post-Test dari bagian ini" : "Hapus materi pelajaran ini"}
+                            >
+                                <i className="fas fa-times me-1"></i>{isItemPreTest || isItemPostTest ? "Keluarkan" : "Hapus"}
+                            </button>
+                        )}
+                    </div>
                 </div>
             </div>
 
             {/* Content Body: Compact & Zero Dead White Space */}
             <div className="curriculum-item-content-enhanced">
-                {isItemQuiz ? (
+                {isItemPreTest ? (
+                    <div className="p-3 bg-white rounded-3 border" style={{ borderLeft: '4px solid #10b981' }}>
+                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div className="d-flex align-items-center gap-3">
+                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                    <i className="fas fa-clipboard-check"></i>
+                                </div>
+                                <div>
+                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                        <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '10px' }}>PRE-TEST DIAGNOSTIK</span>
+                                        <h6 className="mb-0 fw-bold text-dark">{item.title || "Pre-Test Diagnostik"}</h6>
+                                    </div>
+                                    <p className="mb-0 small text-muted">
+                                        <strong className="text-dark">{prePostQuiz?.title || item.title}</strong> &bull; {prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Bagian {variantIndex + 1}</span>
+                                    </p>
+                                    <small className="text-secondary mt-1 d-block" style={{ fontSize: '11px' }}>
+                                        <i className="fas fa-info-circle text-success me-1"></i>
+                                        Peserta dapat mempelajari materi sebelum posisi ini, dan harus menyelesaikan Pre-test ini untuk membuka materi setelahnya.
+                                    </small>
+                                </div>
+                            </div>
+                            <div>
+                                <Link
+                                    to={`/instructor/edit-course/${currentCourseId}/quiz/`}
+                                    className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                    style={{ borderRadius: '8px' }}
+                                >
+                                    <i className="fas fa-cog"></i>
+                                    <span>Kelola Soal Pre-Test</span>
+                                </Link>
+                            </div>
+                        </div>
+                    </div>
+                ) : isItemPostTest ? (
+                    <div className="p-3 bg-white rounded-3 border" style={{ borderLeft: '4px solid #ef4444' }}>
+                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div className="d-flex align-items-center gap-3">
+                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                    <i className="fas fa-award"></i>
+                                </div>
+                                <div>
+                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                        <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '10px' }}>POST-TEST EVALUASI AKHIR</span>
+                                        <h6 className="mb-0 fw-bold text-dark">{item.title || "Post-Test Evaluasi Akhir"}</h6>
+                                    </div>
+                                    <p className="mb-0 small text-muted">
+                                        <strong className="text-dark">{prePostQuiz?.title || item.title} (Post-test)</strong> &bull; {prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah materi sebelum ini selesai</span>
+                                    </p>
+                                    <small className="text-secondary mt-1 d-block" style={{ fontSize: '11px' }}>
+                                        <i className="fas fa-info-circle text-danger me-1"></i>
+                                        Post-test terbuka setelah seluruh materi sebelum posisi ini selesai. Sertifikat resmi tetap baru terbit setelah seluruh kurikulum tuntas 100%.
+                                    </small>
+                                </div>
+                            </div>
+                            <div>
+                                <Link
+                                    to={`/instructor/edit-course/${currentCourseId}/quiz/`}
+                                    className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                    style={{ borderRadius: '8px' }}
+                                >
+                                    <i className="fas fa-cog"></i>
+                                    <span>Kelola Soal Post-Test</span>
+                                </Link>
+                            </div>
+                        </div>
+                    </div>
+                ) : isItemQuiz ? (
                     <div className="p-2 bg-light rounded-3 border" style={{ borderLeft: '4px solid #f59e0b' }}>
                         <div className="row g-2 align-items-center">
                             <div className="col-md-6">
@@ -1869,7 +2039,7 @@ function SortableLessonItem({
                                     <div className="p-2 rounded bg-white border border-warning-subtle shadow-xs">
                                         <div className="d-flex align-items-center justify-content-between mb-0">
                                             <span className="badge bg-warning text-dark fw-bold" style={{ fontSize: "10px" }}>
-                                                <i className="fas fa-award me-1"></i>Passing Grade: 70%
+                                                <i className="fas fa-award me-1"></i>Min Skor: {selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}
                                             </span>
                                             <small className="text-muted" style={{ fontSize: "11px" }}>
                                                 <i className="fas fa-clock me-1"></i>
@@ -1878,7 +2048,7 @@ function SortableLessonItem({
                                         </div>
                                         <div className="fw-bold text-dark text-truncate small">{selectedQuiz.title}</div>
                                         <p className="mb-0 text-muted small text-truncate" style={{ fontSize: "11px" }}>
-                                            {selectedQuiz.total_questions || selectedQuiz.questions?.length || 0} Soal &bull; Min. 70%
+                                            {selectedQuiz.total_questions || selectedQuiz.questions?.length || 0} Soal &bull; Min Skor {selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}
                                         </p>
                                     </div>
                                 ) : (
@@ -2844,6 +3014,7 @@ function CourseEditCurriculum() {
     const [availableScormModules, setAvailableScormModules] = useState([]);
     const prePostQuiz = courseQuizzes.find(q => q.quiz_type === 'pre_post_test' || q.has_pre_test || q.has_post_test) || null;
     const regularQuizzes = courseQuizzes.filter(q => q.quiz_type !== 'pre_post_test' && !q.has_pre_test && !q.has_post_test);
+
     const [ckEditorData, setCKEditorData] = useState("");
     const [variants, setVariants] = useState([
         {
@@ -2851,6 +3022,19 @@ function CourseEditCurriculum() {
             items: [{ title: "", description: "", file: "", preview: false }],
         },
     ]);
+
+    // ✨ Track whether Pre-Test and Post-Test are embedded inside curriculum sections
+    const embeddedPreTestItem = useMemo(() => {
+        return (variants || []).flatMap((v, vIdx) =>
+            (v.items || []).map((it, iIdx) => ({ ...it, variantIndex: vIdx, itemIndex: iIdx, variantTitle: v.title }))
+        ).find(it => it.item_type === 'pre_test') || null;
+    }, [variants]);
+
+    const embeddedPostTestItem = useMemo(() => {
+        return (variants || []).flatMap((v, vIdx) =>
+            (v.items || []).map((it, iIdx) => ({ ...it, variantIndex: vIdx, itemIndex: iIdx, variantTitle: v.title }))
+        ).find(it => it.item_type === 'post_test') || null;
+    }, [variants]);
 
     // ✨ SCORM E-Learning detection
     const isElearningScorm = course?.course_type === 'scorm_12' ||
@@ -3438,6 +3622,28 @@ function CourseEditCurriculum() {
         // Safety check
         if (!item) return { errors: itemErrors, warnings: itemWarnings };
 
+        // ✨ Pre-Test & Post-Test Item Validation
+        if (item.item_type === 'pre_test' || item.item_type === 'post_test') {
+            if (!item.quiz_id) {
+                itemErrors.quiz_id = `ID kuis untuk ${item.item_type === 'pre_test' ? 'Pre-Test' : 'Post-Test'} tidak ditemukan`;
+            }
+            if (!item.title || item.title.trim().length === 0) {
+                itemErrors.title = `Judul ${item.item_type === 'pre_test' ? 'Pre-Test' : 'Post-Test'} tidak boleh kosong`;
+            }
+            if (Array.isArray(variants)) {
+                let dupCount = 0;
+                variants.forEach(v => {
+                    (v.items || []).forEach(it => {
+                        if (it.item_type === item.item_type) dupCount++;
+                    });
+                });
+                if (dupCount > 1) {
+                    itemErrors.quiz_id = `${item.item_type === 'pre_test' ? 'Pre-Test' : 'Post-Test'} hanya boleh disisipkan satu kali dalam kurikulum.`;
+                }
+            }
+            return { errors: itemErrors, warnings: itemWarnings };
+        }
+
         // ✨ Quiz Item: Validated by selecting a valid quiz and checking duplicates
         if (item.item_type === 'quiz' || item.quiz_id) {
             if (!item.quiz_id) {
@@ -3446,14 +3652,16 @@ function CourseEditCurriculum() {
             if (!item.title || item.title.trim().length === 0) {
                 itemErrors.title = 'Judul kuis tidak boleh kosong';
             }
-            // Check for duplicate quiz_id across the entire curriculum
+            // Check for duplicate quiz_id across the entire curriculum (regular quizzes only)
             if (item.quiz_id && Array.isArray(variants)) {
                 let duplicateCount = 0;
                 variants.forEach(v => {
                     (v.items || []).forEach(it => {
-                        const itQuizId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (it.quiz || null));
-                        if (itQuizId && String(itQuizId) === String(item.quiz_id)) {
-                            duplicateCount++;
+                        if (it.item_type !== 'pre_test' && it.item_type !== 'post_test') {
+                            const itQuizId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (it.quiz || null));
+                            if (itQuizId && String(itQuizId) === String(item.quiz_id)) {
+                                duplicateCount++;
+                            }
                         }
                     });
                 });
@@ -4828,6 +5036,192 @@ function CourseEditCurriculum() {
      * Add a new lesson to a curriculum section
      */
     /**
+     * Add Pre-Test as a curriculum item to a section
+     */
+    const addPreTest = (variantIndex) => {
+        if (!prePostQuiz) {
+            Swal.fire({
+                icon: "info",
+                title: "Pre/Post-Test Belum Ada",
+                text: "Kursus ini belum memiliki Pre/Post-Test. Silakan buat Pre & Post-Test terlebih dahulu di menu Kuis.",
+                confirmButtonText: "Buka Menu Kuis",
+                showCancelButton: true,
+                cancelButtonText: "Tutup"
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    navigate(`/instructor/edit-course/${param?.course_id}/quiz/`);
+                }
+            });
+            return;
+        }
+
+        let alreadyEmbedded = false;
+        (variants || []).forEach(v => {
+            (v.items || []).forEach(it => {
+                if (it.item_type === 'pre_test') alreadyEmbedded = true;
+            });
+        });
+
+        if (alreadyEmbedded) {
+            Toast().fire({
+                icon: "warning",
+                title: "Pre-Test Sudah Disisipkan",
+                text: "Pre-Test sudah ada di dalam bagian kurikulum. Setiap tes hanya dapat disisipkan 1 kali.",
+            });
+            return;
+        }
+
+        const updatedVariants = [...variants];
+        const currentItems = updatedVariants[variantIndex].items || [];
+        const maxOrder = currentItems.reduce((max, item) => Math.max(max, item.order || 0), -1);
+        const newOrder = maxOrder + 1;
+
+        updatedVariants[variantIndex].items.push({
+            title: `${prePostQuiz.title} (Pre-Test)`,
+            description: prePostQuiz.description || "Pre-test diagnostik untuk mengukur pemahaman awal sebelum memulai materi kursus.",
+            item_type: "pre_test",
+            quiz_id: prePostQuiz.quiz_id,
+            quiz_detail: prePostQuiz,
+            preview: false,
+            order: newOrder,
+            duration_seconds: prePostQuiz.duration_minutes ? prePostQuiz.duration_minutes * 60 : null,
+            duration_formatted: prePostQuiz.duration_minutes ? `${prePostQuiz.duration_minutes} Menit` : null,
+            media_source: null
+        });
+
+        setVariants(updatedVariants);
+        trackFormChanges();
+
+        Toast().fire({
+            icon: "success",
+            title: `Pre-Test berhasil disisipkan ke Bagian ${variantIndex + 1}!`,
+        });
+    };
+
+    /**
+     * Add Post-Test as a curriculum item to a section
+     */
+    const addPostTest = (variantIndex) => {
+        if (!prePostQuiz) {
+            Swal.fire({
+                icon: "info",
+                title: "Pre/Post-Test Belum Ada",
+                text: "Kursus ini belum memiliki Pre/Post-Test. Silakan buat Pre & Post-Test terlebih dahulu di menu Kuis.",
+                confirmButtonText: "Buka Menu Kuis",
+                showCancelButton: true,
+                cancelButtonText: "Tutup"
+            }).then((res) => {
+                if (res.isConfirmed) {
+                    navigate(`/instructor/edit-course/${param?.course_id}/quiz/`);
+                }
+            });
+            return;
+        }
+
+        let alreadyEmbedded = false;
+        (variants || []).forEach(v => {
+            (v.items || []).forEach(it => {
+                if (it.item_type === 'post_test') alreadyEmbedded = true;
+            });
+        });
+
+        if (alreadyEmbedded) {
+            Toast().fire({
+                icon: "warning",
+                title: "Post-Test Sudah Disisipkan",
+                text: "Post-Test sudah ada di dalam bagian kurikulum. Setiap tes hanya dapat disisipkan 1 kali.",
+            });
+            return;
+        }
+
+        const updatedVariants = [...variants];
+        const currentItems = updatedVariants[variantIndex].items || [];
+        const maxOrder = currentItems.reduce((max, item) => Math.max(max, item.order || 0), -1);
+        const newOrder = maxOrder + 1;
+
+        updatedVariants[variantIndex].items.push({
+            title: `${prePostQuiz.title} (Post-Test)`,
+            description: prePostQuiz.description || "Evaluasi akhir untuk mengukur peningkatan kompetensi setelah materi diselesaikan.",
+            item_type: "post_test",
+            quiz_id: prePostQuiz.quiz_id,
+            quiz_detail: prePostQuiz,
+            preview: false,
+            order: newOrder,
+            duration_seconds: prePostQuiz.duration_minutes ? prePostQuiz.duration_minutes * 60 : null,
+            duration_formatted: prePostQuiz.duration_minutes ? `${prePostQuiz.duration_minutes} Menit` : null,
+            media_source: null
+        });
+
+        setVariants(updatedVariants);
+        trackFormChanges();
+
+        Toast().fire({
+            icon: "success",
+            title: `Post-Test berhasil disisipkan ke Bagian ${variantIndex + 1}!`,
+        });
+    };
+
+    /**
+     * Remove embedded Pre-Test or Post-Test and return it to top/bottom default position
+     */
+    const removeEmbeddedTest = (testType) => {
+        let found = false;
+        let removedVariantItemId = null;
+        const updatedVariants = variants.map(v => ({
+            ...v,
+            items: (v.items || []).filter(it => {
+                if (it.item_type === testType) {
+                    found = true;
+                    if (it.variant_item_id) removedVariantItemId = it.variant_item_id;
+                    return false;
+                }
+                return true;
+            })
+        }));
+
+        if (found) {
+            setVariants(updatedVariants);
+            trackFormChanges();
+            if (removedVariantItemId) {
+                apiInstance.delete(`course/variant-item-delete/${removedVariantItemId}/`).catch(() => {});
+            }
+            Toast().fire({
+                icon: "info",
+                title: `${testType === 'pre_test' ? 'Pre-Test' : 'Post-Test'} dikembalikan ke posisi awal!`,
+            });
+        }
+    };
+
+    /**
+     * Move an item directly to another section
+     */
+    const moveItemToSection = (sourceVariantIndex, itemIndex, targetVariantIndex) => {
+        if (sourceVariantIndex === targetVariantIndex) return;
+        const updatedVariants = [...variants];
+        const sourceItems = [...(updatedVariants[sourceVariantIndex].items || [])];
+        const targetItems = [...(updatedVariants[targetVariantIndex].items || [])];
+        const [movedItem] = sourceItems.splice(itemIndex, 1);
+        movedItem.order = targetItems.length;
+        targetItems.push(movedItem);
+
+        updatedVariants[sourceVariantIndex] = {
+            ...updatedVariants[sourceVariantIndex],
+            items: sourceItems.map((it, idx) => ({ ...it, order: idx }))
+        };
+        updatedVariants[targetVariantIndex] = {
+            ...updatedVariants[targetVariantIndex],
+            items: targetItems.map((it, idx) => ({ ...it, order: idx }))
+        };
+
+        setVariants(updatedVariants);
+        trackFormChanges();
+        Toast().fire({
+            icon: "success",
+            title: `Berhasil dipindahkan ke ${updatedVariants[targetVariantIndex].title || `Bagian ${targetVariantIndex + 1}`}!`
+        });
+    };
+
+    /**
      * Add an existing quiz as a curriculum item to a section
      */
     const addQuiz = (variantIndex) => {
@@ -5356,6 +5750,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id
                 );
                 return hasTitle || hasNonEmptyLessons || variant.variant_id;
@@ -5374,6 +5770,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id
                 )
             }));
@@ -5387,9 +5785,11 @@ function CourseEditCurriculum() {
             const seenAutoSaveQuizIds = new Set();
             for (const variant of cleanedVariants) {
                 for (const item of (variant.items || [])) {
-                    const isQuiz = item.item_type === 'quiz' || Boolean(item.quiz_id);
+                    const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id);
                     if (isQuiz && item.quiz_id) {
-                        const qIdStr = String(item.quiz_id);
+                        const qIdStr = (item.item_type === 'pre_test' || item.item_type === 'post_test')
+                            ? `${item.quiz_id}_${item.item_type}`
+                            : String(item.quiz_id);
                         if (seenAutoSaveQuizIds.has(qIdStr)) {
                             console.warn("[AutoSave] ⚠️ Duplicate quiz detected in curriculum. Skipping auto-save.");
                             return;
@@ -5527,6 +5927,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id
                 );
                 return hasTitle || hasNonEmptyLessons || variant.variant_id;
@@ -5545,6 +5947,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id
                 )
             }));
@@ -5553,9 +5957,11 @@ function CourseEditCurriculum() {
             const seenPerformAutoSaveQuizIds = new Set();
             for (const variant of cleanedVariants) {
                 for (const item of (variant.items || [])) {
-                    const isQuiz = item.item_type === 'quiz' || Boolean(item.quiz_id);
+                    const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id);
                     if (isQuiz && item.quiz_id) {
-                        const qIdStr = String(item.quiz_id);
+                        const qIdStr = (item.item_type === 'pre_test' || item.item_type === 'post_test')
+                            ? `${item.quiz_id}_${item.item_type}`
+                            : String(item.quiz_id);
                         if (seenPerformAutoSaveQuizIds.has(qIdStr)) {
                             console.warn("[PerformAutoSave] ⚠️ Duplicate quiz detected in curriculum. Skipping auto-save.");
                             setAutoSaveStatus("idle");
@@ -5710,6 +6116,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id // Keep if it's already saved in database
                 );
                 return hasTitle || hasNonEmptyLessons || variant.variant_id; // Keep if already saved in database
@@ -5728,6 +6136,8 @@ function CourseEditCurriculum() {
                     item.learning_module_info ||
                     item.variant_item_id ||
                     item.item_type === 'quiz' ||
+                    item.item_type === 'pre_test' ||
+                    item.item_type === 'post_test' ||
                     item.quiz_id // Keep if already saved in database
                 )
             }));
@@ -5768,13 +6178,16 @@ function CourseEditCurriculum() {
                 const seenQuizMap = new Map();
                 cleanedVariants.forEach((variant, vIdx) => {
                     (variant.items || []).forEach((item, iIdx) => {
-                        const isQuiz = item.item_type === 'quiz' || Boolean(item.quiz_id);
+                        const isQuiz = item.item_type === 'quiz' || item.item_type === 'pre_test' || item.item_type === 'post_test' || Boolean(item.quiz_id);
                         if (isQuiz && item.quiz_id) {
-                            const qIdStr = String(item.quiz_id);
+                            const qIdStr = (item.item_type === 'pre_test' || item.item_type === 'post_test')
+                                ? `${item.quiz_id}_${item.item_type}`
+                                : String(item.quiz_id);
                             if (seenQuizMap.has(qIdStr)) {
                                 hasErrors = true;
                                 const firstUsedSection = seenQuizMap.get(qIdStr);
-                                newErrors[`item_${vIdx}_${iIdx}_quiz_id`] = `Kuis "${item.title || 'ini'}" sudah digunakan di Bagian ${firstUsedSection + 1}. Setiap kuis hanya boleh disisipkan satu kali.`;
+                                const label = item.item_type === 'pre_test' ? 'Pre-Test' : item.item_type === 'post_test' ? 'Post-Test' : `Kuis "${item.title || 'ini'}"`;
+                                newErrors[`item_${vIdx}_${iIdx}_quiz_id`] = `${label} sudah digunakan di Bagian ${firstUsedSection + 1}. Setiap item hanya boleh disisipkan satu kali.`;
                             } else {
                                 seenQuizMap.set(qIdStr, vIdx);
                             }
@@ -6316,49 +6729,127 @@ function CourseEditCurriculum() {
                                     </div>
                                 )}
 
-                                {/* 📌 Pre-Test: Otomatis di Awal Kurikulum */}
-                                <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #f0fdf4 0%, #e8f5e9 100%)', borderLeft: '5px solid #10b981' }}>
-                                    <div className="card-body p-3 p-md-4">
-                                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                            <div className="d-flex align-items-center gap-3">
-                                                <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
-                                                    <i className="fas fa-clipboard-check"></i>
-                                                </div>
-                                                <div>
-                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                        <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH 1 (OTOMATIS)</span>
-                                                        <h6 className="mb-0 fw-bold text-dark">Pre-Test Diagnostik</h6>
+                                {/* 📌 Pre-Test: Otomatis di Awal Kurikulum atau Disisipkan di Bagian */}
+                                {embeddedPreTestItem ? (
+                                    <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #f0fdf4 0%, #e8f5e9 100%)', borderLeft: '5px solid #10b981' }}>
+                                        <div className="card-body p-3 p-md-4">
+                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                                        <i className="fas fa-clipboard-check"></i>
                                                     </div>
-                                                    {prePostQuiz ? (
+                                                    <div>
+                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                            <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>DISISIPKAN DI BAGIAN KURIKULUM</span>
+                                                            <h6 className="mb-0 fw-bold text-dark">Pre-Test Diagnostik</h6>
+                                                        </div>
                                                         <p className="mb-0 small text-muted">
-                                                            <strong className="text-dark">{prePostQuiz.title}</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif</span>
+                                                            Pre-Test saat ini berada di <strong>{embeddedPreTestItem.variantTitle || `Bagian ${embeddedPreTestItem.variantIndex + 1}`}</strong> (Urutan #{embeddedPreTestItem.itemIndex + 1}). Anda dapat menggesernya naik/turun di antara pelajaran.
                                                         </p>
-                                                    ) : (
-                                                        <p className="mb-0 small text-muted">
-                                                            Kursus ini belum memiliki Pre/Post-Test. Peserta akan langsung memulai dari Bagian 1.
-                                                        </p>
-                                                    )}
+                                                    </div>
+                                                </div>
+                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-outline-secondary fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                                        style={{ borderRadius: '8px' }}
+                                                        onClick={() => removeEmbeddedTest('pre_test')}
+                                                        title="Kembalikan Pre-Test ke posisi awal kurikulum"
+                                                    >
+                                                        <i className="fas fa-undo"></i>
+                                                        <span>Kembalikan ke Posisi Awal</span>
+                                                    </button>
+                                                    <Link
+                                                        to={`/instructor/edit-course/${param?.course_id}/quiz/`}
+                                                        className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                                        style={{ borderRadius: '8px' }}
+                                                    >
+                                                        <i className="fas fa-cog"></i>
+                                                        <span>Kelola Soal Pre-Test</span>
+                                                    </Link>
                                                 </div>
                                             </div>
-                                            <div>
-                                                <Link
-                                                    to={`/instructor/edit-course/${param?.course_id}/quiz/`}
-                                                    className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                    style={{ borderRadius: '8px' }}
-                                                >
-                                                    <i className="fas fa-cog"></i>
-                                                    <span>{prePostQuiz ? "Kelola Soal Pre-Test" : "+ Buat Pre & Post-Test"}</span>
-                                                </Link>
+                                            <div className="mt-2 pt-2 border-top border-success border-opacity-10">
+                                                <small className="text-secondary d-flex align-items-center gap-1">
+                                                    <i className="fas fa-info-circle text-success"></i>
+                                                    Peserta dapat mempelajari materi sebelum Pre-Test, dan wajib menyelesaikan Pre-Test sebelum materi setelahnya terbuka.
+                                                </small>
                                             </div>
-                                        </div>
-                                        <div className="mt-2 pt-2 border-top border-success border-opacity-10">
-                                            <small className="text-secondary d-flex align-items-center gap-1">
-                                                <i className="fas fa-info-circle text-success"></i>
-                                                Pre-test otomatis muncul di urutan pertama pada antarmuka belajar peserta tanpa perlu diurutkan manual di sini.
-                                            </small>
                                         </div>
                                     </div>
-                                </div>
+                                ) : (
+                                    <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #f0fdf4 0%, #e8f5e9 100%)', borderLeft: '5px solid #10b981' }}>
+                                        <div className="card-body p-3 p-md-4">
+                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                                        <i className="fas fa-clipboard-check"></i>
+                                                    </div>
+                                                    <div>
+                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                            <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH 1 (DEFAULT AWAL)</span>
+                                                            <h6 className="mb-0 fw-bold text-dark">Pre-Test Diagnostik</h6>
+                                                        </div>
+                                                        {prePostQuiz ? (
+                                                            <p className="mb-0 small text-muted">
+                                                                <strong className="text-dark">{prePostQuiz.title}</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Awal</span>
+                                                            </p>
+                                                        ) : (
+                                                            <p className="mb-0 small text-muted">
+                                                                Kursus ini belum memiliki Pre/Post-Test. Peserta akan langsung memulai dari Bagian 1.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                    {prePostQuiz && variants && variants.length > 0 && (
+                                                        <div className="btn-group">
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-sm btn-success text-white fw-semibold dropdown-toggle shadow-sm d-inline-flex align-items-center gap-1"
+                                                                data-bs-toggle="dropdown"
+                                                                aria-expanded="false"
+                                                                style={{ borderRadius: '8px' }}
+                                                            >
+                                                                <i className="fas fa-level-down-alt"></i>
+                                                                <span>Sisipkan ke Bagian...</span>
+                                                            </button>
+                                                            <ul className="dropdown-menu dropdown-menu-end shadow">
+                                                                <li className="dropdown-header small text-muted">Pilih bagian tujuan:</li>
+                                                                {variants.map((v, vIdx) => (
+                                                                    <li key={vIdx}>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="dropdown-item py-2"
+                                                                            onClick={() => addPreTest(vIdx)}
+                                                                        >
+                                                                            <i className="fas fa-folder me-2 text-teal"></i>
+                                                                            Bagian {vIdx + 1}: {v.title || `Bagian ${vIdx + 1}`}
+                                                                        </button>
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        </div>
+                                                    )}
+                                                    <Link
+                                                        to={`/instructor/edit-course/${param?.course_id}/quiz/`}
+                                                        className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                                        style={{ borderRadius: '8px' }}
+                                                    >
+                                                        <i className="fas fa-cog"></i>
+                                                        <span>{prePostQuiz ? "Kelola Soal Pre-Test" : "+ Buat Pre & Post-Test"}</span>
+                                                    </Link>
+                                                </div>
+                                            </div>
+                                            <div className="mt-2 pt-2 border-top border-success border-opacity-10">
+                                                <small className="text-secondary d-flex align-items-center gap-1">
+                                                    <i className="fas fa-info-circle text-success"></i>
+                                                    Secara default Pre-Test berada di awal. Anda juga dapat menyisipkannya ke dalam suatu bagian agar urutannya dapat digeser.
+                                                </small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Sections Container - Modern Drag and Drop with @dnd-kit */}
                                 <div className="sections-container">
@@ -6395,6 +6886,11 @@ function CourseEditCurriculum() {
                                                         addLesson={addLesson}
                                                         addScormLesson={addScormLesson}
                                                         addQuiz={addQuiz}
+                                                        addPreTest={addPreTest}
+                                                        addPostTest={addPostTest}
+                                                        prePostQuiz={prePostQuiz}
+                                                        embeddedPreTestItem={embeddedPreTestItem}
+                                                        embeddedPostTestItem={embeddedPostTestItem}
                                                     >
                                                         {/* Lessons Container */}
                                                         <div className="lessons-container">
@@ -6471,6 +6967,9 @@ function CourseEditCurriculum() {
                                                                                     courseQuizzes={courseQuizzes}
                                                                                     availableScormModules={availableScormModules}
                                                                                     setAvailableScormModules={setAvailableScormModules}
+                                                                                    moveItemToSection={moveItemToSection}
+                                                                                    prePostQuiz={prePostQuiz}
+                                                                                    param={param}
                                                                                 />
                                                                             );
                                                                         })}
@@ -6498,31 +6997,108 @@ function CourseEditCurriculum() {
                                     </button>
                                 </div>
 
-                                {/* 📌 Post-Test: Otomatis di Akhir Kurikulum */}
-                                <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)', borderLeft: '5px solid #ef4444' }}>
-                                    <div className="card-body p-3 p-md-4">
-                                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                            <div className="d-flex align-items-center gap-3 flex-wrap">
-                                                <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
-                                                    <i className="fas fa-award"></i>
-                                                </div>
-                                                <div>
-                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                        <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH AKHIR (OTOMATIS)</span>
-                                                        <h6 className="mb-0 fw-bold text-dark">Post-Test Evaluasi Akhir</h6>
+                                {/* 📌 Post-Test: Otomatis di Akhir Kurikulum atau Disisipkan di Bagian */}
+                                {embeddedPostTestItem ? (
+                                    <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)', borderLeft: '5px solid #ef4444' }}>
+                                        <div className="card-body p-3 p-md-4">
+                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                                        <i className="fas fa-award"></i>
                                                     </div>
-                                                    {prePostQuiz ? (
+                                                    <div>
+                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                            <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>DISISIPKAN DI BAGIAN KURIKULUM</span>
+                                                            <h6 className="mb-0 fw-bold text-dark">Post-Test Evaluasi Akhir</h6>
+                                                        </div>
                                                         <p className="mb-0 small text-muted">
-                                                            <strong className="text-dark">{prePostQuiz.title} (Post-test)</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah seluruh kurikulum dan kuis lulus</span>
+                                                            Post-Test saat ini berada di <strong>{embeddedPostTestItem.variantTitle || `Bagian ${embeddedPostTestItem.variantIndex + 1}`}</strong> (Urutan #{embeddedPostTestItem.itemIndex + 1}). Anda dapat menggesernya naik/turun di antara pelajaran.
                                                         </p>
-                                                    ) : (
-                                                        <p className="mb-0 small text-muted">
-                                                            Kursus ini belum memiliki Pre/Post-Test.
-                                                        </p>
-                                                    )}
+                                                    </div>
                                                 </div>
-                                                {/* ✨ Tombol Kelola Soal Post Test: Di bagian kanan d-flex align-items-center gap-3 */}
-                                                <div className="ms-auto ms-sm-2">
+                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-outline-secondary fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                                        style={{ borderRadius: '8px' }}
+                                                        onClick={() => removeEmbeddedTest('post_test')}
+                                                        title="Kembalikan Post-Test ke posisi akhir kurikulum"
+                                                    >
+                                                        <i className="fas fa-undo"></i>
+                                                        <span>Kembalikan ke Posisi Akhir</span>
+                                                    </button>
+                                                    <Link
+                                                        to={`/instructor/edit-course/${param?.course_id}/quiz/`}
+                                                        className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
+                                                        style={{ borderRadius: '8px' }}
+                                                    >
+                                                        <i className="fas fa-cog"></i>
+                                                        <span>Kelola Soal Post-Test</span>
+                                                    </Link>
+                                                </div>
+                                            </div>
+                                            <div className="mt-2 pt-2 border-top border-danger border-opacity-10">
+                                                <small className="text-secondary d-flex align-items-center gap-1">
+                                                    <i className="fas fa-info-circle text-danger"></i>
+                                                    Post-Test terbuka setelah seluruh materi sebelum posisi ini diselesaikan. Sertifikat kelulusan tetap terbit setelah seluruh kurikulum tuntas 100%.
+                                                </small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)', borderLeft: '5px solid #ef4444' }}>
+                                        <div className="card-body p-3 p-md-4">
+                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                <div className="d-flex align-items-center gap-3 flex-wrap">
+                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                                        <i className="fas fa-award"></i>
+                                                    </div>
+                                                    <div>
+                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                            <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH AKHIR (DEFAULT AKHIR)</span>
+                                                            <h6 className="mb-0 fw-bold text-dark">Post-Test Evaluasi Akhir</h6>
+                                                        </div>
+                                                        {prePostQuiz ? (
+                                                            <p className="mb-0 small text-muted">
+                                                                <strong className="text-dark">{prePostQuiz.title} (Post-test)</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah seluruh kurikulum dan kuis lulus</span>
+                                                            </p>
+                                                        ) : (
+                                                            <p className="mb-0 small text-muted">
+                                                                Kursus ini belum memiliki Pre/Post-Test.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                                <div className="d-flex align-items-center gap-2 flex-wrap ms-auto ms-sm-2">
+                                                    {prePostQuiz && variants && variants.length > 0 && (
+                                                        <div className="btn-group">
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-sm btn-danger text-white fw-semibold dropdown-toggle shadow-sm d-inline-flex align-items-center gap-1"
+                                                                data-bs-toggle="dropdown"
+                                                                aria-expanded="false"
+                                                                style={{ borderRadius: '8px' }}
+                                                            >
+                                                                <i className="fas fa-level-up-alt"></i>
+                                                                <span>Sisipkan ke Bagian...</span>
+                                                            </button>
+                                                            <ul className="dropdown-menu dropdown-menu-end shadow">
+                                                                <li className="dropdown-header small text-muted">Pilih bagian tujuan:</li>
+                                                                {variants.map((v, vIdx) => (
+                                                                    <li key={vIdx}>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="dropdown-item py-2"
+                                                                            onClick={() => addPostTest(vIdx)}
+                                                                        >
+                                                                            <i className="fas fa-folder me-2 text-teal"></i>
+                                                                            Bagian {vIdx + 1}: {v.title || `Bagian ${vIdx + 1}`}
+                                                                        </button>
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        </div>
+                                                    )}
                                                     <Link
                                                         to={`/instructor/edit-course/${param?.course_id}/quiz/`}
                                                         className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
@@ -6533,15 +7109,15 @@ function CourseEditCurriculum() {
                                                     </Link>
                                                 </div>
                                             </div>
-                                        </div>
-                                        <div className="mt-2 pt-2 border-top border-danger border-opacity-10">
-                                            <small className="text-secondary d-flex align-items-center gap-1">
-                                                <i className="fas fa-info-circle text-danger"></i>
-                                                Post-test otomatis muncul di urutan paling akhir pada antarmuka belajar peserta setelah seluruh materi dan kuis diselesaikan.
-                                            </small>
+                                            <div className="mt-2 pt-2 border-top border-danger border-opacity-10">
+                                                <small className="text-secondary d-flex align-items-center gap-1">
+                                                    <i className="fas fa-info-circle text-danger"></i>
+                                                    Secara default Post-Test berada di paling akhir. Anda juga dapat menyisipkannya ke dalam suatu bagian agar urutannya dapat digeser.
+                                                </small>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
+                                )}
 
                                 {/* Submit Section */}
                                 <div className="curriculum-submit-bar">
