@@ -14,7 +14,8 @@ const ModernCertificateDocument = React.forwardRef(({
     course,
     userData,
     templateConfig = null,
-    style = {}
+    style = {},
+    activePage = 1
 }, ref) => {
     if (!certificate) return null;
 
@@ -32,10 +33,20 @@ const ModernCertificateDocument = React.forwardRef(({
     const bodyFont = cfg.body_font || "'Montserrat', sans-serif";
     const showGoldSeal = cfg.show_gold_seal !== false;
     const showWatermark = cfg.show_watermark !== false;
+    const showLogoLeft = cfg.show_logo_left !== false;
     const showBpsdmLogo = cfg.show_bpsdm_logo !== false;
     const showQrCode = cfg.show_qr_code !== false;
     const showPredicate = cfg.show_predicate !== false;
+    const showStamp = cfg.show_stamp !== false;
     const customBg = cfg.custom_background_url || null;
+    const customLogoLeft = cfg.logo_left_url || null;
+    const customLogoRight = cfg.logo_right_url || null;
+    const customSignatorySignature = cfg.signatory_signature_url || cfg.signature_image_url || null;
+    const customStampImage = cfg.stamp_image_url || null;
+
+    // Page 2 Config & Curriculum Data
+    const secondPageTitle = cfg.second_page_title || "DAFTAR MATERI PELATIHAN";
+    const secondPageSubtitle = cfg.second_page_subtitle || "Course Curriculum & Training Hours";
 
     // Resolve Grade Predicate (90.01-100: Sangat Memuaskan, 80.01-90: Memuaskan, 70.01-80: Cukup Memuaskan)
     const resolvePredicate = (score) => {
@@ -107,6 +118,19 @@ const ModernCertificateDocument = React.forwardRef(({
     // QR validation URL
     const qrUrl = certificate?.qr_code_url || (validationToken ? `${window.location.origin}/certificate/validate/${validationToken}/` : window.location.href);
 
+    // Curriculum Table Data Resolution for Page 2
+    const defaultSampleCurriculum = [
+        { no: 1, title: `Pengenalan dan Dasar Kompetensi: ${courseTitle}`, jp: 4 },
+        { no: 2, title: "Penerapan Tata Kelola dan Akuntabilitas Kinerja", jp: 4 },
+        { no: 3, title: "Studi Kasus, Evaluasi & Analisis Kebijakan Kedinasan", jp: 4 },
+        { no: 4, title: "Praktik Implementasi dan Penguatan Integritas", jp: 4 },
+    ];
+    let tableRows = defaultSampleCurriculum;
+    if (Array.isArray(cfg.curriculum_table_data) && cfg.curriculum_table_data.length > 0) {
+        tableRows = cfg.curriculum_table_data;
+    }
+    const computedTableTotalJP = tableRows.reduce((acc, row) => acc + (Number(row.jp) || 0), 0) || totalJP;
+
     const mergedStyle = {
         '--cert-primary': primaryColor,
         '--cert-accent': accentColor,
@@ -146,15 +170,143 @@ const ModernCertificateDocument = React.forwardRef(({
                 </>
             )}
 
-            {/* Certificate Content */}
-            <div className="modern-cert-content">
-                {/* 1. Official Kop Lembaga */}
-                <div className="modern-cert-header">
-                    <div className="cert-header-logo-left">
-                        <div className="cert-logo-badge">
-                            <img src={LOGO_SETJEN_DPD_BASE64} alt="Logo Setjen DPD RI" />
+            {activePage === 2 ? (
+                /* 📄 HALAMAN 2: TRANSKRIP MATERI & RINCIAN JP */
+                <div className="modern-cert-page2-content">
+                    {/* Header Kop Lembaga */}
+                    <div className="modern-cert-header mb-1">
+                        {showLogoLeft ? (
+                            <div className="cert-header-logo-left">
+                                <div className="cert-logo-badge">
+                                    <img src={customLogoLeft || LOGO_SETJEN_DPD_BASE64} alt="Logo Setjen DPD RI" />
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="cert-header-logo-left" style={{ width: '130px' }} />
+                        )}
+                        <div className="cert-header-text">
+                            <h4 className="cert-agency-sup">{agencySup}</h4>
+                            <h2 className="cert-agency-main" style={{ color: primaryColor }}>{agencyMain}</h2>
+                            <h5 className="cert-agency-sub">{agencySub}</h5>
+                        </div>
+                        {showBpsdmLogo ? (
+                            <div className="cert-header-logo-right">
+                                <div className="cert-logo-badge">
+                                    <img src={customLogoRight || LOGO_LMSETJEN_DPD_BASE64} alt="Logo LMSetjen DPD RI" />
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="cert-header-logo-right" style={{ width: '130px' }} />
+                        )}
+                    </div>
+
+                    {/* Symmetrical Gold Divider */}
+                    <div className="cert-header-divider mb-2">
+                        <div className="cert-divider-line" style={{ background: `linear-gradient(90deg, transparent, ${accentColor})` }} />
+                        <span className="cert-divider-diamond" style={{ color: accentColor }}>✦</span>
+                        <div className="cert-divider-line" style={{ background: `linear-gradient(90deg, ${accentColor}, transparent)` }} />
+                    </div>
+
+                    {/* Centered Page Title & Course Name */}
+                    <div className="modern-cert-page2-header">
+                        <h1 className="modern-cert-page2-title" style={{ fontFamily: titleFont, color: primaryColor }}>
+                            {secondPageTitle}
+                        </h1>
+                        <div className="modern-cert-page2-subtitle">{secondPageSubtitle}</div>
+
+                        <div className="modern-cert-page2-course-box" style={{ borderTopColor: accentColor, borderBottomColor: accentColor }}>
+                            <h3 className="modern-cert-page2-course-title" style={{ color: primaryColor }}>
+                                “{courseTitle}”
+                            </h3>
+                            <div className="modern-cert-page2-student-info">
+                                <strong>Peserta:</strong> {studentName} {formattedNip ? `• ${formattedNip}` : ''} &bull; <strong>No. Registrasi:</strong> {formattedId}
+                            </div>
                         </div>
                     </div>
+
+                    {/* Curriculum Table */}
+                    <div className="modern-cert-table-container">
+                        <table className="modern-cert-curriculum-table" style={{ borderColor: primaryColor }}>
+                            <thead>
+                                <tr>
+                                    <th style={{ width: '60px', textAlign: 'center', backgroundColor: primaryColor }}>No.</th>
+                                    <th style={{ textAlign: 'left', backgroundColor: primaryColor }}>Materi Pokok Pembelajaran</th>
+                                    <th style={{ width: '160px', textAlign: 'center', backgroundColor: primaryColor }}>Beban Belajar</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {tableRows.map((item, idx) => (
+                                    <tr key={idx}>
+                                        <td style={{ textAlign: 'center', fontWeight: 'bold' }}>{item.no || idx + 1}</td>
+                                        <td style={{ textAlign: 'left', fontWeight: '500' }}>{item.title}</td>
+                                        <td style={{ textAlign: 'center', fontWeight: '600' }}>{item.jp} JP</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colSpan={2} style={{ textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                        Total Jam Pelatihan (JP):
+                                    </td>
+                                    <td style={{ textAlign: 'center', fontSize: '14px', color: primaryColor }}>
+                                        <strong>{computedTableTotalJP} JP</strong>
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    {/* Footer Pengesahan Kedinasan */}
+                    <div className="modern-cert-page2-footer">
+                        <div className="cert-page2-footer-info text-start">
+                            <span className="badge bg-light text-muted border font-monospace px-2 py-1 mb-1 d-inline-block">
+                                REG: {formattedId}
+                            </span>
+                            <div className="text-muted" style={{ fontSize: '11px', maxWidth: '380px', lineHeight: 1.4 }}>
+                                Dokumen transkrip ini merupakan lampiran kurikulum dan jam pelajaran yang menjadi kesatuan tak terpisahkan dari Sertifikat Kelulusan Utama.
+                            </div>
+                        </div>
+
+                        {/* Signatory Box (Matches Page 1) */}
+                        <div className="cert-footer-signature">
+                            <div className="cert-sig-date">Jakarta, {certDate}</div>
+                            <div className="cert-sig-title">{cfg.signatory_title || 'Kepala Biro OKK,'}</div>
+                            <div className="cert-sig-img-container">
+                                {showStamp && (
+                                    <img
+                                        src={customStampImage || STEMPEL_SEKJEN_BASE64}
+                                        alt="Stempel Resmi Sekretariat Jenderal DPD RI"
+                                        className="cert-official-stamp"
+                                    />
+                                )}
+                                <img
+                                    src={customSignatorySignature || TTD_OKK_BASE64}
+                                    alt="Tanda Tangan Pejabat"
+                                    className="cert-sig-image"
+                                />
+                            </div>
+                            <div className="cert-sig-line" />
+                            <div className="cert-instructor-name">{cfg.signatory_name || 'Dr. Fitriani, A.P., M.Si.'}</div>
+                            <div className="cert-instructor-title">
+                                {cfg.signatory_nip ? `NIP. ${cfg.signatory_nip}` : (cfg.signatory_sub_title || 'Sekretariat Jenderal DPD RI')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                /* 📄 HALAMAN 1: SERTIFIKAT UTAMA */
+                <div className="modern-cert-content">
+                {/* 1. Official Kop Lembaga */}
+                <div className="modern-cert-header">
+                    {showLogoLeft ? (
+                        <div className="cert-header-logo-left">
+                            <div className="cert-logo-badge">
+                                <img src={customLogoLeft || LOGO_SETJEN_DPD_BASE64} alt="Logo Setjen DPD RI" />
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="cert-header-logo-left" style={{ width: '130px' }} />
+                    )}
                     <div className="cert-header-text">
                         <h4 className="cert-agency-sup">{agencySup}</h4>
                         <h2 className="cert-agency-main" style={{ color: primaryColor }}>{agencyMain}</h2>
@@ -163,7 +315,7 @@ const ModernCertificateDocument = React.forwardRef(({
                     {showBpsdmLogo ? (
                         <div className="cert-header-logo-right">
                             <div className="cert-logo-badge">
-                                <img src={LOGO_LMSETJEN_DPD_BASE64} alt="Logo LMSetjen DPD RI" />
+                                <img src={customLogoRight || LOGO_LMSETJEN_DPD_BASE64} alt="Logo LMSetjen DPD RI" />
                             </div>
                         </div>
                     ) : (
@@ -322,13 +474,15 @@ const ModernCertificateDocument = React.forwardRef(({
                                 <div className="cert-sig-date">Jakarta, {certDate}</div>
                                 <div className="cert-sig-title">{cfg.signatory_title || 'Kepala Biro OKK,'}</div>
                                 <div className="cert-sig-img-container">
+                                    {showStamp && (
+                                        <img
+                                            src={customStampImage || STEMPEL_SEKJEN_BASE64}
+                                            alt="Stempel Resmi Sekretariat Jenderal DPD RI"
+                                            className="cert-official-stamp"
+                                        />
+                                    )}
                                     <img
-                                        src={cfg.stamp_image_url || STEMPEL_SEKJEN_BASE64}
-                                        alt="Stempel Resmi Sekretariat Jenderal DPD RI"
-                                        className="cert-official-stamp"
-                                    />
-                                    <img
-                                        src={cfg.signature_image_url || TTD_OKK_BASE64}
+                                        src={customSignatorySignature || TTD_OKK_BASE64}
                                         alt="Tanda Tangan Pejabat"
                                         className="cert-sig-image"
                                     />
@@ -345,13 +499,15 @@ const ModernCertificateDocument = React.forwardRef(({
                             <div className="cert-sig-date">Jakarta, {certDate}</div>
                             <div className="cert-sig-title">{cfg.signatory_title || 'Instruktur / Fasilitator Kursus,'}</div>
                             <div className="cert-sig-img-container">
+                                {showStamp && (
+                                    <img
+                                        src={customStampImage || STEMPEL_SEKJEN_BASE64}
+                                        alt="Stempel Resmi Sekretariat Jenderal DPD RI"
+                                        className="cert-official-stamp"
+                                    />
+                                )}
                                 <img
-                                    src={cfg.stamp_image_url || STEMPEL_SEKJEN_BASE64}
-                                    alt="Stempel Resmi Sekretariat Jenderal DPD RI"
-                                    className="cert-official-stamp"
-                                />
-                                <img
-                                    src={cfg.signature_image_url || TTD_OKK_BASE64}
+                                    src={customSignatorySignature || TTD_OKK_BASE64}
                                     alt="Tanda Tangan Pejabat"
                                     className="cert-sig-image"
                                 />
@@ -365,8 +521,9 @@ const ModernCertificateDocument = React.forwardRef(({
                     )}
                 </div>
             </div>
-        </div>
-    );
+        )}
+    </div>
+);
 });
 
 ModernCertificateDocument.displayName = 'ModernCertificateDocument';

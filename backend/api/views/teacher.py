@@ -2535,11 +2535,23 @@ class TeacherCourseCertificateTemplateAPIView(APIView):
         system_default = api_models.CertificateTemplateConfig.get_active_config()
         effective_template = api_models.CertificateTemplateConfig.get_template_for_course(course)
 
+        curriculum_modules = []
+        try:
+            for idx, variant in enumerate(course.curriculum(), start=1):
+                curriculum_modules.append({
+                    'no': idx,
+                    'title': variant.title,
+                    'jp': 2
+                })
+        except Exception:
+            pass
+
         data = {
             'use_system_default': template.use_system_default if template else True,
             'template': api_serializer.CertificateTemplateConfigSerializer(template, context={'request': request}).data if template else None,
             'effective_template': api_serializer.CertificateTemplateConfigSerializer(effective_template, context={'request': request}).data,
             'system_default': api_serializer.CertificateTemplateConfigSerializer(system_default, context={'request': request}).data,
+            'course_curriculum_modules': curriculum_modules,
             'course': {
                 'id': course.id,
                 'course_id': course.course_id,
@@ -2580,14 +2592,36 @@ class TeacherCourseCertificateTemplateAPIView(APIView):
             'agency_sup', 'agency_main', 'agency_sub',
             'certificate_title', 'certificate_subtitle', 'statement_text',
             'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip',
-            'instructor_title'
+            'instructor_title', 'second_page_title', 'second_page_subtitle'
         ]
         for f in text_fields:
             if f in data and data[f] is not None:
                 setattr(template, f, data[f])
 
+        # Page count (1 or 2 pages)
+        if 'page_count' in data and data['page_count'] is not None:
+            try:
+                template.page_count = int(data['page_count'])
+            except (ValueError, TypeError):
+                template.page_count = 1
+
+        # Curriculum table data for Page 2
+        if 'curriculum_table_data' in data:
+            raw_table = data.get('curriculum_table_data')
+            if isinstance(raw_table, str):
+                try:
+                    import json
+                    template.curriculum_table_data = json.loads(raw_table)
+                except Exception:
+                    pass
+            elif isinstance(raw_table, list):
+                template.curriculum_table_data = raw_table
+
         # Boolean toggles
-        bool_fields = ['show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code', 'show_instructor_signature', 'is_active']
+        bool_fields = [
+            'show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code',
+            'show_instructor_signature', 'show_predicate', 'show_stamp', 'show_logo_left', 'is_active'
+        ]
         for f in bool_fields:
             if f in data:
                 val = data[f]
@@ -2622,6 +2656,38 @@ class TeacherCourseCertificateTemplateAPIView(APIView):
             if template.instructor_signature_image:
                 template.instructor_signature_image.delete(save=False)
             template.instructor_signature_image = None
+
+        # Handle official signatory signature upload
+        if 'signatory_signature_image' in request.FILES:
+            template.signatory_signature_image = request.FILES['signatory_signature_image']
+        elif data.get('remove_signatory_signature') in (True, 'true', '1'):
+            if template.signatory_signature_image:
+                template.signatory_signature_image.delete(save=False)
+            template.signatory_signature_image = None
+
+        # Handle stamp image upload
+        if 'stamp_image' in request.FILES:
+            template.stamp_image = request.FILES['stamp_image']
+        elif data.get('remove_stamp_image') in (True, 'true', '1'):
+            if template.stamp_image:
+                template.stamp_image.delete(save=False)
+            template.stamp_image = None
+
+        # Handle custom left logo upload
+        if 'logo_left' in request.FILES:
+            template.logo_left = request.FILES['logo_left']
+        elif data.get('remove_logo_left') in (True, 'true', '1'):
+            if template.logo_left:
+                template.logo_left.delete(save=False)
+            template.logo_left = None
+
+        # Handle custom right logo upload
+        if 'logo_right' in request.FILES:
+            template.logo_right = request.FILES['logo_right']
+        elif data.get('remove_logo_right') in (True, 'true', '1'):
+            if template.logo_right:
+                template.logo_right.delete(save=False)
+            template.logo_right = None
 
         template.save()
 

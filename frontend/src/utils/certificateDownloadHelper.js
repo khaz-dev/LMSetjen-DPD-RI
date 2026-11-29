@@ -49,6 +49,54 @@ export const downloadCertificateAsPDF = async (imageSrc, fileName = 'Sertifikat.
 };
 
 /**
+ * Download multi-page certificate as a standard A4 Landscape PDF (297mm x 210mm)
+ * @param {Array<string>} imageSrcs - Array of URLs, blob URLs, or data URIs
+ * @param {string} fileName - Destination file name (.pdf)
+ */
+export const downloadMultiPageCertificateAsPDF = async (imageSrcs, fileName = 'Sertifikat.pdf') => {
+    if (!Array.isArray(imageSrcs) || imageSrcs.length === 0) return;
+    if (imageSrcs.length === 1) {
+        return downloadCertificateAsPDF(imageSrcs[0], fileName);
+    }
+
+    try {
+        const pdf = new jsPDF({
+            orientation: 'landscape',
+            unit: 'mm',
+            format: 'a4',
+            compress: true
+        });
+
+        const loadImage = (src) => new Promise((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            if (src.startsWith('http') && !src.includes('?')) {
+                img.src = `${src}?v=${Date.now()}`;
+            } else {
+                img.src = src;
+            }
+        });
+
+        for (let i = 0; i < imageSrcs.length; i++) {
+            const img = await loadImage(imageSrcs[i]);
+            if (i > 0) {
+                pdf.addPage('a4', 'landscape');
+            }
+            pdf.addImage(img, 'PNG', 0, 0, 297, 210, undefined, 'FAST');
+        }
+
+        const cleanFileName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+        pdf.save(cleanFileName);
+        return true;
+    } catch (err) {
+        console.error('[CertificateDownloadHelper] Error creating multi-page PDF:', err);
+        throw err;
+    }
+};
+
+/**
  * Download certificate as PNG image
  * @param {Blob|string} blobOrUrl - Image blob or URL
  * @param {string} fileName - Destination file name (.png)

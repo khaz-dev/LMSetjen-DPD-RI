@@ -588,7 +588,33 @@ class Course(models.Model):
                 print(f"[Content Copy] [OK] Non-progress metadata items refreshed")
             
             try:
-                # STEP 1: Sync quizzes (Kuis, Pre-test, Post-test) intelligently to preserve QuizAttempts
+                # STEP 1: Sync curriculum sections (Bagian / Modul) first to establish variant_map
+                print("[Content Copy] Syncing curriculum sections (Bagian)...")
+                variant_map = {}
+                existing_target_variants = list(target_course.curriculum.all())
+                used_target_variant_ids = set()
+
+                for variant in self.curriculum.all():
+                    # Match existing variant by order or title
+                    target_variant = next((v for v in existing_target_variants if (v.order == variant.order or v.title == variant.title) and v.id not in used_target_variant_ids), None)
+                    if not target_variant and existing_target_variants:
+                        target_variant = next((v for v in existing_target_variants if v.id not in used_target_variant_ids), None)
+
+                    if target_variant:
+                        used_target_variant_ids.add(target_variant.id)
+                        target_variant.title = variant.title
+                        target_variant.order = variant.order
+                        target_variant.save()
+                    else:
+                        target_variant = Variant.objects.create(
+                            course=target_course,
+                            title=variant.title,
+                            order=variant.order,
+                        )
+                        used_target_variant_ids.add(target_variant.id)
+                    variant_map[variant.id] = target_variant
+
+                # STEP 2: Sync quizzes (Kuis, Pre-test, Post-test) intelligently to preserve QuizAttempts
                 print("[Content Copy] Syncing quizzes (Kuis, Pre-test, Post-test)...")
                 quiz_map = {}  # Map old quiz IDs to new/updated ones
                 existing_target_quizzes = list(target_course.quizzes.all())
@@ -619,6 +645,7 @@ class Course(models.Model):
                         target_quiz.duration_minutes = getattr(quiz, 'duration_minutes', 15)
                         target_quiz.blueprint_rules = getattr(quiz, 'blueprint_rules', [])
                         target_quiz.question_display_count = getattr(quiz, 'question_display_count', 0)
+                        target_quiz.default_choice_count = getattr(quiz, 'default_choice_count', 4)
                         target_quiz.is_active = quiz.is_active
                         target_quiz.save()
                         print(f"[Content Copy] [OK] Updated existing quiz '{target_quiz.title}' (ID: {target_quiz.id}, preserving student QuizAttempts)")
@@ -653,6 +680,7 @@ class Course(models.Model):
                             duration_minutes=getattr(quiz, 'duration_minutes', 15),
                             blueprint_rules=getattr(quiz, 'blueprint_rules', []),
                             question_display_count=getattr(quiz, 'question_display_count', 0),
+                            default_choice_count=getattr(quiz, 'default_choice_count', 4),
                             is_active=quiz.is_active,
                         )
                         used_target_quiz_ids.add(new_quiz.id)
@@ -686,32 +714,10 @@ class Course(models.Model):
 
                 print(f"[Content Copy] [OK] Synced {len(quiz_map)} quizzes")
 
-                # STEP 2: Sync curriculum sections (Bagian) & lessons (Pelajaran) intelligently
-                print("[Content Copy] Syncing curriculum sections & lessons...")
-                variant_map = {}
-                existing_target_variants = list(target_course.curriculum.all())
-                used_target_variant_ids = set()
-
+                # STEP 3: Sync lessons and curriculum items (VariantItems) for each section
+                print("[Content Copy] Syncing curriculum lessons & items...")
                 for variant in self.curriculum.all():
-                    # Match existing variant by order or title
-                    target_variant = next((v for v in existing_target_variants if (v.order == variant.order or v.title == variant.title) and v.id not in used_target_variant_ids), None)
-                    if not target_variant and existing_target_variants:
-                        target_variant = next((v for v in existing_target_variants if v.id not in used_target_variant_ids), None)
-
-                    if target_variant:
-                        used_target_variant_ids.add(target_variant.id)
-                        target_variant.title = variant.title
-                        target_variant.order = variant.order
-                        target_variant.save()
-                    else:
-                        target_variant = Variant.objects.create(
-                            course=target_course,
-                            title=variant.title,
-                            order=variant.order,
-                        )
-                        used_target_variant_ids.add(target_variant.id)
-                    variant_map[variant.id] = target_variant
-
+                    target_variant = variant_map[variant.id]
                     existing_target_items = list(target_variant.variant_items.all())
                     used_target_item_ids = set()
 
@@ -1652,6 +1658,9 @@ class CertificateTemplateConfig(models.Model):
     agency_sup = models.CharField(max_length=255, default="SEKRETARIAT JENDERAL")
     agency_main = models.CharField(max_length=255, default="DEWAN PERWAKILAN DAERAH REPUBLIK INDONESIA")
     agency_sub = models.CharField(max_length=255, default="BIRO ORGANISASI KEANGGOTAAN DAN KEPEGAWAIAN")
+    logo_left = models.FileField(upload_to='certificates/templates/logos/', null=True, blank=True, help_text="Logo instansi kiri atas")
+    logo_right = models.FileField(upload_to='certificates/templates/logos/', null=True, blank=True, help_text="Logo instansi/program kanan atas")
+    show_logo_left = models.BooleanField(default=True, help_text="Tampilkan logo kiri atas")
     
     # Judul Sertifikat & Pernyataan
     certificate_title = models.CharField(max_length=150, default="SERTIFIKAT KELULUSAN")
@@ -1660,11 +1669,14 @@ class CertificateTemplateConfig(models.Model):
         default="Telah berhasil dan berintegritas menyelesaikan seluruh materi pembelajaran mandiri, penugasan studi kasus, serta memenuhi standar evaluasi kelulusan pada program:"
     )
     
-    # Pengesahan Penandatangan Resmi (Biro OKK)
+    # Pengesahan Penandatangan Resmi (Biro OKK / Kedinasan)
     signatory_title = models.CharField(max_length=255, default="Kepala Biro Organisasi Keanggotaan dan Kepegawaian")
     signatory_sub_title = models.CharField(max_length=255, default="Sekretariat Jenderal DPD RI")
     signatory_name = models.CharField(max_length=255, default="Dr. Fitriani, A.P., M.Si.")
     signatory_nip = models.CharField(max_length=100, default="19741017 199311 2 001")
+    signatory_signature_image = models.FileField(upload_to='certificates/templates/signatures/', null=True, blank=True, help_text="Tanda tangan digital pejabat pengesah kedinasan")
+    stamp_image = models.FileField(upload_to='certificates/templates/stamps/', null=True, blank=True, help_text="Stempel resmi instansi")
+    show_stamp = models.BooleanField(default=True, help_text="Tampilkan stempel instansi")
     
     # Kustomisasi Instruktur (Opsional pada level kursus)
     instructor_signature_image = models.FileField(upload_to='certificates/templates/signatures/', null=True, blank=True, help_text="Tanda tangan digital instruktur pengampu")
@@ -1679,6 +1691,27 @@ class CertificateTemplateConfig(models.Model):
     show_predicate = models.BooleanField(
         default=True,
         help_text="Tampilkan predikat kelulusan (Sangat Memuaskan, Memuaskan, Cukup Memuaskan) pada sertifikat"
+    )
+
+    # Multi-halaman (Versi 1 Halaman vs 2 Halaman Transkrip Materi)
+    page_count = models.IntegerField(
+        default=1,
+        help_text="Jumlah halaman sertifikat: 1 = Halaman Depan saja, 2 = Halaman Depan + Halaman Belakang (Transkrip Materi & JP)"
+    )
+    second_page_title = models.CharField(
+        max_length=255,
+        default="DAFTAR MATERI PELATIHAN",
+        help_text="Judul halaman kedua (Transkrip Materi)"
+    )
+    second_page_subtitle = models.CharField(
+        max_length=255,
+        default="Course Curriculum & Training Hours",
+        help_text="Subjudul halaman kedua"
+    )
+    curriculum_table_data = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Daftar baris tabel materi & JP: [{'no': 1, 'title': 'Materi...', 'jp': 4}, ...]"
     )
     
     created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)

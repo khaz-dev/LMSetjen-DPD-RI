@@ -1172,17 +1172,18 @@
     bottom: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
-    background: rgba(15, 23, 42, 0.65) !important;
+    background: rgba(15, 23, 42, 0.72) !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
     z-index: 2147483647 !important;
-    backdrop-filter: blur(6px) !important;
-    -webkit-backdrop-filter: blur(6px) !important;
-    padding: 1.25rem 1rem !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+    padding: 1.5rem 1rem !important;
     margin: 0 !important;
     overflow: hidden !important; /* Mencegah scroll di luar modal */
-    overscroll-behavior: contain !important;
+    overscroll-behavior: none !important;
+    touch-action: none !important;
     box-sizing: border-box !important;
     animation: quizModalFadeIn 0.2s ease-out;
 }
@@ -1195,11 +1196,11 @@
 .quiz-modal {
     background: #ffffff;
     border-radius: 16px;
-    box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.05);
+    box-shadow: 0 25px 60px -15px rgba(15, 23, 42, 0.4), 0 0 0 1px rgba(15, 23, 42, 0.08);
     width: 100%;
     max-width: 630px;
-    max-height: calc(100vh - 2.5rem) !important;
-    height: auto;
+    height: 85vh !important;
+    max-height: 85vh !important;
     margin: auto !important;
     position: relative !important;
     z-index: 2147483647 !important;
@@ -1211,7 +1212,20 @@
 }
 
 .quiz-modal-large {
-    max-width: 840px !important;
+    max-width: 880px !important;
+    height: 90vh !important;
+    max-height: 90vh !important;
+}
+
+/* Pastikan form di dalam modal mengisi ruang fleksibel tanpa overflow ke luar */
+.quiz-modal form {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    overflow: hidden !important;
+    margin: 0 !important;
 }
 
 @keyframes quizModalZoomIn {

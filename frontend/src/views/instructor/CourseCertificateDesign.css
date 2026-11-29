@@ -233,6 +233,7 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.5rem;
+    flex-shrink: 0;
 }
 
 .cert-preview-stage {
@@ -240,26 +241,57 @@
     background-image: radial-gradient(#cbd5e1 1.2px, transparent 1.2px);
     background-size: 16px 16px;
     border-bottom: 1px solid #e2e8f0;
-    padding: 1.25rem 1rem;
-    min-height: 400px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    min-height: 440px;
+    max-height: 70vh;
+    display: block;
     overflow: auto;
     position: relative;
     box-sizing: border-box;
+    /* Custom sleek scrollbars */
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
+}
+
+.cert-preview-stage::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.cert-preview-stage::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 4px;
+}
+
+.cert-preview-stage::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 4px;
+}
+
+.cert-preview-stage::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+/* Canvas holder ensures centered layout when small, but expands to full content size when zoomed in so scroll reaches every pixel from left (0) to right (max) without any data-loss or cutoff */
+.cert-preview-canvas-holder {
+    box-sizing: border-box;
+    padding: 1.5rem;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 /* Viewport exactly matches scaled certificate dimensions (1414 * scale) x (1000 * scale) */
 .cert-preview-viewport {
     position: relative;
     overflow: hidden;
-    margin: auto;
     flex-shrink: 0;
     background: #ffffff;
     border-radius: 4px;
     box-shadow: 0 15px 35px -5px rgba(15, 23, 42, 0.18), 0 5px 12px -3px rgba(15, 23, 42, 0.08);
-    transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1), height 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: width 0.15s ease-out, height 0.15s ease-out;
 }
 
 .cert-preview-wrapper {
@@ -267,7 +299,7 @@
     top: 0;
     left: 0;
     transform-origin: 0 0;
-    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 0.15s ease-out;
 }
 
 .cert-preview-footer {
@@ -280,6 +312,92 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+/* ==========================================================================
+   FULLSCREEN MODE STYLING
+   ========================================================================== */
+.cert-preview-card:fullscreen,
+.cert-preview-card:-webkit-full-screen,
+.cert-preview-card.is-fullscreen {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    border: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    background: #0f172a !important;
+    z-index: 999999 !important;
+}
+
+.cert-preview-card:fullscreen .cert-preview-card-header,
+.cert-preview-card:-webkit-full-screen .cert-preview-card-header,
+.cert-preview-card.is-fullscreen .cert-preview-card-header {
+    background: #1e293b;
+    border-bottom: 1px solid #334155;
+    color: #f8fafc;
+    padding: 0.75rem 1.5rem;
+}
+
+.cert-preview-card:fullscreen .cert-preview-card-header h6,
+.cert-preview-card:-webkit-full-screen .cert-preview-card-header h6,
+.cert-preview-card.is-fullscreen .cert-preview-card-header h6 {
+    color: #f8fafc !important;
+}
+
+.cert-preview-card:fullscreen .cert-preview-card-header .btn-outline-secondary,
+.cert-preview-card:-webkit-full-screen .cert-preview-card-header .btn-outline-secondary,
+.cert-preview-card.is-fullscreen .cert-preview-card-header .btn-outline-secondary {
+    color: #cbd5e1;
+    border-color: #475569;
+}
+
+.cert-preview-card:fullscreen .cert-preview-card-header .btn-outline-secondary:hover,
+.cert-preview-card:-webkit-full-screen .cert-preview-card-header .btn-outline-secondary:hover,
+.cert-preview-card.is-fullscreen .cert-preview-card-header .btn-outline-secondary:hover {
+    background: #334155;
+    color: #ffffff;
+}
+
+.cert-preview-card:fullscreen .cert-preview-stage,
+.cert-preview-card:-webkit-full-screen .cert-preview-stage,
+.cert-preview-card.is-fullscreen .cert-preview-stage {
+    flex: 1 1 auto;
+    height: calc(100vh - 110px) !important;
+    max-height: none !important;
+    background-color: #0b1120;
+    background-image: radial-gradient(#334155 1.2px, transparent 1.2px);
+    border-bottom: 1px solid #1e293b;
+    scrollbar-color: #64748b #1e293b;
+}
+
+.cert-preview-card:fullscreen .cert-preview-stage::-webkit-scrollbar-track,
+.cert-preview-card:-webkit-full-screen .cert-preview-stage::-webkit-scrollbar-track,
+.cert-preview-card.is-fullscreen .cert-preview-stage::-webkit-scrollbar-track {
+    background: #1e293b;
+}
+
+.cert-preview-card:fullscreen .cert-preview-stage::-webkit-scrollbar-thumb,
+.cert-preview-card:-webkit-full-screen .cert-preview-stage::-webkit-scrollbar-thumb,
+.cert-preview-card.is-fullscreen .cert-preview-stage::-webkit-scrollbar-thumb {
+    background: #475569;
+}
+
+.cert-preview-card:fullscreen .cert-preview-footer,
+.cert-preview-card:-webkit-full-screen .cert-preview-footer,
+.cert-preview-card.is-fullscreen .cert-preview-footer {
+    background: #1e293b;
+    border-top: 1px solid #334155;
+    color: #94a3b8;
+    padding: 0.65rem 1.5rem;
 }
 
 /* ==========================================================================
@@ -298,20 +416,21 @@
 /* Compact Nav Pills */
 .cert-nav-pills {
     display: flex;
+    flex-wrap: wrap;
     background: #f8fafc;
-    padding: 5px;
+    padding: 6px;
     border-bottom: 1px solid #e2e8f0;
-    gap: 4px;
-    overflow-x: auto;
+    gap: 6px;
 }
 
 .cert-nav-pill-btn {
-    flex: 1;
-    border: none;
+    flex: 1 1 auto;
+    min-width: max-content;
+    border: 1px solid transparent;
     background: transparent;
-    padding: 7px 10px;
-    border-radius: 7px;
-    font-size: 0.8rem;
+    padding: 7px 11px;
+    border-radius: 8px;
+    font-size: 0.79rem;
     font-weight: 600;
     color: #64748b;
     cursor: pointer;
@@ -319,8 +438,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
     white-space: nowrap;
+    text-align: center;
+    line-height: 1.25;
+}
+
+.cert-nav-pill-btn i {
+    font-size: 0.85rem;
+    flex-shrink: 0;
 }
 
 .cert-nav-pill-btn:hover {
@@ -331,6 +457,7 @@
 .cert-nav-pill-btn.active {
     background: #ffffff;
     color: #0d5c3a;
+    border-color: #cbd5e1;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
     font-weight: 700;
 }

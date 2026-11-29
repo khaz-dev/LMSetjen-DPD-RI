@@ -80,26 +80,120 @@ function CourseCertificateDesign() {
         show_instructor_signature: false,
         show_gold_seal: true,
         show_watermark: true,
+        show_logo_left: true,
         show_bpsdm_logo: true,
         show_qr_code: true,
         show_predicate: true,
+        show_stamp: true,
+        page_count: 1,
+        second_page_title: "DAFTAR MATERI PELATIHAN",
+        second_page_subtitle: "Course Curriculum & Training Hours",
+        curriculum_table_data: [],
         custom_background_url: null,
         instructor_signature_url: null,
+        signatory_signature_url: null,
+        stamp_image_url: null,
+        logo_left_url: null,
+        logo_right_url: null,
         pptx_template_url: null
     });
 
+    const [previewActivePage, setPreviewActivePage] = useState(1);
+    const [courseCurriculumModules, setCourseCurriculumModules] = useState([]);
+
     const [selectedBg, setSelectedBg] = useState(null);
     const [bgPreview, setBgPreview] = useState(null);
+    const [removeBg, setRemoveBg] = useState(false);
+
     const [selectedSig, setSelectedSig] = useState(null);
     const [sigPreview, setSigPreview] = useState(null);
+    const [removeSig, setRemoveSig] = useState(false);
+
+    const [selectedSignatorySig, setSelectedSignatorySig] = useState(null);
+    const [signatorySigPreview, setSignatorySigPreview] = useState(null);
+    const [removeSignatorySig, setRemoveSignatorySig] = useState(false);
+
+    const [selectedStamp, setSelectedStamp] = useState(null);
+    const [stampPreview, setStampPreview] = useState(null);
+    const [removeStamp, setRemoveStamp] = useState(false);
+
+    const [selectedLogoLeft, setSelectedLogoLeft] = useState(null);
+    const [logoLeftPreview, setLogoLeftPreview] = useState(null);
+    const [removeLogoLeft, setRemoveLogoLeft] = useState(false);
+
+    const [selectedLogoRight, setSelectedLogoRight] = useState(null);
+    const [logoRightPreview, setLogoRightPreview] = useState(null);
+    const [removeLogoRight, setRemoveLogoRight] = useState(false);
+
     const [selectedPptx, setSelectedPptx] = useState(null);
     const [downloadingPptx, setDownloadingPptx] = useState(false);
     const [isDraggingBg, setIsDraggingBg] = useState(false);
     const [isDraggingSig, setIsDraggingSig] = useState(false);
+    const [isDraggingSignatorySig, setIsDraggingSignatorySig] = useState(false);
+    const [isDraggingStamp, setIsDraggingStamp] = useState(false);
+    const [isDraggingLogoLeft, setIsDraggingLogoLeft] = useState(false);
+    const [isDraggingLogoRight, setIsDraggingLogoRight] = useState(false);
 
     const bgInputRef = useRef(null);
     const sigInputRef = useRef(null);
+    const signatorySigInputRef = useRef(null);
+    const stampInputRef = useRef(null);
+    const logoLeftInputRef = useRef(null);
+    const logoRightInputRef = useRef(null);
     const pptxInputRef = useRef(null);
+    const previewCardRef = useRef(null);
+    const previewStageRef = useRef(null);
+
+    const [isFullscreen, setIsFullscreen] = useState(false);
+
+    // Calculate smart fit scale based on current preview stage dimensions
+    const handleFitScale = useCallback(() => {
+        if (previewStageRef.current) {
+            const availableWidth = previewStageRef.current.clientWidth - 48; // padding
+            const availableHeight = previewStageRef.current.clientHeight - 48;
+            const scaleX = availableWidth / 1414;
+            const scaleY = availableHeight / 1000;
+            let bestScale = Math.min(scaleX, scaleY);
+            bestScale = Math.max(0.25, Math.min(1.25, +bestScale.toFixed(2)));
+            setPreviewScale(bestScale);
+        } else {
+            setPreviewScale(0.42);
+        }
+    }, []);
+
+    // Fullscreen toggle handler
+    const toggleFullscreen = () => {
+        if (!previewCardRef.current) return;
+
+        if (!document.fullscreenElement) {
+            previewCardRef.current.requestFullscreen().then(() => {
+                setIsFullscreen(true);
+                setTimeout(() => handleFitScale(), 150);
+            }).catch(err => {
+                console.error("Fullscreen error:", err);
+            });
+        } else {
+            document.exitFullscreen().then(() => {
+                setIsFullscreen(false);
+                setTimeout(() => handleFitScale(), 150);
+            }).catch(err => {
+                console.error("Exit fullscreen error:", err);
+            });
+        }
+    };
+
+    // Keep fullscreen state synced when user presses ESC or exits
+    useEffect(() => {
+        const handleFullscreenChange = () => {
+            const active = !!document.fullscreenElement;
+            setIsFullscreen(active);
+            setTimeout(() => handleFitScale(), 150);
+        };
+        document.addEventListener("fullscreenchange", handleFullscreenChange);
+        return () => {
+            document.removeEventListener("fullscreenchange", handleFullscreenChange);
+        };
+    }, [handleFitScale]);
 
     // Fetch course and certificate template configuration
     const fetchTemplateData = useCallback(async () => {
@@ -108,15 +202,33 @@ function CourseCertificateDesign() {
             const res = await apiInstance.get(`teacher/course/${course_id}/certificate-template/`);
             if (res.data) {
                 setCourse(res.data.course);
-                setUseSystemDefault(res.data.use_system_default);
+                setUseSystemDefault(Boolean(res.data.use_system_default));
                 setSystemDefaultData(res.data.system_default);
+                if (res.data.course_curriculum_modules) {
+                    setCourseCurriculumModules(res.data.course_curriculum_modules);
+                }
 
                 const activeTpl = res.data.template || res.data.system_default;
                 if (activeTpl) {
+                    const initialTable = (Array.isArray(activeTpl.curriculum_table_data) && activeTpl.curriculum_table_data.length > 0)
+                        ? activeTpl.curriculum_table_data
+                        : (res.data.course_curriculum_modules && res.data.course_curriculum_modules.length > 0
+                            ? res.data.course_curriculum_modules
+                            : [
+                                { no: 1, title: `Pengenalan dan Dasar Kompetensi: ${res.data.course?.title || 'Kursus'}`, jp: 4 },
+                                { no: 2, title: "Penerapan Tata Kelola dan Akuntabilitas Kinerja", jp: 4 },
+                                { no: 3, title: "Studi Kasus, Evaluasi & Analisis Kebijakan Kedinasan", jp: 4 },
+                                { no: 4, title: "Praktik Implementasi dan Penguatan Integritas", jp: 4 },
+                            ]);
+
                     setFormData(prev => ({
                         ...prev,
                         ...activeTpl,
                         template_name: activeTpl.template_name || `Template Kursus - ${res.data.course?.title || ''}`,
+                        page_count: activeTpl.page_count || 1,
+                        second_page_title: activeTpl.second_page_title || "DAFTAR MATERI PELATIHAN",
+                        second_page_subtitle: activeTpl.second_page_subtitle || "Course Curriculum & Training Hours",
+                        curriculum_table_data: initialTable
                     }));
                 }
             }
@@ -141,6 +253,72 @@ function CourseCertificateDesign() {
             ...prev,
             [name]: type === "checkbox" ? checked : value
         }));
+    };
+
+    // Table Row Manipulation Handlers for Page 2
+    const handleAddCurriculumRow = () => {
+        setFormData(prev => {
+            const currentRows = prev.curriculum_table_data || [];
+            return {
+                ...prev,
+                curriculum_table_data: [
+                    ...currentRows,
+                    { no: currentRows.length + 1, title: "", jp: 2 }
+                ]
+            };
+        });
+    };
+
+    const handleRemoveCurriculumRow = (idx) => {
+        setFormData(prev => {
+            const currentRows = prev.curriculum_table_data || [];
+            const filtered = currentRows.filter((_, i) => i !== idx).map((item, i) => ({
+                ...item,
+                no: i + 1
+            }));
+            return {
+                ...prev,
+                curriculum_table_data: filtered
+            };
+        });
+    };
+
+    const handleCurriculumRowChange = (idx, field, val) => {
+        setFormData(prev => {
+            const currentRows = [...(prev.curriculum_table_data || [])];
+            if (currentRows[idx]) {
+                currentRows[idx] = {
+                    ...currentRows[idx],
+                    [field]: field === 'jp' ? (val === '' ? '' : Math.max(0, parseInt(val, 10) || 0)) : val
+                };
+            }
+            return {
+                ...prev,
+                curriculum_table_data: currentRows
+            };
+        });
+    };
+
+    const handleImportFromCourseCurriculum = () => {
+        if (courseCurriculumModules && courseCurriculumModules.length > 0) {
+            setFormData(prev => ({
+                ...prev,
+                curriculum_table_data: courseCurriculumModules.map((m, idx) => ({
+                    no: idx + 1,
+                    title: m.title,
+                    jp: m.jp || 2
+                }))
+            }));
+            Toast().fire({
+                icon: "success",
+                title: "Silabus kurikulum berhasil dimuat ke tabel!"
+            });
+        } else {
+            Toast().fire({
+                icon: "info",
+                title: "Tidak ditemukan silabus otomatis. Silakan tambah baris manual."
+            });
+        }
     };
 
     const handleColorPreset = (preset) => {
@@ -175,9 +353,18 @@ function CourseCertificateDesign() {
             return;
         }
         setSelectedBg(file);
+        setRemoveBg(false);
         const reader = new FileReader();
         reader.onload = (e) => setBgPreview(e.target.result);
         reader.readAsDataURL(file);
+    };
+
+    const handleResetBg = (e) => {
+        e?.stopPropagation();
+        setSelectedBg(null);
+        setBgPreview(null);
+        setRemoveBg(true);
+        if (bgInputRef.current) bgInputRef.current.value = "";
     };
 
     const handleSigFileSelect = (file) => {
@@ -187,9 +374,102 @@ function CourseCertificateDesign() {
             return;
         }
         setSelectedSig(file);
+        setRemoveSig(false);
         const reader = new FileReader();
         reader.onload = (e) => setSigPreview(e.target.result);
         reader.readAsDataURL(file);
+    };
+
+    const handleResetSig = (e) => {
+        e?.stopPropagation();
+        setSelectedSig(null);
+        setSigPreview(null);
+        setRemoveSig(true);
+        if (sigInputRef.current) sigInputRef.current.value = "";
+    };
+
+    const handleSignatorySigFileSelect = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            Toast().fire({ icon: "warning", title: "Pilih file gambar tanda tangan pejabat (PNG transparan disarankan)" });
+            return;
+        }
+        setSelectedSignatorySig(file);
+        setRemoveSignatorySig(false);
+        const reader = new FileReader();
+        reader.onload = (e) => setSignatorySigPreview(e.target.result);
+        reader.readAsDataURL(file);
+    };
+
+    const handleResetSignatorySig = (e) => {
+        e?.stopPropagation();
+        setSelectedSignatorySig(null);
+        setSignatorySigPreview(null);
+        setRemoveSignatorySig(true);
+        if (signatorySigInputRef.current) signatorySigInputRef.current.value = "";
+    };
+
+    const handleStampFileSelect = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            Toast().fire({ icon: "warning", title: "Pilih file gambar stempel instansi (PNG transparan disarankan)" });
+            return;
+        }
+        setSelectedStamp(file);
+        setRemoveStamp(false);
+        const reader = new FileReader();
+        reader.onload = (e) => setStampPreview(e.target.result);
+        reader.readAsDataURL(file);
+    };
+
+    const handleResetStamp = (e) => {
+        e?.stopPropagation();
+        setSelectedStamp(null);
+        setStampPreview(null);
+        setRemoveStamp(true);
+        if (stampInputRef.current) stampInputRef.current.value = "";
+    };
+
+    const handleLogoLeftFileSelect = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            Toast().fire({ icon: "warning", title: "Pilih file gambar logo (PNG/SVG/JPG)" });
+            return;
+        }
+        setSelectedLogoLeft(file);
+        setRemoveLogoLeft(false);
+        const reader = new FileReader();
+        reader.onload = (e) => setLogoLeftPreview(e.target.result);
+        reader.readAsDataURL(file);
+    };
+
+    const handleResetLogoLeft = (e) => {
+        e?.stopPropagation();
+        setSelectedLogoLeft(null);
+        setLogoLeftPreview(null);
+        setRemoveLogoLeft(true);
+        if (logoLeftInputRef.current) logoLeftInputRef.current.value = "";
+    };
+
+    const handleLogoRightFileSelect = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            Toast().fire({ icon: "warning", title: "Pilih file gambar logo (PNG/SVG/JPG)" });
+            return;
+        }
+        setSelectedLogoRight(file);
+        setRemoveLogoRight(false);
+        const reader = new FileReader();
+        reader.onload = (e) => setLogoRightPreview(e.target.result);
+        reader.readAsDataURL(file);
+    };
+
+    const handleResetLogoRight = (e) => {
+        e?.stopPropagation();
+        setSelectedLogoRight(null);
+        setLogoRightPreview(null);
+        setRemoveLogoRight(true);
+        if (logoRightInputRef.current) logoRightInputRef.current.value = "";
     };
 
     const handlePptxFileSelect = (file) => {
@@ -237,18 +517,60 @@ function CourseCertificateDesign() {
             payload.append("use_system_default", useSystemDefault ? "true" : "false");
 
             if (!useSystemDefault) {
+                const ignoredKeys = [
+                    'use_system_default', // ✨ Prevent overriding the boolean switch with stale formData value
+                    'curriculum_table_data', // Serialized explicitly as JSON string below
+                    'custom_background_url', 'instructor_signature_url', 'pptx_template_url',
+                    'logo_left_url', 'logo_right_url', 'signatory_signature_url', 'stamp_image_url',
+                    'custom_background', 'instructor_signature_image', 'pptx_template',
+                    'logo_left', 'logo_right', 'signatory_signature_image', 'stamp_image'
+                ];
+
                 Object.keys(formData).forEach(key => {
-                    if (formData[key] !== null && formData[key] !== undefined && !['custom_background_url', 'instructor_signature_url', 'pptx_template_url'].includes(key)) {
+                    if (formData[key] !== null && formData[key] !== undefined && !ignoredKeys.includes(key)) {
                         payload.append(key, formData[key]);
                     }
                 });
 
+                // Append curriculum_table_data as serialized JSON string
+                payload.append('curriculum_table_data', JSON.stringify(formData.curriculum_table_data || []));
+
                 if (selectedBg) {
                     payload.append("custom_background", selectedBg);
+                } else if (removeBg) {
+                    payload.append("remove_custom_background", "true");
                 }
+
                 if (selectedSig) {
                     payload.append("instructor_signature_image", selectedSig);
+                } else if (removeSig) {
+                    payload.append("remove_instructor_signature", "true");
                 }
+
+                if (selectedSignatorySig) {
+                    payload.append("signatory_signature_image", selectedSignatorySig);
+                } else if (removeSignatorySig) {
+                    payload.append("remove_signatory_signature", "true");
+                }
+
+                if (selectedStamp) {
+                    payload.append("stamp_image", selectedStamp);
+                } else if (removeStamp) {
+                    payload.append("remove_stamp_image", "true");
+                }
+
+                if (selectedLogoLeft) {
+                    payload.append("logo_left", selectedLogoLeft);
+                } else if (removeLogoLeft) {
+                    payload.append("remove_logo_left", "true");
+                }
+
+                if (selectedLogoRight) {
+                    payload.append("logo_right", selectedLogoRight);
+                } else if (removeLogoRight) {
+                    payload.append("remove_logo_right", "true");
+                }
+
                 if (selectedPptx) {
                     payload.append("pptx_template", selectedPptx);
                 }
@@ -259,13 +581,35 @@ function CourseCertificateDesign() {
             });
 
             if (res.data) {
-                setUseSystemDefault(res.data.use_system_default);
+                setUseSystemDefault(Boolean(res.data.use_system_default));
                 if (res.data.template) {
                     setFormData(prev => ({
                         ...prev,
-                        ...res.data.template
+                        ...res.data.template,
+                        curriculum_table_data: res.data.template.curriculum_table_data || prev.curriculum_table_data
                     }));
                 }
+                // Reset file selections and removal flags
+                setSelectedBg(null);
+                setBgPreview(null);
+                setRemoveBg(false);
+                setSelectedSig(null);
+                setSigPreview(null);
+                setRemoveSig(false);
+                setSelectedSignatorySig(null);
+                setSignatorySigPreview(null);
+                setRemoveSignatorySig(false);
+                setSelectedStamp(null);
+                setStampPreview(null);
+                setRemoveStamp(false);
+                setSelectedLogoLeft(null);
+                setLogoLeftPreview(null);
+                setRemoveLogoLeft(false);
+                setSelectedLogoRight(null);
+                setLogoRightPreview(null);
+                setRemoveLogoRight(false);
+                setSelectedPptx(null);
+
                 Toast().fire({
                     icon: "success",
                     title: "Berhasil Menyimpan!",
@@ -374,8 +718,12 @@ function CourseCertificateDesign() {
         ? systemDefaultData
         : {
             ...formData,
-            custom_background_url: bgPreview || formData.custom_background_url,
-            instructor_signature_url: sigPreview || formData.instructor_signature_url
+            custom_background_url: removeBg ? null : (bgPreview || formData.custom_background_url),
+            instructor_signature_url: removeSig ? null : (sigPreview || formData.instructor_signature_url),
+            signatory_signature_url: removeSignatorySig ? null : (signatorySigPreview || formData.signatory_signature_url),
+            stamp_image_url: removeStamp ? null : (stampPreview || formData.stamp_image_url),
+            logo_left_url: removeLogoLeft ? null : (logoLeftPreview || formData.logo_left_url),
+            logo_right_url: removeLogoRight ? null : (logoRightPreview || formData.logo_right_url)
         };
 
     if (loading) {
@@ -501,7 +849,10 @@ function CourseCertificateDesign() {
                                             <button
                                                 type="button"
                                                 className={`cert-segment-btn ${useSystemDefault ? "active" : ""}`}
-                                                onClick={() => setUseSystemDefault(true)}
+                                                onClick={() => {
+                                                    setUseSystemDefault(true);
+                                                    setFormData(prev => ({ ...prev, use_system_default: true }));
+                                                }}
                                             >
                                                 <i className="fas fa-building-columns"></i>
                                                 <span>Standar Default Resmi</span>
@@ -510,7 +861,10 @@ function CourseCertificateDesign() {
                                             <button
                                                 type="button"
                                                 className={`cert-segment-btn ${!useSystemDefault ? "active" : ""}`}
-                                                onClick={() => setUseSystemDefault(false)}
+                                                onClick={() => {
+                                                    setUseSystemDefault(false);
+                                                    setFormData(prev => ({ ...prev, use_system_default: false }));
+                                                }}
                                             >
                                                 <i className="fas fa-paint-brush"></i>
                                                 <span>Kustomisasi Khusus Kursus</span>
@@ -538,7 +892,11 @@ function CourseCertificateDesign() {
                             <div className="row g-3">
                                 {/* LEFT: Live Interactive Preview Easel */}
                                 <div className="col-xl-7 col-lg-12">
-                                    <div className="cert-preview-card sticky-top" style={{ top: "75px", zIndex: 10 }}>
+                                    <div
+                                        ref={previewCardRef}
+                                        className={`cert-preview-card ${isFullscreen ? "is-fullscreen" : "sticky-top"}`}
+                                        style={isFullscreen ? {} : { top: "75px", zIndex: 10 }}
+                                    >
                                         <div className="cert-preview-card-header">
                                             <div className="d-flex align-items-center gap-2">
                                                 <i className="fas fa-eye text-teal"></i>
@@ -570,39 +928,61 @@ function CourseCertificateDesign() {
                                                     </button>
                                                 </div>
 
+                                                {/* Page Switcher for 2-page certificate */}
+                                                {formData.page_count === 2 && !useSystemDefault && (
+                                                    <div className="btn-group btn-group-sm ms-1">
+                                                        <button
+                                                            type="button"
+                                                            className={`btn btn-sm ${previewActivePage === 1 ? "btn-teal-primary fw-semibold" : "btn-outline-secondary"}`}
+                                                            onClick={() => setPreviewActivePage(1)}
+                                                            title="Pratinjau Halaman 1 (Sertifikat Depan)"
+                                                        >
+                                                            <i className="fas fa-file me-1"></i> Hal 1
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className={`btn btn-sm ${previewActivePage === 2 ? "btn-teal-primary fw-semibold" : "btn-outline-secondary"}`}
+                                                            onClick={() => setPreviewActivePage(2)}
+                                                            title="Pratinjau Halaman 2 (Transkrip Materi & JP)"
+                                                        >
+                                                            <i className="fas fa-list-ol me-1"></i> Hal 2
+                                                        </button>
+                                                    </div>
+                                                )}
+
                                                 {/* Zoom Controls */}
                                                 <div className="d-flex align-items-center gap-1">
                                                     <button
                                                         type="button"
                                                         className="btn btn-outline-secondary btn-sm px-2 py-0.5"
-                                                        onClick={() => setPreviewScale(prev => Math.max(0.28, +(prev - 0.04).toFixed(2)))}
-                                                        title="Perkecil"
+                                                        onClick={() => setPreviewScale(prev => Math.max(0.25, +(prev - 0.05).toFixed(2)))}
+                                                        title="Perkecil (-5%)"
                                                     >
                                                         <i className="fas fa-minus small"></i>
                                                     </button>
                                                     <input
                                                         type="range"
-                                                        min="0.28"
-                                                        max="0.75"
+                                                        min="0.25"
+                                                        max="1.25"
                                                         step="0.02"
                                                         value={previewScale}
                                                         onChange={(e) => setPreviewScale(parseFloat(e.target.value))}
-                                                        style={{ width: 60, cursor: "pointer" }}
-                                                        title="Atur Skala Pratinjau"
+                                                        style={{ width: 65, cursor: "pointer" }}
+                                                        title="Atur Skala Pratinjau (25% - 125%)"
                                                     />
                                                     <button
                                                         type="button"
                                                         className="btn btn-outline-secondary btn-sm px-2 py-0.5"
-                                                        onClick={() => setPreviewScale(prev => Math.min(0.75, +(prev + 0.04).toFixed(2)))}
-                                                        title="Perbesar"
+                                                        onClick={() => setPreviewScale(prev => Math.min(1.25, +(prev + 0.05).toFixed(2)))}
+                                                        title="Perbesar (+5%)"
                                                     >
                                                         <i className="fas fa-plus small"></i>
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        className={`btn btn-sm px-2 py-0.5 ${previewScale === 0.42 ? "btn-teal-primary" : "btn-outline-secondary"}`}
-                                                        onClick={() => setPreviewScale(0.42)}
-                                                        title="Paskan (Fit)"
+                                                        className="btn btn-outline-secondary btn-sm px-2 py-0.5"
+                                                        onClick={handleFitScale}
+                                                        title="Paskan Ukuran ke Bidang Tampilan (Fit)"
                                                     >
                                                         Fit
                                                     </button>
@@ -610,30 +990,44 @@ function CourseCertificateDesign() {
                                                         {Math.round(previewScale * 100)}%
                                                     </span>
                                                 </div>
+
+                                                {/* Fullscreen Toggle Button */}
+                                                <button
+                                                    type="button"
+                                                    className={`btn btn-sm px-2.5 py-0.5 ${isFullscreen ? "btn-teal-primary text-white" : "btn-outline-secondary"}`}
+                                                    onClick={toggleFullscreen}
+                                                    title={isFullscreen ? "Keluar Layar Penuh (Esc)" : "Pratinjau Layar Penuh (Fullscreen)"}
+                                                >
+                                                    <i className={`fas ${isFullscreen ? "fa-compress" : "fa-expand"} me-1`}></i>
+                                                    <span className="d-none d-sm-inline">{isFullscreen ? "Keluar" : "Layar Penuh"}</span>
+                                                </button>
                                             </div>
                                         </div>
 
-                                        {/* Preview Easel Stage with Exact Pixel Viewport */}
-                                        <div className="cert-preview-stage">
-                                            <div
-                                                className="cert-preview-viewport"
-                                                style={{
-                                                    width: `${Math.round(1414 * previewScale)}px`,
-                                                    height: `${Math.round(1000 * previewScale)}px`
-                                                }}
-                                            >
+                                        {/* Preview Easel Stage with Exact Pixel Viewport and Outer Scroll Holder */}
+                                        <div className="cert-preview-stage" ref={previewStageRef}>
+                                            <div className="cert-preview-canvas-holder">
                                                 <div
-                                                    className="cert-preview-wrapper"
+                                                    className="cert-preview-viewport"
                                                     style={{
-                                                        transform: `scale(${previewScale})`,
-                                                        transformOrigin: "0 0"
+                                                        width: `${Math.round(1414 * previewScale)}px`,
+                                                        height: `${Math.round(1000 * previewScale)}px`
                                                     }}
                                                 >
-                                                    <ModernCertificateDocument
-                                                        certificate={dummyCertificate}
-                                                        course={course}
-                                                        templateConfig={previewConfig}
-                                                    />
+                                                    <div
+                                                        className="cert-preview-wrapper"
+                                                        style={{
+                                                            transform: `scale(${previewScale})`,
+                                                            transformOrigin: "0 0"
+                                                        }}
+                                                    >
+                                                        <ModernCertificateDocument
+                                                            certificate={dummyCertificate}
+                                                            course={course}
+                                                            templateConfig={previewConfig}
+                                                            activePage={useSystemDefault ? 1 : previewActivePage}
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
@@ -725,7 +1119,10 @@ function CourseCertificateDesign() {
                                                         <button
                                                             type="button"
                                                             className="btn btn-teal-primary btn-sm px-3 text-nowrap"
-                                                            onClick={() => setUseSystemDefault(false)}
+                                                            onClick={() => {
+                                                                setUseSystemDefault(false);
+                                                                setFormData(prev => ({ ...prev, use_system_default: false }));
+                                                            }}
                                                         >
                                                             <i className="fas fa-paint-brush me-1"></i> Aktifkan Kustom
                                                         </button>
@@ -764,28 +1161,48 @@ function CourseCertificateDesign() {
                                                     className={`cert-nav-pill-btn ${activeSection === "theme" ? "active" : ""}`}
                                                     onClick={() => setActiveSection("theme")}
                                                 >
-                                                    <i className="fas fa-palette"></i> Tema &amp; Warna
+                                                    <i className="fas fa-palette"></i>
+                                                    <span>Tema &amp; Warna</span>
                                                 </button>
                                                 <button
                                                     type="button"
                                                     className={`cert-nav-pill-btn ${activeSection === "statement" ? "active" : ""}`}
                                                     onClick={() => setActiveSection("statement")}
                                                 >
-                                                    <i className="fas fa-font"></i> Narasi &amp; Teks
+                                                    <i className="fas fa-font"></i>
+                                                    <span>Narasi &amp; Teks</span>
                                                 </button>
                                                 <button
                                                     type="button"
                                                     className={`cert-nav-pill-btn ${activeSection === "signature" ? "active" : ""}`}
                                                     onClick={() => setActiveSection("signature")}
                                                 >
-                                                    <i className="fas fa-pen-nib"></i> Tanda Tangan
+                                                    <i className="fas fa-pen-nib"></i>
+                                                    <span>Tanda Tangan</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className={`cert-nav-pill-btn ${activeSection === "page2" ? "active" : ""}`}
+                                                    onClick={() => {
+                                                        setActiveSection("page2");
+                                                        if (formData.page_count === 2) {
+                                                            setPreviewActivePage(2);
+                                                        }
+                                                    }}
+                                                >
+                                                    <i className="fas fa-list-ol"></i>
+                                                    <span>Halaman 2 (Materi &amp; JP)</span>
+                                                    {formData.page_count === 2 && (
+                                                        <span className="badge bg-teal text-white ms-1" style={{ fontSize: '9px', padding: '2px 5px', borderRadius: '4px' }}>2 Hal</span>
+                                                    )}
                                                 </button>
                                                 <button
                                                     type="button"
                                                     className={`cert-nav-pill-btn ${activeSection === "assets" ? "active" : ""}`}
                                                     onClick={() => setActiveSection("assets")}
                                                 >
-                                                    <i className="fas fa-image"></i> Latar &amp; File
+                                                    <i className="fas fa-image"></i>
+                                                    <span>Latar &amp; File</span>
                                                 </button>
                                             </div>
 
@@ -793,6 +1210,55 @@ function CourseCertificateDesign() {
                                                 {/* SECTION 1: THEME & VISUAL */}
                                                 {activeSection === "theme" && (
                                                     <div className="cert-section-pane">
+                                                        {/* Format Halaman Sertifikat (1 vs 2 Halaman) */}
+                                                        <div className="mb-3 p-2.5 bg-light rounded-3 border">
+                                                            <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                <label className="form-label fw-bold small text-dark mb-0">
+                                                                    <i className="fas fa-file-invoice text-teal me-1"></i> Format Jumlah Halaman
+                                                                </label>
+                                                                <span className={`badge ${formData.page_count === 2 ? 'bg-teal text-white' : 'bg-secondary-subtle text-secondary'} fs-8`}>
+                                                                    {formData.page_count === 2 ? '2 Halaman (Depan + Transkrip)' : '1 Halaman (Muka Tunggal)'}
+                                                                </span>
+                                                            </div>
+                                                            <div className="btn-group w-100 btn-group-sm">
+                                                                <button
+                                                                    type="button"
+                                                                    className={`btn ${formData.page_count !== 2 ? 'btn-teal-primary' : 'btn-outline-secondary'}`}
+                                                                    onClick={() => {
+                                                                        setFormData(prev => ({ ...prev, page_count: 1 }));
+                                                                        setPreviewActivePage(1);
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-file me-1"></i> 1 Halaman (Standar)
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className={`btn ${formData.page_count === 2 ? 'btn-teal-primary' : 'btn-outline-secondary'}`}
+                                                                    onClick={() => {
+                                                                        setFormData(prev => ({ ...prev, page_count: 2 }));
+                                                                        setPreviewActivePage(2);
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-copy me-1"></i> 2 Halaman (+ Transkrip Materi)
+                                                                </button>
+                                                            </div>
+                                                            {formData.page_count === 2 && (
+                                                                <div className="mt-2 text-muted fs-8 d-flex align-items-center justify-content-between">
+                                                                    <span>Halaman 2 memuat daftar materi pembelajaran &amp; rincian JP.</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-link text-teal text-decoration-none p-0 fs-8 fw-semibold"
+                                                                        onClick={() => {
+                                                                            setActiveSection("page2");
+                                                                            setPreviewActivePage(2);
+                                                                        }}
+                                                                    >
+                                                                        Kelola Tabel &rarr;
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+
                                                         <div className="mb-3">
                                                             <label className="form-label fw-bold small text-dark mb-1.5">
                                                                 Preset Palet Warna Resmi
@@ -913,13 +1379,26 @@ function CourseCertificateDesign() {
                                                                     <input
                                                                         className="form-check-input"
                                                                         type="checkbox"
+                                                                        id="show_logo_left"
+                                                                        name="show_logo_left"
+                                                                        checked={formData.show_logo_left !== false}
+                                                                        onChange={handleInputChange}
+                                                                    />
+                                                                    <label className="form-check-label fs-8" htmlFor="show_logo_left">
+                                                                        Tampilkan Logo Kiri Atas (Setjen DPD RI / Lembaga)
+                                                                    </label>
+                                                                </div>
+                                                                <div className="form-check form-switch mb-0">
+                                                                    <input
+                                                                        className="form-check-input"
+                                                                        type="checkbox"
                                                                         id="show_bpsdm_logo"
                                                                         name="show_bpsdm_logo"
-                                                                        checked={formData.show_bpsdm_logo}
+                                                                        checked={formData.show_bpsdm_logo !== false}
                                                                         onChange={handleInputChange}
                                                                     />
                                                                     <label className="form-check-label fs-8" htmlFor="show_bpsdm_logo">
-                                                                        Tampilkan Logo LMSetjen DPD RI (Kanan Atas)
+                                                                        Tampilkan Logo Kanan Atas (LMSetjen DPD RI / Mitra)
                                                                     </label>
                                                                 </div>
                                                                 <div className="form-check form-switch mb-0">
@@ -934,6 +1413,124 @@ function CourseCertificateDesign() {
                                                                     <label className="form-check-label fs-8" htmlFor="show_predicate">
                                                                         Tampilkan Predikat Kelulusan (*Sangat Memuaskan, Memuaskan, Cukup Memuaskan*)
                                                                     </label>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Kustomisasi Logo Kop Sertifikat */}
+                                                        <div className="mt-3">
+                                                            <label className="form-label fw-bold small text-dark mb-1.5">
+                                                                <i className="fas fa-images text-teal me-1"></i> Kustomisasi Logo Kop Sertifikat (Kiri &amp; Kanan Atas)
+                                                            </label>
+                                                            <div className="row g-2">
+                                                                {/* Logo Kiri Atas */}
+                                                                <div className="col-12 col-sm-6">
+                                                                    <div className="p-2.5 bg-light rounded-3 border h-100 d-flex flex-column justify-content-between">
+                                                                        <div>
+                                                                            <span className="fw-semibold fs-8 text-dark d-block mb-1">Logo Kiri Atas</span>
+                                                                            <p className="text-muted fs-8 mb-2">Default: Logo Setjen DPD RI</p>
+                                                                            <div
+                                                                                className={`cert-dropzone p-2 text-center ${isDraggingLogoLeft ? "dragging" : ""}`}
+                                                                                onDragOver={(e) => { e.preventDefault(); setIsDraggingLogoLeft(true); }}
+                                                                                onDragLeave={() => setIsDraggingLogoLeft(false)}
+                                                                                onDrop={(e) => {
+                                                                                    e.preventDefault();
+                                                                                    setIsDraggingLogoLeft(false);
+                                                                                    if (e.dataTransfer.files?.[0]) handleLogoLeftFileSelect(e.dataTransfer.files[0]);
+                                                                                }}
+                                                                                onClick={() => logoLeftInputRef.current?.click()}
+                                                                                style={{ cursor: "pointer", minHeight: "85px" }}
+                                                                            >
+                                                                                <input
+                                                                                    type="file"
+                                                                                    ref={logoLeftInputRef}
+                                                                                    className="d-none"
+                                                                                    accept="image/*"
+                                                                                    onChange={(e) => handleLogoLeftFileSelect(e.target.files?.[0])}
+                                                                                />
+                                                                                {logoLeftPreview || (!removeLogoLeft && formData.logo_left_url) ? (
+                                                                                    <div className="d-flex flex-column align-items-center">
+                                                                                        <img
+                                                                                            src={logoLeftPreview || formData.logo_left_url}
+                                                                                            alt="Logo Kiri Atas"
+                                                                                            style={{ maxHeight: "50px", maxWidth: "100%", objectFit: "contain" }}
+                                                                                            className="mb-1"
+                                                                                        />
+                                                                                        <span className="text-teal fs-8 fw-semibold">Klik ganti logo</span>
+                                                                                    </div>
+                                                                                ) : (
+                                                                                    <div>
+                                                                                        <i className="fas fa-cloud-arrow-up text-muted fs-5 mb-1"></i>
+                                                                                        <p className="mb-0 fs-8 text-muted">Upload logo kustom</p>
+                                                                                    </div>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+                                                                        {(logoLeftPreview || (!removeLogoLeft && formData.logo_left_url)) && (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-link text-danger text-decoration-none p-0 fs-8 mt-1.5 align-self-start"
+                                                                                onClick={handleResetLogoLeft}
+                                                                            >
+                                                                                <i className="fas fa-trash-alt me-1"></i> Reset ke Default
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Logo Kanan Atas */}
+                                                                <div className="col-12 col-sm-6">
+                                                                    <div className="p-2.5 bg-light rounded-3 border h-100 d-flex flex-column justify-content-between">
+                                                                        <div>
+                                                                            <span className="fw-semibold fs-8 text-dark d-block mb-1">Logo Kanan Atas</span>
+                                                                            <p className="text-muted fs-8 mb-2">Default: Logo LMSetjen DPD RI</p>
+                                                                            <div
+                                                                                className={`cert-dropzone p-2 text-center ${isDraggingLogoRight ? "dragging" : ""}`}
+                                                                                onDragOver={(e) => { e.preventDefault(); setIsDraggingLogoRight(true); }}
+                                                                                onDragLeave={() => setIsDraggingLogoRight(false)}
+                                                                                onDrop={(e) => {
+                                                                                    e.preventDefault();
+                                                                                    setIsDraggingLogoRight(false);
+                                                                                    if (e.dataTransfer.files?.[0]) handleLogoRightFileSelect(e.dataTransfer.files[0]);
+                                                                                }}
+                                                                                onClick={() => logoRightInputRef.current?.click()}
+                                                                                style={{ cursor: "pointer", minHeight: "85px" }}
+                                                                            >
+                                                                                <input
+                                                                                    type="file"
+                                                                                    ref={logoRightInputRef}
+                                                                                    className="d-none"
+                                                                                    accept="image/*"
+                                                                                    onChange={(e) => handleLogoRightFileSelect(e.target.files?.[0])}
+                                                                                />
+                                                                                {logoRightPreview || (!removeLogoRight && formData.logo_right_url) ? (
+                                                                                    <div className="d-flex flex-column align-items-center">
+                                                                                        <img
+                                                                                            src={logoRightPreview || formData.logo_right_url}
+                                                                                            alt="Logo Kanan Atas"
+                                                                                            style={{ maxHeight: "50px", maxWidth: "100%", objectFit: "contain" }}
+                                                                                            className="mb-1"
+                                                                                        />
+                                                                                        <span className="text-teal fs-8 fw-semibold">Klik ganti logo</span>
+                                                                                    </div>
+                                                                                ) : (
+                                                                                    <div>
+                                                                                        <i className="fas fa-cloud-arrow-up text-muted fs-5 mb-1"></i>
+                                                                                        <p className="mb-0 fs-8 text-muted">Upload logo kustom</p>
+                                                                                    </div>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+                                                                        {(logoRightPreview || (!removeLogoRight && formData.logo_right_url)) && (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-link text-danger text-decoration-none p-0 fs-8 mt-1.5 align-self-start"
+                                                                                onClick={handleResetLogoRight}
+                                                                            >
+                                                                                <i className="fas fa-trash-alt me-1"></i> Reset ke Default
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -1009,16 +1606,192 @@ function CourseCertificateDesign() {
                                                 {/* SECTION 3: SIGNATURE & ENDORSEMENT */}
                                                 {activeSection === "signature" && (
                                                     <div className="cert-section-pane">
-                                                        {/* Official Bureau OKK Signatory (Read-only System Enforced) */}
-                                                        <div className="p-2.5 bg-light rounded-3 border mb-3">
-                                                            <div className="d-flex align-items-center gap-1.5 mb-1.5">
-                                                                <i className="fas fa-stamp text-teal"></i>
-                                                                <span className="fw-bold fs-8 text-dark">Pejabat Pengesah Kedinasan (Wajib Sistem)</span>
+                                                        {/* Pejabat Pengesah Kedinasan */}
+                                                        <div className="p-3 bg-light rounded-3 border mb-3">
+                                                            <div className="d-flex align-items-center justify-content-between mb-2 pb-2 border-bottom">
+                                                                <div className="d-flex align-items-center gap-1.5">
+                                                                    <i className="fas fa-user-tie text-teal"></i>
+                                                                    <span className="fw-bold fs-8 text-dark">Pejabat Pengesah Kedinasan</span>
+                                                                </div>
+                                                                <span className="badge bg-teal-subtle text-teal fs-8">Pengesah Resmi</span>
                                                             </div>
-                                                            <div className="bg-white p-2 rounded border fs-8">
-                                                                <div className="fw-semibold text-dark">{formData.signatory_name}</div>
-                                                                <div className="text-muted">{formData.signatory_title}</div>
-                                                                <div className="text-muted">NIP. {formData.signatory_nip}</div>
+
+                                                            <div className="row g-2 mb-2">
+                                                                <div className="col-12 col-sm-6">
+                                                                    <label className="form-label fs-8 fw-semibold text-muted mb-1">Nama Pejabat</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        className="form-control form-control-sm"
+                                                                        name="signatory_name"
+                                                                        value={formData.signatory_name || ""}
+                                                                        onChange={handleInputChange}
+                                                                        placeholder="Contoh: Dr. Fitriani, A.P., M.Si."
+                                                                    />
+                                                                </div>
+                                                                <div className="col-12 col-sm-6">
+                                                                    <label className="form-label fs-8 fw-semibold text-muted mb-1">NIP Pejabat</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        className="form-control form-control-sm"
+                                                                        name="signatory_nip"
+                                                                        value={formData.signatory_nip || ""}
+                                                                        onChange={handleInputChange}
+                                                                        placeholder="Contoh: 19741017 199311 2 001"
+                                                                    />
+                                                                </div>
+                                                                <div className="col-12 col-sm-6">
+                                                                    <label className="form-label fs-8 fw-semibold text-muted mb-1">Jabatan Pejabat</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        className="form-control form-control-sm"
+                                                                        name="signatory_title"
+                                                                        value={formData.signatory_title || ""}
+                                                                        onChange={handleInputChange}
+                                                                        placeholder="Contoh: Kepala Biro Organisasi Keanggotaan dan Kepegawaian"
+                                                                    />
+                                                                </div>
+                                                                <div className="col-12 col-sm-6">
+                                                                    <label className="form-label fs-8 fw-semibold text-muted mb-1">Unit / Instansi</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        className="form-control form-control-sm"
+                                                                        name="signatory_sub_title"
+                                                                        value={formData.signatory_sub_title || ""}
+                                                                        onChange={handleInputChange}
+                                                                        placeholder="Contoh: Sekretariat Jenderal DPD RI"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Tanda Tangan Pejabat Pengesah */}
+                                                            <div className="mb-2.5">
+                                                                <label className="form-label fs-8 fw-semibold text-dark mb-1">
+                                                                    Tanda Tangan Pejabat (PNG Transparan)
+                                                                </label>
+                                                                <div
+                                                                    className={`cert-dropzone p-2.5 ${isDraggingSignatorySig ? "dragging" : ""}`}
+                                                                    onDragOver={(e) => { e.preventDefault(); setIsDraggingSignatorySig(true); }}
+                                                                    onDragLeave={() => setIsDraggingSignatorySig(false)}
+                                                                    onDrop={(e) => {
+                                                                        e.preventDefault();
+                                                                        setIsDraggingSignatorySig(false);
+                                                                        if (e.dataTransfer.files?.[0]) handleSignatorySigFileSelect(e.dataTransfer.files[0]);
+                                                                    }}
+                                                                    onClick={() => signatorySigInputRef.current?.click()}
+                                                                    style={{ cursor: "pointer" }}
+                                                                >
+                                                                    <input
+                                                                        type="file"
+                                                                        ref={signatorySigInputRef}
+                                                                        className="d-none"
+                                                                        accept="image/*"
+                                                                        onChange={(e) => handleSignatorySigFileSelect(e.target.files?.[0])}
+                                                                    />
+                                                                    {signatorySigPreview || (!removeSignatorySig && formData.signatory_signature_url) ? (
+                                                                        <div className="d-flex flex-column align-items-center">
+                                                                            <img
+                                                                                src={signatorySigPreview || formData.signatory_signature_url}
+                                                                                alt="Tanda Tangan Pejabat"
+                                                                                style={{ maxHeight: "55px", objectFit: "contain" }}
+                                                                                className="mb-1"
+                                                                            />
+                                                                            <span className="text-teal fs-8 fw-semibold">Klik untuk mengganti gambar</span>
+                                                                        </div>
+                                                                    ) : (
+                                                                        <div>
+                                                                            <i className="fas fa-file-signature text-muted fs-4 mb-1"></i>
+                                                                            <p className="mb-0 fs-8 text-muted">
+                                                                                Default: TTD Resmi Biro OKK. <strong>Klik untuk unggah khusus</strong>
+                                                                            </p>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                {(signatorySigPreview || (!removeSignatorySig && formData.signatory_signature_url)) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-link text-danger text-decoration-none p-0 fs-8 mt-1"
+                                                                        onClick={handleResetSignatorySig}
+                                                                    >
+                                                                        <i className="fas fa-trash-alt me-1"></i> Reset ke TTD Default
+                                                                    </button>
+                                                                )}
+                                                            </div>
+
+                                                            {/* Stempel Instansi */}
+                                                            <div className="pt-2 border-top">
+                                                                <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                    <div className="form-check form-switch mb-0">
+                                                                        <input
+                                                                            className="form-check-input"
+                                                                            type="checkbox"
+                                                                            id="show_stamp"
+                                                                            name="show_stamp"
+                                                                            checked={formData.show_stamp !== false}
+                                                                            onChange={handleInputChange}
+                                                                        />
+                                                                        <label className="form-check-label fw-bold fs-8 text-dark" htmlFor="show_stamp">
+                                                                            Aktifkan Stempel Instansi
+                                                                        </label>
+                                                                    </div>
+                                                                    <span className={`badge ${formData.show_stamp !== false ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'} fs-8`}>
+                                                                        {formData.show_stamp !== false ? "Stempel Aktif" : "Stempel Nonaktif"}
+                                                                    </span>
+                                                                </div>
+
+                                                                {formData.show_stamp !== false && (
+                                                                    <div className="p-2 bg-white rounded border">
+                                                                        <label className="form-label fs-8 fw-semibold text-muted mb-1">
+                                                                            Kustomisasi Gambar Stempel (Opsional, PNG Transparan)
+                                                                        </label>
+                                                                        <div
+                                                                            className={`cert-dropzone p-2 text-center ${isDraggingStamp ? "dragging" : ""}`}
+                                                                            onDragOver={(e) => { e.preventDefault(); setIsDraggingStamp(true); }}
+                                                                            onDragLeave={() => setIsDraggingStamp(false)}
+                                                                            onDrop={(e) => {
+                                                                                e.preventDefault();
+                                                                                setIsDraggingStamp(false);
+                                                                                if (e.dataTransfer.files?.[0]) handleStampFileSelect(e.dataTransfer.files[0]);
+                                                                            }}
+                                                                            onClick={() => stampInputRef.current?.click()}
+                                                                            style={{ cursor: "pointer", minHeight: "70px" }}
+                                                                        >
+                                                                            <input
+                                                                                type="file"
+                                                                                ref={stampInputRef}
+                                                                                className="d-none"
+                                                                                accept="image/*"
+                                                                                onChange={(e) => handleStampFileSelect(e.target.files?.[0])}
+                                                                            />
+                                                                            {stampPreview || (!removeStamp && formData.stamp_image_url) ? (
+                                                                                <div className="d-flex flex-column align-items-center">
+                                                                                    <img
+                                                                                        src={stampPreview || formData.stamp_image_url}
+                                                                                        alt="Stempel Instansi"
+                                                                                        style={{ maxHeight: "50px", objectFit: "contain" }}
+                                                                                        className="mb-1"
+                                                                                    />
+                                                                                    <span className="text-teal fs-8 fw-semibold">Klik ganti stempel</span>
+                                                                                </div>
+                                                                            ) : (
+                                                                                <div>
+                                                                                    <i className="fas fa-stamp text-muted fs-4 mb-1"></i>
+                                                                                    <p className="mb-0 fs-8 text-muted">
+                                                                                        Default: Stempel Basah Sekretariat Jenderal DPD RI. Klik untuk unggah kustom.
+                                                                                    </p>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                        {(stampPreview || (!removeStamp && formData.stamp_image_url)) && (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-link text-danger text-decoration-none p-0 fs-8 mt-1"
+                                                                                onClick={handleResetStamp}
+                                                                            >
+                                                                                <i className="fas fa-trash-alt me-1"></i> Reset ke Stempel Default
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
 
@@ -1099,6 +1872,198 @@ function CourseCertificateDesign() {
                                                                 </div>
                                                             )}
                                                         </div>
+                                                    </div>
+                                                )}
+
+                                                {/* SECTION: PAGE 2 (CURRICULUM & TRAINING HOURS) */}
+                                                {activeSection === "page2" && (
+                                                    <div className="cert-section-pane">
+                                                        {/* Switcher 1 vs 2 Halaman */}
+                                                        <div className="p-2.5 bg-light rounded-3 border mb-3">
+                                                            <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                <label className="form-label fw-bold small text-dark mb-0">
+                                                                    <i className="fas fa-file-invoice text-teal me-1"></i> Mode Halaman Sertifikat
+                                                                </label>
+                                                                <span className={`badge ${formData.page_count === 2 ? 'bg-teal text-white' : 'bg-secondary-subtle text-secondary'} fs-8`}>
+                                                                    {formData.page_count === 2 ? '2 Halaman Aktif' : '1 Halaman (Muka Tunggal)'}
+                                                                </span>
+                                                            </div>
+                                                            <div className="btn-group w-100 btn-group-sm">
+                                                                <button
+                                                                    type="button"
+                                                                    className={`btn ${formData.page_count !== 2 ? 'btn-teal-primary' : 'btn-outline-secondary'}`}
+                                                                    onClick={() => {
+                                                                        setFormData(prev => ({ ...prev, page_count: 1 }));
+                                                                        setPreviewActivePage(1);
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-file me-1"></i> 1 Halaman Saja
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className={`btn ${formData.page_count === 2 ? 'btn-teal-primary' : 'btn-outline-secondary'}`}
+                                                                    onClick={() => {
+                                                                        setFormData(prev => ({ ...prev, page_count: 2 }));
+                                                                        setPreviewActivePage(2);
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-copy me-1"></i> 2 Halaman (Sertifikat + Transkrip Materi)
+                                                                </button>
+                                                            </div>
+                                                        </div>
+
+                                                        {formData.page_count === 2 ? (
+                                                            <>
+                                                                {/* Judul & Subjudul Halaman 2 */}
+                                                                <div className="row g-2 mb-3">
+                                                                    <div className="col-12 col-sm-6">
+                                                                        <label className="form-label fs-8 fw-bold text-dark mb-1">Judul Halaman 2</label>
+                                                                        <input
+                                                                            type="text"
+                                                                            className="form-control form-control-sm"
+                                                                            name="second_page_title"
+                                                                            value={formData.second_page_title || ""}
+                                                                            onChange={handleInputChange}
+                                                                            placeholder="Contoh: DAFTAR MATERI PELATIHAN"
+                                                                        />
+                                                                    </div>
+                                                                    <div className="col-12 col-sm-6">
+                                                                        <label className="form-label fs-8 fw-bold text-dark mb-1">Subjudul Bahasa Inggris</label>
+                                                                        <input
+                                                                            type="text"
+                                                                            className="form-control form-control-sm"
+                                                                            name="second_page_subtitle"
+                                                                            value={formData.second_page_subtitle || ""}
+                                                                            onChange={handleInputChange}
+                                                                            placeholder="Contoh: Course Curriculum & Training Hours"
+                                                                        />
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Tabel Materi & JP Editor */}
+                                                                <div className="mb-3">
+                                                                    <div className="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-1">
+                                                                        <label className="form-label fw-bold small text-dark mb-0">
+                                                                            <i className="fas fa-table-list text-teal me-1"></i> Rincian Materi &amp; Jam Pelatihan (JP)
+                                                                        </label>
+                                                                        <div className="d-flex align-items-center gap-1">
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-outline-teal btn-sm py-0.5 px-2 fs-8"
+                                                                                onClick={handleImportFromCourseCurriculum}
+                                                                                title="Otomatis isi materi dari modul kursus"
+                                                                            >
+                                                                                <i className="fas fa-cloud-arrow-down me-1"></i> Tarik dari Silabus
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-teal-primary btn-sm py-0.5 px-2 fs-8"
+                                                                                onClick={handleAddCurriculumRow}
+                                                                            >
+                                                                                <i className="fas fa-plus me-1"></i> Tambah Baris
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <div className="table-responsive border rounded-3 bg-white p-1" style={{ maxHeight: '280px', overflowY: 'auto' }}>
+                                                                        <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '12px' }}>
+                                                                            <thead className="table-light">
+                                                                                <tr>
+                                                                                    <th style={{ width: '45px', textAlign: 'center' }}>No</th>
+                                                                                    <th>Materi Pembelajaran</th>
+                                                                                    <th style={{ width: '90px', textAlign: 'center' }}>JP</th>
+                                                                                    <th style={{ width: '40px', textAlign: 'center' }}>Aksi</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody>
+                                                                                {(formData.curriculum_table_data || []).map((row, idx) => (
+                                                                                    <tr key={idx}>
+                                                                                        <td style={{ textAlign: 'center', fontWeight: 'bold' }}>
+                                                                                            {row.no || idx + 1}
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            <input
+                                                                                                type="text"
+                                                                                                className="form-control form-control-sm py-0.5 px-1.5 fs-8"
+                                                                                                value={row.title || ""}
+                                                                                                onChange={(e) => handleCurriculumRowChange(idx, "title", e.target.value)}
+                                                                                                placeholder="Nama materi pokok / silabus"
+                                                                                            />
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            <div className="input-group input-group-sm">
+                                                                                                <input
+                                                                                                    type="number"
+                                                                                                    min="0"
+                                                                                                    className="form-control form-control-sm py-0.5 px-1 text-center font-monospace fs-8"
+                                                                                                    value={row.jp !== undefined ? row.jp : 2}
+                                                                                                    onChange={(e) => handleCurriculumRowChange(idx, "jp", e.target.value)}
+                                                                                                />
+                                                                                                <span className="input-group-text py-0.5 px-1 fs-8">JP</span>
+                                                                                            </div>
+                                                                                        </td>
+                                                                                        <td style={{ textAlign: 'center' }}>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                className="btn btn-link text-danger p-0 fs-8"
+                                                                                                onClick={() => handleRemoveCurriculumRow(idx)}
+                                                                                                title="Hapus baris ini"
+                                                                                            >
+                                                                                                <i className="fas fa-trash-alt"></i>
+                                                                                            </button>
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                ))}
+                                                                                {(!formData.curriculum_table_data || formData.curriculum_table_data.length === 0) && (
+                                                                                    <tr>
+                                                                                        <td colSpan={4} className="text-center text-muted py-3 fs-8">
+                                                                                            Belum ada baris materi. Klik <strong>Tambah Baris</strong> atau <strong>Tarik dari Silabus</strong>.
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                )}
+                                                                            </tbody>
+                                                                            <tfoot className="table-light">
+                                                                                <tr>
+                                                                                    <td colSpan={2} className="text-end fw-bold py-1.5 fs-8 text-dark">
+                                                                                        Total Beban Belajar:
+                                                                                    </td>
+                                                                                    <td className="text-center fw-bold py-1.5 text-teal font-monospace fs-8">
+                                                                                        {(formData.curriculum_table_data || []).reduce((acc, r) => acc + (Number(r.jp) || 0), 0)} JP
+                                                                                    </td>
+                                                                                    <td></td>
+                                                                                </tr>
+                                                                            </tfoot>
+                                                                        </table>
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* Info Pengesahan Halaman 2 */}
+                                                                <div className="p-2.5 bg-light rounded-3 border d-flex align-items-start gap-2">
+                                                                    <i className="fas fa-circle-info text-teal mt-0.5"></i>
+                                                                    <div className="fs-8 text-muted">
+                                                                        Bagian pengesahan (Kota, Tanggal, Pejabat Pengesah, Tanda Tangan, dan Stempel) di bagian bawah Halaman 2 disinkronkan secara otomatis dengan pengaturan di <strong>Tab Tanda Tangan</strong>.
+                                                                    </div>
+                                                                </div>
+                                                            </>
+                                                        ) : (
+                                                            <div className="text-center py-4 bg-light rounded-3 border">
+                                                                <i className="fas fa-file-invoice text-muted fs-2 mb-2"></i>
+                                                                <h6 className="fw-bold text-dark mb-1">Mode 1 Halaman Sedang Aktif</h6>
+                                                                <p className="text-muted fs-8 mb-3" style={{ maxWidth: '320px', margin: '0 auto' }}>
+                                                                    Sertifikat kursus saat ini diterbitkan dalam format standar 1 muka.
+                                                                </p>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-teal-primary btn-sm px-3"
+                                                                    onClick={() => {
+                                                                        setFormData(prev => ({ ...prev, page_count: 2 }));
+                                                                        setPreviewActivePage(2);
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-plus me-1"></i> Aktifkan Halaman 2 (Transkrip Materi)
+                                                                </button>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
 

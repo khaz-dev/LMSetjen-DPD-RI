@@ -2715,14 +2715,35 @@ class AdminCertificateTemplateConfigAPIView(APIView):
             'template_name', 'primary_color', 'accent_color', 'title_font', 'body_font',
             'agency_sup', 'agency_main', 'agency_sub',
             'certificate_title', 'certificate_subtitle', 'statement_text',
-            'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip'
+            'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip',
+            'second_page_title', 'second_page_subtitle'
         ]
         for field in text_fields:
             if field in data and data[field] is not None:
                 setattr(config, field, data[field])
 
+        if 'page_count' in data and data['page_count'] is not None:
+            try:
+                config.page_count = int(data['page_count'])
+            except (ValueError, TypeError):
+                config.page_count = 1
+
+        if 'curriculum_table_data' in data:
+            raw_table = data.get('curriculum_table_data')
+            if isinstance(raw_table, str):
+                try:
+                    import json
+                    config.curriculum_table_data = json.loads(raw_table)
+                except Exception:
+                    pass
+            elif isinstance(raw_table, list):
+                config.curriculum_table_data = raw_table
+
         # Boolean toggles
-        bool_fields = ['show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code', 'is_active']
+        bool_fields = [
+            'show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code',
+            'show_predicate', 'show_stamp', 'show_logo_left', 'is_active'
+        ]
         for field in bool_fields:
             if field in data:
                 val = data[field]
@@ -2749,6 +2770,38 @@ class AdminCertificateTemplateConfigAPIView(APIView):
             if config.custom_background:
                 config.custom_background.delete(save=False)
             config.custom_background = None
+
+        # Handle official signatory signature upload
+        if 'signatory_signature_image' in request.FILES:
+            config.signatory_signature_image = request.FILES['signatory_signature_image']
+        elif data.get('remove_signatory_signature') in (True, 'true', '1'):
+            if config.signatory_signature_image:
+                config.signatory_signature_image.delete(save=False)
+            config.signatory_signature_image = None
+
+        # Handle stamp image upload
+        if 'stamp_image' in request.FILES:
+            config.stamp_image = request.FILES['stamp_image']
+        elif data.get('remove_stamp_image') in (True, 'true', '1'):
+            if config.stamp_image:
+                config.stamp_image.delete(save=False)
+            config.stamp_image = None
+
+        # Handle custom left logo upload
+        if 'logo_left' in request.FILES:
+            config.logo_left = request.FILES['logo_left']
+        elif data.get('remove_logo_left') in (True, 'true', '1'):
+            if config.logo_left:
+                config.logo_left.delete(save=False)
+            config.logo_left = None
+
+        # Handle custom right logo upload
+        if 'logo_right' in request.FILES:
+            config.logo_right = request.FILES['logo_right']
+        elif data.get('remove_logo_right') in (True, 'true', '1'):
+            if config.logo_right:
+                config.logo_right.delete(save=False)
+            config.logo_right = None
 
         config.save()
         serializer = api_serializer.CertificateTemplateConfigSerializer(config, context={'request': request})

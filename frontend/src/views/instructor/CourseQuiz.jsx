@@ -1104,13 +1104,16 @@ function CourseQuiz() {
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef(null);
 
-    // Lock background scroll when modal is open to prevent outer page from scrolling
+    // Lock background scroll on both <html> and <body> when modal is open to prevent outer page from scrolling or dragging
     useEffect(() => {
         if (showQuizModal || showImportModal) {
-            const originalOverflow = document.body.style.overflow;
+            const originalHtmlOverflow = document.documentElement.style.overflow;
+            const originalBodyOverflow = document.body.style.overflow;
+            document.documentElement.style.overflow = "hidden";
             document.body.style.overflow = "hidden";
             return () => {
-                document.body.style.overflow = originalOverflow;
+                document.documentElement.style.overflow = originalHtmlOverflow;
+                document.body.style.overflow = originalBodyOverflow;
             };
         }
     }, [showQuizModal, showImportModal]);
@@ -3248,7 +3251,7 @@ function CourseQuiz() {
                             )}
 
                             {/* Quiz Modal */}
-                            {showQuizModal && (
+                            {showQuizModal && typeof document !== "undefined" && createPortal(
                                 <div className="quiz-modal-overlay">
                                     <div className={`quiz-modal ${quizForm.quiz_type === "pre_post_test" ? "quiz-modal-large" : ""}`}>
                                         <div className="quiz-modal-header">
@@ -3671,11 +3674,12 @@ function CourseQuiz() {
                                             </div>
                                         </form>
                                     </div>
-                                </div>
+                                </div>,
+                                document.body
                             )}
 
                             {/* Import Modal */}
-                            {showImportModal && (
+                            {showImportModal && typeof document !== "undefined" && createPortal(
                                 <div className="quiz-modal-overlay">
                                     <div className="quiz-modal quiz-modal-large">
                                         <div className="modal-header">
@@ -4043,7 +4047,8 @@ function CourseQuiz() {
                                             </button>
                                         </div>
                                     </div>
-                                </div>
+                                </div>,
+                                document.body
                             )}
                         </div>
                     </div>

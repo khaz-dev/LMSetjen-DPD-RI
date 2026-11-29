@@ -2088,6 +2088,7 @@ class QuizListCreateAPIView(generics.ListCreateAPIView):
     serializer_class = api_serializer.QuizSerializer
     permission_classes = [AllowAny]
     authentication_classes = []  # Disable SessionAuthentication
+    pagination_class = None
 
     def get_queryset(self):
         course_id = self.request.query_params.get('course_id')
@@ -2144,6 +2145,7 @@ class QuizQuestionListCreateAPIView(generics.ListCreateAPIView):
     serializer_class = api_serializer.QuizQuestionSerializer
     permission_classes = [AllowAny]
     authentication_classes = []  # Disable SessionAuthentication
+    pagination_class = None
 
     def get_queryset(self):
         quiz_id = self.request.query_params.get('quiz_id')

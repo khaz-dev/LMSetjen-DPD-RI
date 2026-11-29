@@ -1473,6 +1473,17 @@ function SortableLessonItem({
     const regularQuizzes = (courseQuizzes || []).filter(q => q.quiz_type !== 'pre_post_test' && !q.has_pre_test && !q.has_post_test);
     const selectedQuiz = isItemQuiz ? ((courseQuizzes || []).find(q => String(q.quiz_id) === String(item?.quiz_id)) || item?.quiz_detail) : null;
 
+    // ✨ Compute Question Bank & Blueprint Metrics for Item
+    const prePostRules = Array.isArray(prePostQuiz?.blueprint_rules) ? prePostQuiz.blueprint_rules : [];
+    const prePostRuleCount = prePostRules.length;
+    const totalPrePostQuestions = prePostRuleCount > 0
+        ? prePostRules.reduce((acc, r) => acc + (parseInt(r.question_count) || (parseInt(r.end_num) - parseInt(r.start_num) + 1) || 0), 0)
+        : (prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0);
+
+    const selectedQuizTotalBank = selectedQuiz?.total_questions || selectedQuiz?.questions?.length || 0;
+    const selectedQuizDisplayCount = selectedQuiz?.question_display_count || 0;
+    const isSelectedQuizRandomized = selectedQuizDisplayCount > 0 && selectedQuizDisplayCount < selectedQuizTotalBank;
+
     // ✨ Compute quiz IDs already used in OTHER sections/items in curriculum to prevent duplicates
     const usedQuizIds = new Set();
     if (Array.isArray(variants)) {
@@ -1917,30 +1928,45 @@ function SortableLessonItem({
             <div className="curriculum-item-content-enhanced">
                 {isItemPreTest ? (
                     <div className="p-3 bg-white rounded-3 border" style={{ borderLeft: '4px solid #10b981' }}>
-                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div className="d-flex align-items-center gap-3">
-                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                        <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                            <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                <div style={{ width: '42px', height: '42px', minWidth: '42px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                     <i className="fas fa-clipboard-check"></i>
                                 </div>
-                                <div>
-                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                <div className="flex-grow-1 min-w-0">
+                                    <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                         <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '10px' }}>PRE-TEST DIAGNOSTIK</span>
                                         <h6 className="mb-0 fw-bold text-dark">{item.title || "Pre-Test Diagnostik"}</h6>
+                                        {prePostRuleCount > 0 ? (
+                                            <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '10px' }}>
+                                                <i className="fas fa-random me-1"></i>{totalPrePostQuestions} Soal Acak ({prePostRuleCount} Bank Soal Kuis Modul)
+                                            </span>
+                                        ) : (
+                                            <span className="badge bg-light text-secondary border" style={{ fontSize: '10px' }}>
+                                                <i className="fas fa-clipboard-list me-1"></i>{totalPrePostQuestions} Soal
+                                            </span>
+                                        )}
+                                        <span className="badge bg-light text-muted border" style={{ fontSize: '10px' }}>
+                                            <i className="fas fa-clock me-1"></i>{prePostQuiz?.duration_minutes ? `${prePostQuiz.duration_minutes} Menit` : 'Tanpa Batas'}
+                                        </span>
                                     </div>
-                                    <p className="mb-0 small text-muted">
-                                        <strong className="text-dark">{prePostQuiz?.title || item.title}</strong> &bull; {prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Bagian {variantIndex + 1}</span>
+                                    <p className="mb-1 small text-muted">
+                                        <strong className="text-dark">{prePostQuiz?.title || item.title}</strong> &bull; {totalPrePostQuestions} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Bagian {variantIndex + 1}</span>
                                     </p>
                                     <small className="text-secondary mt-1 d-block" style={{ fontSize: '11px' }}>
                                         <i className="fas fa-info-circle text-success me-1"></i>
-                                        Peserta dapat mempelajari materi sebelum posisi ini, dan harus menyelesaikan Pre-test ini untuk membuka materi setelahnya.
+                                        {prePostRuleCount > 0
+                                            ? `Soal diundi acak dari ${prePostRuleCount} bank soal kuis modul. Peserta dapat mempelajari materi sebelum posisi ini, dan harus menyelesaikan Pre-test ini untuk membuka materi setelahnya.`
+                                            : `Peserta dapat mempelajari materi sebelum posisi ini, dan harus menyelesaikan Pre-test ini untuk membuka materi setelahnya.`
+                                        }
                                     </small>
                                 </div>
                             </div>
-                            <div>
+                            <div className="ms-md-auto flex-shrink-0 d-flex align-items-center justify-content-md-end">
                                 <Link
                                     to={`/instructor/edit-course/${currentCourseId}/quiz/`}
                                     className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                    style={{ borderRadius: '8px' }}
+                                    style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                 >
                                     <i className="fas fa-cog"></i>
                                     <span>Kelola Soal Pre-Test</span>
@@ -1950,30 +1976,48 @@ function SortableLessonItem({
                     </div>
                 ) : isItemPostTest ? (
                     <div className="p-3 bg-white rounded-3 border" style={{ borderLeft: '4px solid #ef4444' }}>
-                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div className="d-flex align-items-center gap-3">
-                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                        <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                            <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                <div style={{ width: '42px', height: '42px', minWidth: '42px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                     <i className="fas fa-award"></i>
                                 </div>
-                                <div>
-                                    <div className="d-flex align-items-center gap-2 mb-1">
+                                <div className="flex-grow-1 min-w-0">
+                                    <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                         <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '10px' }}>POST-TEST EVALUASI AKHIR</span>
                                         <h6 className="mb-0 fw-bold text-dark">{item.title || "Post-Test Evaluasi Akhir"}</h6>
+                                        {prePostRuleCount > 0 ? (
+                                            <span className="badge bg-danger-subtle text-danger border border-danger-subtle" style={{ fontSize: '10px' }}>
+                                                <i className="fas fa-random me-1"></i>{totalPrePostQuestions} Soal Acak ({prePostRuleCount} Bank Soal Kuis Modul)
+                                            </span>
+                                        ) : (
+                                            <span className="badge bg-light text-secondary border" style={{ fontSize: '10px' }}>
+                                                <i className="fas fa-clipboard-list me-1"></i>{totalPrePostQuestions} Soal
+                                            </span>
+                                        )}
+                                        <span className="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold" style={{ fontSize: '10px' }}>
+                                            <i className="fas fa-award me-1"></i>Min Skor: {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}
+                                        </span>
+                                        <span className="badge bg-light text-muted border" style={{ fontSize: '10px' }}>
+                                            <i className="fas fa-clock me-1"></i>{prePostQuiz?.duration_minutes ? `${prePostQuiz.duration_minutes} Menit` : 'Tanpa Batas'}
+                                        </span>
                                     </div>
-                                    <p className="mb-0 small text-muted">
-                                        <strong className="text-dark">{prePostQuiz?.title || item.title} (Post-test)</strong> &bull; {prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah materi sebelum ini selesai</span>
+                                    <p className="mb-1 small text-muted">
+                                        <strong className="text-dark">{prePostQuiz?.title || item.title} (Post-test)</strong> &bull; {totalPrePostQuestions} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah materi sebelum ini selesai</span>
                                     </p>
                                     <small className="text-secondary mt-1 d-block" style={{ fontSize: '11px' }}>
                                         <i className="fas fa-info-circle text-danger me-1"></i>
-                                        Post-test terbuka setelah seluruh materi sebelum posisi ini selesai. Sertifikat resmi tetap baru terbit setelah seluruh kurikulum tuntas 100%.
+                                        {prePostRuleCount > 0
+                                            ? `Soal diundi acak dari ${prePostRuleCount} bank soal kuis modul. Terbuka setelah materi sebelum ini selesai. Sertifikat resmi baru terbit setelah seluruh kurikulum tuntas 100% dan nilai evaluasi akhir mencapai skor minimal.`
+                                            : `Post-test terbuka setelah seluruh materi sebelum posisi ini selesai. Sertifikat resmi tetap baru terbit setelah seluruh kurikulum tuntas 100%.`
+                                        }
                                     </small>
                                 </div>
                             </div>
-                            <div>
+                            <div className="ms-md-auto flex-shrink-0 d-flex align-items-center justify-content-md-end">
                                 <Link
                                     to={`/instructor/edit-course/${currentCourseId}/quiz/`}
                                     className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                    style={{ borderRadius: '8px' }}
+                                    style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                 >
                                     <i className="fas fa-cog"></i>
                                     <span>Kelola Soal Post-Test</span>
@@ -2021,9 +2065,14 @@ function SortableLessonItem({
                                     <option value="">-- Pilih Kuis --</option>
                                     {regularQuizzes.map(q => {
                                         const isAlreadyUsed = usedQuizIds.has(String(q.quiz_id));
+                                        const totalBank = q.total_questions || q.questions?.length || 0;
+                                        const displayCount = q.question_display_count || 0;
+                                        const countLabel = (displayCount > 0 && displayCount < totalBank)
+                                            ? `${displayCount} Tampil / ${totalBank} Bank`
+                                            : `${totalBank} Soal`;
                                         return (
                                             <option key={q.quiz_id} value={q.quiz_id} disabled={isAlreadyUsed}>
-                                                {q.title} ({q.total_questions || q.questions?.length || 0} Soal){isAlreadyUsed ? " — [Sudah Disisipkan]" : ""}
+                                                {q.title} ({countLabel}){isAlreadyUsed ? " — [Sudah Disisipkan]" : ""}
                                             </option>
                                         );
                                     })}
@@ -2037,7 +2086,7 @@ function SortableLessonItem({
                             <div className="col-md-6">
                                 {selectedQuiz ? (
                                     <div className="p-2 rounded bg-white border border-warning-subtle shadow-xs">
-                                        <div className="d-flex align-items-center justify-content-between mb-0">
+                                        <div className="d-flex align-items-center justify-content-between mb-1">
                                             <span className="badge bg-warning text-dark fw-bold" style={{ fontSize: "10px" }}>
                                                 <i className="fas fa-award me-1"></i>Min Skor: {selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}
                                             </span>
@@ -2046,10 +2095,20 @@ function SortableLessonItem({
                                                 {selectedQuiz.duration_minutes ? `${selectedQuiz.duration_minutes} Menit` : 'Tanpa Batas'}
                                             </small>
                                         </div>
-                                        <div className="fw-bold text-dark text-truncate small">{selectedQuiz.title}</div>
-                                        <p className="mb-0 text-muted small text-truncate" style={{ fontSize: "11px" }}>
-                                            {selectedQuiz.total_questions || selectedQuiz.questions?.length || 0} Soal &bull; Min Skor {selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}
-                                        </p>
+                                        <div className="fw-bold text-dark text-truncate small mb-1">{selectedQuiz.title}</div>
+                                        <div className="d-flex align-items-center flex-wrap gap-2 text-muted small" style={{ fontSize: "11px" }}>
+                                            {isSelectedQuizRandomized ? (
+                                                <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-1 py-0 fw-semibold">
+                                                    <i className="fas fa-random me-1"></i>{selectedQuizDisplayCount} Tampil / {selectedQuizTotalBank} Bank Soal
+                                                </span>
+                                            ) : (
+                                                <span className="badge bg-light text-secondary border px-1 py-0">
+                                                    <i className="fas fa-list-ol me-1"></i>{selectedQuizTotalBank} Soal Bank (Semua Tampil)
+                                                </span>
+                                            )}
+                                            <span>&bull;</span>
+                                            <span>Min Skor: <strong>{selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}</strong></span>
+                                        </div>
                                     </div>
                                 ) : (
                                     <div className="alert alert-warning py-1 px-2 mb-0 small" style={{ fontSize: "11px" }}>
@@ -3014,6 +3073,23 @@ function CourseEditCurriculum() {
     const [availableScormModules, setAvailableScormModules] = useState([]);
     const prePostQuiz = courseQuizzes.find(q => q.quiz_type === 'pre_post_test' || q.has_pre_test || q.has_post_test) || null;
     const regularQuizzes = courseQuizzes.filter(q => q.quiz_type !== 'pre_post_test' && !q.has_pre_test && !q.has_post_test);
+
+    // ✨ Compute pre/post question bank blueprint metrics
+    const prePostRules = useMemo(() => {
+        return Array.isArray(prePostQuiz?.blueprint_rules) ? prePostQuiz.blueprint_rules : [];
+    }, [prePostQuiz]);
+    const prePostRuleCount = prePostRules.length;
+    const totalPrePostQuestions = useMemo(() => {
+        return prePostRuleCount > 0
+            ? prePostRules.reduce((acc, r) => acc + (parseInt(r.question_count) || (parseInt(r.end_num) - parseInt(r.start_num) + 1) || 0), 0)
+            : (prePostQuiz?.total_questions || prePostQuiz?.questions?.length || 0);
+    }, [prePostRules, prePostRuleCount, prePostQuiz]);
+    const prePostInfo = useMemo(() => ({
+        rules: prePostRules,
+        ruleCount: prePostRuleCount,
+        totalBlueprintQuestions: totalPrePostQuestions,
+        hasBlueprint: prePostRuleCount > 0
+    }), [prePostRules, prePostRuleCount, totalPrePostQuestions]);
 
     const [ckEditorData, setCKEditorData] = useState("");
     const [variants, setVariants] = useState([
@@ -6733,26 +6809,41 @@ function CourseEditCurriculum() {
                                 {embeddedPreTestItem ? (
                                     <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #f0fdf4 0%, #e8f5e9 100%)', borderLeft: '5px solid #10b981' }}>
                                         <div className="card-body p-3 p-md-4">
-                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                                <div className="d-flex align-items-center gap-3">
-                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                            <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                                                <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                                    <div style={{ width: '44px', height: '44px', minWidth: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                                         <i className="fas fa-clipboard-check"></i>
                                                     </div>
-                                                    <div>
-                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                    <div className="flex-grow-1 min-w-0">
+                                                        <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                                             <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>DISISIPKAN DI BAGIAN KURIKULUM</span>
                                                             <h6 className="mb-0 fw-bold text-dark">Pre-Test Diagnostik</h6>
+                                                            {prePostQuiz && (
+                                                                <>
+                                                                    <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '10.5px' }}>
+                                                                        {prePostInfo?.hasBlueprint
+                                                                            ? <><i className="fas fa-random me-1"></i>{prePostInfo.totalBlueprintQuestions} Soal Acak ({prePostInfo.ruleCount} Bank Kuis Modul)</>
+                                                                            : <><i className="fas fa-clipboard-list me-1"></i>{prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal</>
+                                                                        }
+                                                                    </span>
+                                                                    {prePostQuiz.duration_minutes && (
+                                                                        <span className="badge bg-white text-dark border" style={{ fontSize: '10.5px' }}>
+                                                                            <i className="fas fa-clock text-muted me-1"></i>{prePostQuiz.duration_minutes} Menit
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </div>
                                                         <p className="mb-0 small text-muted">
                                                             Pre-Test saat ini berada di <strong>{embeddedPreTestItem.variantTitle || `Bagian ${embeddedPreTestItem.variantIndex + 1}`}</strong> (Urutan #{embeddedPreTestItem.itemIndex + 1}). Anda dapat menggesernya naik/turun di antara pelajaran.
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                <div className="test-banner-actions ms-md-auto flex-shrink-0 d-flex align-items-center gap-2 flex-wrap justify-content-md-end">
                                                     <button
                                                         type="button"
                                                         className="btn btn-sm btn-outline-secondary fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                         onClick={() => removeEmbeddedTest('pre_test')}
                                                         title="Kembalikan Pre-Test ke posisi awal kurikulum"
                                                     >
@@ -6762,7 +6853,7 @@ function CourseEditCurriculum() {
                                                     <Link
                                                         to={`/instructor/edit-course/${param?.course_id}/quiz/`}
                                                         className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                     >
                                                         <i className="fas fa-cog"></i>
                                                         <span>Kelola Soal Pre-Test</span>
@@ -6772,7 +6863,7 @@ function CourseEditCurriculum() {
                                             <div className="mt-2 pt-2 border-top border-success border-opacity-10">
                                                 <small className="text-secondary d-flex align-items-center gap-1">
                                                     <i className="fas fa-info-circle text-success"></i>
-                                                    Peserta dapat mempelajari materi sebelum Pre-Test, dan wajib menyelesaikan Pre-Test sebelum materi setelahnya terbuka.
+                                                    Peserta dapat mempelajari materi sebelum Pre-Test, dan wajib menyelesaikan Pre-Test sebelum materi setelahnya terbuka. Soal diundi acak dari bank soal kuis modul.
                                                 </small>
                                             </div>
                                         </div>
@@ -6780,19 +6871,34 @@ function CourseEditCurriculum() {
                                 ) : (
                                     <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #f0fdf4 0%, #e8f5e9 100%)', borderLeft: '5px solid #10b981' }}>
                                         <div className="card-body p-3 p-md-4">
-                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                                <div className="d-flex align-items-center gap-3">
-                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                            <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                                                <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                                    <div style={{ width: '44px', height: '44px', minWidth: '44px', borderRadius: '10px', background: '#10b981', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                                         <i className="fas fa-clipboard-check"></i>
                                                     </div>
-                                                    <div>
-                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                    <div className="flex-grow-1 min-w-0">
+                                                        <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                                             <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH 1 (DEFAULT AWAL)</span>
                                                             <h6 className="mb-0 fw-bold text-dark">Pre-Test Diagnostik</h6>
+                                                            {prePostQuiz && (
+                                                                <>
+                                                                    <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '10.5px' }}>
+                                                                        {prePostInfo?.hasBlueprint
+                                                                            ? <><i className="fas fa-random me-1"></i>{prePostInfo.totalBlueprintQuestions} Soal Acak ({prePostInfo.ruleCount} Bank Kuis Modul)</>
+                                                                            : <><i className="fas fa-clipboard-list me-1"></i>{prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal</>
+                                                                        }
+                                                                    </span>
+                                                                    {prePostQuiz.duration_minutes && (
+                                                                        <span className="badge bg-white text-dark border" style={{ fontSize: '10.5px' }}>
+                                                                            <i className="fas fa-clock text-muted me-1"></i>{prePostQuiz.duration_minutes} Menit
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </div>
                                                         {prePostQuiz ? (
                                                             <p className="mb-0 small text-muted">
-                                                                <strong className="text-dark">{prePostQuiz.title}</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Awal</span>
+                                                                <strong className="text-dark">{prePostQuiz.title}</strong> &bull; {prePostInfo?.hasBlueprint ? `${prePostInfo.totalBlueprintQuestions} Soal Acak dari ${prePostInfo.ruleCount} Bank Soal Kuis Modul` : `${prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal`} &bull; <span className="text-success fw-semibold"><i className="fas fa-check-circle me-1"></i>Aktif di Awal Kurikulum</span>
                                                             </p>
                                                         ) : (
                                                             <p className="mb-0 small text-muted">
@@ -6801,7 +6907,7 @@ function CourseEditCurriculum() {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                <div className="test-banner-actions ms-md-auto flex-shrink-0 d-flex align-items-center gap-2 flex-wrap justify-content-md-end">
                                                     {prePostQuiz && variants && variants.length > 0 && (
                                                         <div className="btn-group">
                                                             <button
@@ -6809,7 +6915,7 @@ function CourseEditCurriculum() {
                                                                 className="btn btn-sm btn-success text-white fw-semibold dropdown-toggle shadow-sm d-inline-flex align-items-center gap-1"
                                                                 data-bs-toggle="dropdown"
                                                                 aria-expanded="false"
-                                                                style={{ borderRadius: '8px' }}
+                                                                style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                             >
                                                                 <i className="fas fa-level-down-alt"></i>
                                                                 <span>Sisipkan ke Bagian...</span>
@@ -6834,7 +6940,7 @@ function CourseEditCurriculum() {
                                                     <Link
                                                         to={`/instructor/edit-course/${param?.course_id}/quiz/`}
                                                         className="btn btn-sm btn-outline-success fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                     >
                                                         <i className="fas fa-cog"></i>
                                                         <span>{prePostQuiz ? "Kelola Soal Pre-Test" : "+ Buat Pre & Post-Test"}</span>
@@ -7001,26 +7107,44 @@ function CourseEditCurriculum() {
                                 {embeddedPostTestItem ? (
                                     <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)', borderLeft: '5px solid #ef4444' }}>
                                         <div className="card-body p-3 p-md-4">
-                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                                <div className="d-flex align-items-center gap-3">
-                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                            <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                                                <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                                    <div style={{ width: '44px', height: '44px', minWidth: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                                         <i className="fas fa-award"></i>
                                                     </div>
-                                                    <div>
-                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                    <div className="flex-grow-1 min-w-0">
+                                                        <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                                             <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>DISISIPKAN DI BAGIAN KURIKULUM</span>
                                                             <h6 className="mb-0 fw-bold text-dark">Post-Test Evaluasi Akhir</h6>
+                                                            {prePostQuiz && (
+                                                                <>
+                                                                    <span className="badge bg-danger-subtle text-danger border border-danger-subtle" style={{ fontSize: '10.5px' }}>
+                                                                        {prePostInfo?.hasBlueprint
+                                                                            ? <><i className="fas fa-random me-1"></i>{prePostInfo.totalBlueprintQuestions} Soal Acak ({prePostInfo.ruleCount} Bank Kuis Modul)</>
+                                                                            : <><i className="fas fa-clipboard-list me-1"></i>{prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal</>
+                                                                        }
+                                                                    </span>
+                                                                    <span className="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold" style={{ fontSize: '10.5px' }}>
+                                                                        <i className="fas fa-award me-1"></i>Min Skor: {prePostQuiz.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}
+                                                                    </span>
+                                                                    {prePostQuiz.duration_minutes && (
+                                                                        <span className="badge bg-white text-dark border" style={{ fontSize: '10.5px' }}>
+                                                                            <i className="fas fa-clock text-muted me-1"></i>{prePostQuiz.duration_minutes} Menit
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </div>
                                                         <p className="mb-0 small text-muted">
                                                             Post-Test saat ini berada di <strong>{embeddedPostTestItem.variantTitle || `Bagian ${embeddedPostTestItem.variantIndex + 1}`}</strong> (Urutan #{embeddedPostTestItem.itemIndex + 1}). Anda dapat menggesernya naik/turun di antara pelajaran.
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                <div className="test-banner-actions ms-md-auto flex-shrink-0 d-flex align-items-center gap-2 flex-wrap justify-content-md-end">
                                                     <button
                                                         type="button"
                                                         className="btn btn-sm btn-outline-secondary fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                         onClick={() => removeEmbeddedTest('post_test')}
                                                         title="Kembalikan Post-Test ke posisi akhir kurikulum"
                                                     >
@@ -7030,7 +7154,7 @@ function CourseEditCurriculum() {
                                                     <Link
                                                         to={`/instructor/edit-course/${param?.course_id}/quiz/`}
                                                         className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                     >
                                                         <i className="fas fa-cog"></i>
                                                         <span>Kelola Soal Post-Test</span>
@@ -7040,7 +7164,7 @@ function CourseEditCurriculum() {
                                             <div className="mt-2 pt-2 border-top border-danger border-opacity-10">
                                                 <small className="text-secondary d-flex align-items-center gap-1">
                                                     <i className="fas fa-info-circle text-danger"></i>
-                                                    Post-Test terbuka setelah seluruh materi sebelum posisi ini diselesaikan. Sertifikat kelulusan tetap terbit setelah seluruh kurikulum tuntas 100%.
+                                                    Post-Test terbuka setelah seluruh materi sebelum posisi ini diselesaikan. Soal diundi acak dari bank soal kuis modul. Sertifikat kelulusan tetap terbit setelah seluruh kurikulum tuntas 100%.
                                                 </small>
                                             </div>
                                         </div>
@@ -7048,19 +7172,37 @@ function CourseEditCurriculum() {
                                 ) : (
                                     <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '12px', background: 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)', borderLeft: '5px solid #ef4444' }}>
                                         <div className="card-body p-3 p-md-4">
-                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                                <div className="d-flex align-items-center gap-3 flex-wrap">
-                                                    <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
+                                            <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                                                <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                                                    <div style={{ width: '44px', height: '44px', minWidth: '44px', borderRadius: '10px', background: '#ef4444', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' }}>
                                                         <i className="fas fa-award"></i>
                                                     </div>
-                                                    <div>
-                                                        <div className="d-flex align-items-center gap-2 mb-1">
+                                                    <div className="flex-grow-1 min-w-0">
+                                                        <div className="d-flex align-items-center gap-2 mb-1 flex-wrap">
                                                             <span className="badge bg-danger text-white px-2 py-1" style={{ fontSize: '11px', letterSpacing: '0px' }}>LANGKAH AKHIR (DEFAULT AKHIR)</span>
                                                             <h6 className="mb-0 fw-bold text-dark">Post-Test Evaluasi Akhir</h6>
+                                                            {prePostQuiz && (
+                                                                <>
+                                                                    <span className="badge bg-danger-subtle text-danger border border-danger-subtle" style={{ fontSize: '10.5px' }}>
+                                                                        {prePostInfo?.hasBlueprint
+                                                                            ? <><i className="fas fa-random me-1"></i>{prePostInfo.totalBlueprintQuestions} Soal Acak ({prePostInfo.ruleCount} Bank Kuis Modul)</>
+                                                                            : <><i className="fas fa-clipboard-list me-1"></i>{prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal</>
+                                                                        }
+                                                                    </span>
+                                                                    <span className="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold" style={{ fontSize: '10.5px' }}>
+                                                                        <i className="fas fa-award me-1"></i>Min Skor: {prePostQuiz.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}
+                                                                    </span>
+                                                                    {prePostQuiz.duration_minutes && (
+                                                                        <span className="badge bg-white text-dark border" style={{ fontSize: '10.5px' }}>
+                                                                            <i className="fas fa-clock text-muted me-1"></i>{prePostQuiz.duration_minutes} Menit
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </div>
                                                         {prePostQuiz ? (
                                                             <p className="mb-0 small text-muted">
-                                                                <strong className="text-dark">{prePostQuiz.title} (Post-test)</strong> &bull; {prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah seluruh kurikulum dan kuis lulus</span>
+                                                                <strong className="text-dark">{prePostQuiz.title} (Post-test)</strong> &bull; {prePostInfo?.hasBlueprint ? `${prePostInfo.totalBlueprintQuestions} Soal Acak dari ${prePostInfo.ruleCount} Bank Soal Kuis Modul` : `${prePostQuiz.total_questions || prePostQuiz.questions?.length || 0} Soal`} &bull; <span className="text-danger fw-semibold"><i className="fas fa-lock me-1"></i>Terbuka setelah seluruh kurikulum dan kuis lulus</span>
                                                             </p>
                                                         ) : (
                                                             <p className="mb-0 small text-muted">
@@ -7069,7 +7211,7 @@ function CourseEditCurriculum() {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="d-flex align-items-center gap-2 flex-wrap ms-auto ms-sm-2">
+                                                <div className="test-banner-actions ms-md-auto flex-shrink-0 d-flex align-items-center gap-2 flex-wrap justify-content-md-end">
                                                     {prePostQuiz && variants && variants.length > 0 && (
                                                         <div className="btn-group">
                                                             <button
@@ -7077,7 +7219,7 @@ function CourseEditCurriculum() {
                                                                 className="btn btn-sm btn-danger text-white fw-semibold dropdown-toggle shadow-sm d-inline-flex align-items-center gap-1"
                                                                 data-bs-toggle="dropdown"
                                                                 aria-expanded="false"
-                                                                style={{ borderRadius: '8px' }}
+                                                                style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                             >
                                                                 <i className="fas fa-level-up-alt"></i>
                                                                 <span>Sisipkan ke Bagian...</span>
@@ -7102,7 +7244,7 @@ function CourseEditCurriculum() {
                                                     <Link
                                                         to={`/instructor/edit-course/${param?.course_id}/quiz/`}
                                                         className="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center gap-1 shadow-sm"
-                                                        style={{ borderRadius: '8px' }}
+                                                        style={{ borderRadius: '8px', whiteSpace: 'nowrap' }}
                                                     >
                                                         <i className="fas fa-cog"></i>
                                                         <span>{prePostQuiz ? "Kelola Soal Post-Test" : "+ Buat Pre & Post-Test"}</span>

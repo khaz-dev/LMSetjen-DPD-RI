@@ -1221,6 +1221,10 @@ class CertificateTemplateConfigSerializer(serializers.ModelSerializer):
     pptx_template_url = serializers.SerializerMethodField(read_only=True)
     custom_background_url = serializers.SerializerMethodField(read_only=True)
     instructor_signature_url = serializers.SerializerMethodField(read_only=True)
+    signatory_signature_url = serializers.SerializerMethodField(read_only=True)
+    stamp_image_url = serializers.SerializerMethodField(read_only=True)
+    logo_left_url = serializers.SerializerMethodField(read_only=True)
+    logo_right_url = serializers.SerializerMethodField(read_only=True)
     course_id_str = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
@@ -1229,12 +1233,16 @@ class CertificateTemplateConfigSerializer(serializers.ModelSerializer):
             'id', 'course', 'course_id_str', 'use_system_default', 'template_name', 'is_active',
             'pptx_template', 'pptx_template_url',
             'custom_background', 'custom_background_url',
+            'logo_left', 'logo_left_url', 'logo_right', 'logo_right_url', 'show_logo_left',
             'primary_color', 'accent_color', 'title_font', 'body_font',
             'agency_sup', 'agency_main', 'agency_sub',
             'certificate_title', 'certificate_subtitle', 'statement_text',
             'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip',
+            'signatory_signature_image', 'signatory_signature_url',
+            'stamp_image', 'stamp_image_url', 'show_stamp',
             'instructor_signature_image', 'instructor_signature_url', 'instructor_title', 'show_instructor_signature',
             'show_gold_seal', 'show_watermark', 'show_bpsdm_logo', 'show_qr_code', 'show_predicate',
+            'page_count', 'second_page_title', 'second_page_subtitle', 'curriculum_table_data',
             'created_at', 'updated_at'
         ]
 
@@ -1260,6 +1268,38 @@ class CertificateTemplateConfigSerializer(serializers.ModelSerializer):
             if request:
                 return request.build_absolute_uri(obj.instructor_signature_image.url)
             return obj.instructor_signature_image.url
+        return None
+
+    def get_signatory_signature_url(self, obj):
+        request = self.context.get('request')
+        if getattr(obj, 'signatory_signature_image', None):
+            if request:
+                return request.build_absolute_uri(obj.signatory_signature_image.url)
+            return obj.signatory_signature_image.url
+        return None
+
+    def get_stamp_image_url(self, obj):
+        request = self.context.get('request')
+        if getattr(obj, 'stamp_image', None):
+            if request:
+                return request.build_absolute_uri(obj.stamp_image.url)
+            return obj.stamp_image.url
+        return None
+
+    def get_logo_left_url(self, obj):
+        request = self.context.get('request')
+        if getattr(obj, 'logo_left', None):
+            if request:
+                return request.build_absolute_uri(obj.logo_left.url)
+            return obj.logo_left.url
+        return None
+
+    def get_logo_right_url(self, obj):
+        request = self.context.get('request')
+        if getattr(obj, 'logo_right', None):
+            if request:
+                return request.build_absolute_uri(obj.logo_right.url)
+            return obj.logo_right.url
         return None
 
     def get_course_id_str(self, obj):
