@@ -624,7 +624,7 @@ const NonVideoMediaViewer = forwardRef(({
             </div>
 
             {/* Konten Penampil Media */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#f8fafc', color: '#1e293b' }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#f8fafc', color: '#1e293b', overflow: 'hidden' }}>
                 {isYouTube && youtubeId && (
                     <div style={{ flex: 1, minHeight: '500px', position: 'relative' }}>
                         <iframe
@@ -821,13 +821,15 @@ const NonVideoMediaViewer = forwardRef(({
                 )}
 
                 {isPdf && (
-                    <div style={{ flex: 1, minHeight: '520px', position: 'relative' }}>
+                    <div style={{ flex: 1, minHeight: isFullscreen ? '0' : '520px', height: isFullscreen ? '100%' : 'auto', position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                         <PdfRenderer
                             fileUrl={fileUrl}
-                            height="520px"
+                            height={isFullscreen ? "100%" : "520px"}
                             title={variantItem?.title || 'Dokumen PDF'}
                             showThumbnails={true}
                             onDocLoaded={({ numPages }) => setPdfPageCount(numPages)}
+                            onToggleFullscreen={toggleFullscreen}
+                            isFullscreen={isFullscreen}
                         />
                     </div>
                 )}
@@ -935,7 +937,7 @@ const NonVideoMediaViewer = forwardRef(({
                 {/* Bottom Bar Panduan & Aksi */}
                 <div
                     className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
-                    style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px' }}
+                    style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
                 >
                     <div className="text-muted">
                         {isAudio ? (

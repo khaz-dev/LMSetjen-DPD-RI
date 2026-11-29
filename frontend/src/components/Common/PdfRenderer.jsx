@@ -148,6 +148,144 @@ const PdfPageCard = ({
 };
 
 /**
+ * Individual Thumbnail Item in Sidebar with Real Page Preview & Auto-Scroll
+ */
+const PdfThumbnailItem = ({
+    pdfDoc,
+    pageNum,
+    isActive,
+    onClick,
+    sidebarRef
+}) => {
+    const canvasRef = useRef(null);
+    const itemRef = useRef(null);
+    const renderTaskRef = useRef(null);
+    const [isRendered, setIsRendered] = useState(false);
+    const hasRenderedRef = useRef(false);
+
+    // Auto-scroll sidebar smoothly when this thumbnail becomes active
+    useEffect(() => {
+        if (isActive && itemRef.current) {
+            const timer = setTimeout(() => {
+                if (itemRef.current) {
+                    itemRef.current.scrollIntoView({
+                        behavior: "smooth",
+                        block: "nearest"
+                    });
+                }
+            }, 60);
+            return () => clearTimeout(timer);
+        }
+    }, [isActive]);
+
+    const renderThumbnail = useCallback(() => {
+        if (!pdfDoc || !canvasRef.current) return;
+        if (renderTaskRef.current) {
+            renderTaskRef.current.cancel();
+            renderTaskRef.current = null;
+        }
+
+        pdfDoc.getPage(pageNum).then((page) => {
+            if (!canvasRef.current) return;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext("2d");
+            const dpr = window.devicePixelRatio || 1;
+
+            // Target thumbnail width is around 110px
+            const unscaledViewport = page.getViewport({ scale: 1.0 });
+            const targetWidth = 110;
+            const thumbScale = targetWidth / unscaledViewport.width;
+            const viewport = page.getViewport({ scale: thumbScale });
+
+            canvas.width = Math.floor(viewport.width * dpr);
+            canvas.height = Math.floor(viewport.height * dpr);
+            canvas.style.width = `${Math.floor(viewport.width)}px`;
+            canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const renderContext = {
+                canvasContext: ctx,
+                viewport: viewport
+            };
+
+            const renderTask = page.render(renderContext);
+            renderTaskRef.current = renderTask;
+
+            renderTask.promise
+                .then(() => {
+                    setIsRendered(true);
+                    renderTaskRef.current = null;
+                })
+                .catch((err) => {
+                    if (err?.name !== "RenderingCancelledException") {
+                        console.warn(`[PdfRenderer] Thumbnail render error on page ${pageNum}:`, err);
+                    }
+                });
+        }).catch((err) => {
+            console.warn(`[PdfRenderer] Thumbnail getPage error on page ${pageNum}:`, err);
+        });
+    }, [pdfDoc, pageNum]);
+
+    // Lazy load thumbnails with IntersectionObserver
+    useEffect(() => {
+        const itemEl = itemRef.current;
+        if (!itemEl) return;
+
+        // Render first 5 pages immediately
+        if (pageNum <= 5 && !hasRenderedRef.current) {
+            hasRenderedRef.current = true;
+            renderThumbnail();
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0].isIntersecting && !hasRenderedRef.current && pdfDoc) {
+                    hasRenderedRef.current = true;
+                    renderThumbnail();
+                    observer.unobserve(itemEl);
+                }
+            },
+            {
+                root: sidebarRef?.current || null,
+                rootMargin: "250px 0px 250px 0px"
+            }
+        );
+        observer.observe(itemEl);
+
+        return () => {
+            observer.disconnect();
+            if (renderTaskRef.current) {
+                renderTaskRef.current.cancel();
+            }
+        };
+    }, [pdfDoc, pageNum, renderThumbnail, sidebarRef]);
+
+    return (
+        <div
+            ref={itemRef}
+            className={`pdf-thumbnail-item ${isActive ? "active" : ""}`}
+            onClick={onClick}
+            title={`Lompat ke Halaman ${pageNum}`}
+        >
+            <div className="pdf-thumbnail-canvas-wrapper">
+                <canvas
+                    ref={canvasRef}
+                    className="pdf-thumbnail-canvas"
+                    style={{ display: isRendered ? "block" : "none" }}
+                />
+                {!isRendered && (
+                    <div className="pdf-thumbnail-placeholder">
+                        <i className="fas fa-file-alt text-muted fa-lg"></i>
+                    </div>
+                )}
+            </div>
+            <div className="pdf-thumbnail-label">Hal. {pageNum}</div>
+        </div>
+    );
+};
+
+/**
  * PdfRenderer - Native Continuous Scroll Multi-Page Canvas-based PDF Document Viewer
  * for LMS Setjen DPD RI.
  *
@@ -165,7 +303,9 @@ const PdfRenderer = ({
     height = "520px",
     title = "Dokumen PDF",
     showThumbnails = false,
-    onDocLoaded
+    onDocLoaded,
+    onToggleFullscreen,
+    isFullscreen: isFullscreenProp
 }) => {
     const [pdfDoc, setPdfDoc] = useState(null);
     const [numPages, setNumPages] = useState(0);
@@ -178,6 +318,7 @@ const PdfRenderer = ({
 
     const containerRef = useRef(null);
     const viewportRef = useRef(null);
+    const sidebarRef = useRef(null);
 
     const scrollToPage = useCallback((targetPage) => {
         const page = Math.max(1, Math.min(numPages, targetPage));
@@ -273,23 +414,44 @@ const PdfRenderer = ({
         };
     }, [fileUrl]);
 
-    // Fullscreen Toggle
+    // Fullscreen Toggle (delegated to parent onToggleFullscreen if provided)
     const toggleFullscreen = () => {
+        if (typeof onToggleFullscreen === "function") {
+            onToggleFullscreen();
+            return;
+        }
+
         if (!containerRef.current) return;
-        if (!document.fullscreenElement) {
-            containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => { });
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            if (containerRef.current.requestFullscreen) {
+                containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => { });
+            } else if (containerRef.current.webkitRequestFullscreen) {
+                containerRef.current.webkitRequestFullscreen();
+                setIsFullscreen(true);
+            }
         } else {
-            document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
+            if (document.exitFullscreen) {
+                document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
+            } else if (document.webkitExitFullscreen) {
+                document.webkitExitFullscreen();
+                setIsFullscreen(false);
+            }
         }
     };
 
     useEffect(() => {
         const handleFullscreenChange = () => {
-            setIsFullscreen(Boolean(document.fullscreenElement));
+            setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
         };
         document.addEventListener("fullscreenchange", handleFullscreenChange);
-        return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+        document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+        return () => {
+            document.removeEventListener("fullscreenchange", handleFullscreenChange);
+            document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+        };
     }, []);
+
+    const effectiveIsFullscreen = typeof isFullscreenProp === "boolean" ? isFullscreenProp : isFullscreen;
 
     // Keyboard Navigation
     useEffect(() => {
@@ -341,7 +503,11 @@ const PdfRenderer = ({
     }
 
     return (
-        <div ref={containerRef} className="pdf-renderer-container" style={{ height }}>
+        <div
+            ref={containerRef}
+            className={`pdf-renderer-container ${effectiveIsFullscreen ? "fullscreen-mode" : ""}`}
+            style={{ height: effectiveIsFullscreen ? "100%" : height }}
+        >
             {/* Bright Toolbar */}
             <div className="pdf-toolbar">
                 <div className="d-flex align-items-center gap-1">
@@ -418,9 +584,9 @@ const PdfRenderer = ({
                         type="button"
                         className="pdf-toolbar-btn ms-1"
                         onClick={toggleFullscreen}
-                        title={isFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
+                        title={effectiveIsFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
                     >
-                        <i className={`fas fa-${isFullscreen ? "compress" : "expand"}`}></i>
+                        <i className={`fas fa-${effectiveIsFullscreen ? "compress" : "expand"}`}></i>
                     </button>
 
                     <a
@@ -438,19 +604,17 @@ const PdfRenderer = ({
             {/* Document Body */}
             <div className="pdf-body">
                 {/* Thumbnails Sidebar */}
-                {sidebarOpen && numPages > 0 && (
-                    <div className="pdf-thumbnails-sidebar">
+                {sidebarOpen && numPages > 0 && pdfDoc && (
+                    <div className="pdf-thumbnails-sidebar" ref={sidebarRef}>
                         {Array.from({ length: numPages }, (_, idx) => idx + 1).map((pg) => (
-                            <div
+                            <PdfThumbnailItem
                                 key={pg}
-                                className={`pdf-thumbnail-item ${pg === currentPage ? "active" : ""}`}
+                                pdfDoc={pdfDoc}
+                                pageNum={pg}
+                                isActive={pg === currentPage}
                                 onClick={() => scrollToPage(pg)}
-                            >
-                                <div className="d-flex align-items-center justify-content-center bg-white border rounded" style={{ height: "60px" }}>
-                                    <i className="fas fa-file-alt text-muted fa-lg"></i>
-                                </div>
-                                <div className="pdf-thumbnail-label">Hal. {pg}</div>
-                            </div>
+                                sidebarRef={sidebarRef}
+                            />
                         ))}
                     </div>
                 )}

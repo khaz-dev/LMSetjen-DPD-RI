@@ -19,7 +19,20 @@
     border: none;
     height: 100vh !important;
     width: 100vw !important;
-    background: #0f172a;
+    background: #f8fafc;
+}
+
+/* When hosted inside NonVideoMediaViewer or custom fullscreen container */
+.non-video-media-viewer:fullscreen .pdf-renderer-container,
+.non-video-media-viewer.is-fullscreen .pdf-renderer-container,
+.pdf-renderer-container.fullscreen-mode {
+    border-radius: 0;
+    border: none;
+    height: 100% !important;
+    width: 100% !important;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
 }
 
 /* Header Toolbar */
@@ -78,42 +91,85 @@
 
 /* Thumbnails Sidebar */
 .pdf-thumbnails-sidebar {
-    width: 150px;
-    min-width: 150px;
+    width: 155px;
+    min-width: 155px;
     background: #f1f5f9;
     border-right: 1px solid #e2e8f0;
     overflow-y: auto;
     padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    scroll-behavior: smooth;
 }
 
 .pdf-thumbnail-item {
     background: #ffffff;
-    border: 2px solid transparent;
-    border-radius: 4px;
-    padding: 4px;
+    border: 2px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 5px;
     cursor: pointer;
     text-align: center;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-    transition: all 0.15s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    transition: all 0.2s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 }
 
 .pdf-thumbnail-item:hover {
     border-color: #94a3b8;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    transform: translateY(-1px);
 }
 
 .pdf-thumbnail-item.active {
     border-color: #0d9488;
-    box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.2);
+    background: #f0fdfa;
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.25), 0 2px 5px rgba(0, 0, 0, 0.08);
+}
+
+.pdf-thumbnail-canvas-wrapper {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #ffffff;
+    border-radius: 3px;
+    overflow: hidden;
+    min-height: 85px;
+    width: 100%;
+}
+
+.pdf-thumbnail-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    border-radius: 2px;
+}
+
+.pdf-thumbnail-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 85px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 3px;
 }
 
 .pdf-thumbnail-label {
     font-size: 0.7rem;
     color: #64748b;
-    margin-top: 4px;
+    margin-top: 5px;
     font-weight: 600;
+}
+
+.pdf-thumbnail-item.active .pdf-thumbnail-label {
+    color: #0d9488;
+    font-weight: 700;
 }
 
 /* Canvas Viewport & Continuous Multi-Page Scroll */

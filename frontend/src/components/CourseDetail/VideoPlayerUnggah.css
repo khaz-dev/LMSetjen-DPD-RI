@@ -552,22 +552,50 @@
     cursor: not-allowed;
 }
 
-/* ✨ Fullscreen Mode for Multi-Format Learning Materials (Audio, PPTX, PDF, etc) */
+/* ✨ Fullscreen Mode for Multi-Format Learning Materials (Audio, PPTX, PDF, etc) - Bright Mode */
 .non-video-media-viewer:fullscreen,
 .non-video-media-viewer:-webkit-full-screen,
-.non-video-media-viewer.is-fullscreen:fullscreen {
+.non-video-media-viewer.is-fullscreen:fullscreen,
+.non-video-media-viewer.is-fullscreen {
     width: 100vw !important;
     height: 100vh !important;
     max-height: 100vh !important;
-    background: #0f172a !important;
+    background: #f8fafc !important;
     border-radius: 0 !important;
     display: flex !important;
     flex-direction: column !important;
 }
 
 .non-video-media-viewer:fullscreen .video-player-header,
-.non-video-media-viewer:-webkit-full-screen .video-player-header {
+.non-video-media-viewer:-webkit-full-screen .video-player-header,
+.non-video-media-viewer.is-fullscreen .video-player-header {
     border-radius: 0 !important;
-    background: #1e293b !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+.non-video-media-viewer:fullscreen .video-player-lesson-title,
+.non-video-media-viewer:-webkit-full-screen .video-player-lesson-title,
+.non-video-media-viewer.is-fullscreen .video-player-lesson-title {
+    color: #0f172a !important;
+}
+
+.non-video-media-viewer:fullscreen .text-muted,
+.non-video-media-viewer:-webkit-full-screen .text-muted,
+.non-video-media-viewer.is-fullscreen .text-muted {
+    color: #64748b !important;
+}
+
+.non-video-media-viewer:fullscreen .video-player-header .btn-link,
+.non-video-media-viewer:-webkit-full-screen .video-player-header .btn-link,
+.non-video-media-viewer.is-fullscreen .video-player-header .btn-link {
+    color: #64748b !important;
+}
+
+.non-video-media-viewer:fullscreen .video-player-header .btn-link:hover,
+.non-video-media-viewer:-webkit-full-screen .video-player-header .btn-link:hover,
+.non-video-media-viewer.is-fullscreen .video-player-header .btn-link:hover {
+    color: #0f172a !important;
 }

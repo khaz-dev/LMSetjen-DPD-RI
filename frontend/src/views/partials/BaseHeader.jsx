@@ -541,20 +541,19 @@ function BaseHeader() {
     // Menu data
     const instructorMenuItems = [
         { to: "/instructor/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
-        { to: "/instructor/courses/", icon: "fas fa-book-atlas", text: "Materi Saya" },
-        { to: "/instructor/create-course/", icon: "fas fa-plus", text: "Buat Materi" },
-        { to: "/instructor/reviews/", icon: "fas fa-star", text: "Review" },
-        { to: "/instructor/question-answer/", icon: "fas fa-envelope", text: "Tanya Jawab" },
-        { to: "/instructor/students/", icon: "fas fa-users", text: "Peserta Saya" },
-        { to: "/instructor/profile/", icon: "fas fa-gear", text: "Pengaturan" },
+        { to: "/instructor/courses/", icon: "fas fa-book-open", text: "Kursus Saya" },
+        { to: "/instructor/create-course/", icon: "fas fa-circle-plus", text: "Buat Kursus" },
+        { to: "/instructor/question-answer/", icon: "fas fa-comments", text: "Forum Kursus" },
+        { to: "/instructor/profile/", icon: "fas fa-user", text: "Profil" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }
     ];
 
     const studentMenuItems = [
         { to: "/student/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
-        { to: "/student/courses/", icon: "fas fa-book", text: "Pembelajaran" },
-        { to: "/student/wishlist/", icon: "fas fa-bookmark", text: "Kursus yang Ingin Dipelajari" },
-        { to: "/student/profile/", icon: "fas fa-gear", text: "Pengaturan" },
+        { to: "/student/courses/", icon: "fas fa-book-open", text: "Kursus Saya" },
+        { to: "/student/forum/", icon: "fas fa-comments", text: "Forum Pembelajaran" },
+        { to: "/student/wishlist/", icon: "fas fa-bookmark", text: "Kursus ingin dipelajari" },
+        { to: "/student/profile/", icon: "fas fa-user", text: "Profil" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }
     ];
 
