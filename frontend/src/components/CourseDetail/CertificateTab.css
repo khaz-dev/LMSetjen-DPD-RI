@@ -267,7 +267,9 @@
     font-size: 0.85rem;
     display: flex;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.35rem;
     text-align: left;
     border-bottom: 1px dashed #f1f5f9;
 }
@@ -1309,12 +1311,107 @@
 }
 
 .requirements-list li {
-    padding: 0.25rem 0 !important;
+    padding: 0.35rem 0 !important;
     font-size: 0.78rem !important;
     display: flex !important;
     align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 0.35rem !important;
     border-bottom: 1px dashed #f1f5f9 !important;
 }
+
+.requirements-list li .req-label {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex: 1 1 auto !important;
+    min-width: 150px !important;
+}
+
+/* Custom Action Buttons inside Requirements List */
+.btn-req-action {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    font-size: 0.72rem !important;
+    font-weight: 600 !important;
+    line-height: 1.2 !important;
+    padding: 3px 8px !important;
+    border-radius: 5px !important;
+    text-decoration: none !important;
+    transition: all 0.15s ease-in-out !important;
+    margin-left: auto !important;
+}
+
+.btn-req-action i {
+    font-size: 0.72rem !important;
+    line-height: 1 !important;
+}
+
+/* Locked state */
+.btn-req-action.btn-req-locked,
+.btn-req-action:disabled {
+    background-color: #f1f5f9 !important;
+    color: #475569 !important;
+    border: 1px solid #cbd5e1 !important;
+    opacity: 1 !important;
+    cursor: not-allowed !important;
+}
+.btn-req-action.btn-req-locked i,
+.btn-req-action:disabled i {
+    color: #64748b !important;
+}
+
+/* Active / Ready state (Primary / Amber) */
+.btn-req-action.btn-req-primary {
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid #0284c7 !important;
+    cursor: pointer !important;
+    box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25) !important;
+}
+.btn-req-action.btn-req-primary:hover {
+    background: #0284c7 !important;
+    color: #ffffff !important;
+    transform: translateY(-1px) !important;
+}
+.btn-req-action.btn-req-primary i {
+    color: #ffffff !important;
+}
+
+.btn-req-action.btn-req-amber {
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+    color: #ffffff !important;
+    border: 1px solid #d97706 !important;
+    cursor: pointer !important;
+    box-shadow: 0 2px 4px rgba(245, 158, 11, 0.25) !important;
+}
+.btn-req-action.btn-req-amber:hover {
+    background: #d97706 !important;
+    color: #ffffff !important;
+    transform: translateY(-1px) !important;
+}
+.btn-req-action.btn-req-amber i {
+    color: #ffffff !important;
+}
+
+/* Completed state */
+.btn-req-action.btn-req-completed {
+    background-color: #ecfdf5 !important;
+    color: #059669 !important;
+    border: 1px solid #a7f3d0 !important;
+    cursor: pointer !important;
+}
+.btn-req-action.btn-req-completed:hover {
+    background-color: #d1fae5 !important;
+    color: #047857 !important;
+}
+.btn-req-action.btn-req-completed i {
+    color: #059669 !important;
+}
+
 
 .requirements-list li.completed {
     color: #059669 !important;
@@ -1416,3 +1513,15 @@
     background: #fee2e2 !important;
     color: #991b1b !important;
 }
+
+.quiz-status-pill.pill-pending {
+    background: #f1f5f9 !important;
+    color: #64748b !important;
+    border: 1px solid #cbd5e1 !important;
+}
+
+.quiz-result-item.pending {
+    border-left: 3px solid #94a3b8 !important;
+    background: #f8fafc !important;
+}
+

@@ -2462,6 +2462,77 @@ class TeacherCourseExportRecapAPIView(APIView):
                     max_len = len(val_str)
             ws2.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 60)
 
+        # ----------------- SHEET 3: EVALUASI KIRKPATRICK (LEVEL 1 & 2) -----------------
+        ws3 = wb.create_sheet(title="Evaluasi Kirkpatrick L1 & L2")
+        ws3.views.sheetView[0].showGridLines = True
+
+        ws3.merge_cells("A1:E1")
+        ws3["A1"] = "REKAPITULASI EVALUASI KEDIKLATAN MODEL KIRKPATRICK (LEVEL 1 & 2)"
+        ws3["A1"].font = font_header_title
+        ws3["A1"].alignment = align_center
+
+        ws3.merge_cells("A2:E2")
+        ws3["A2"] = "STANDAR PENJAMINAN MUTU PUSBANGKOM SETJEN DPD RI & LAN RI"
+        ws3["A2"].font = Font(name="Calibri", size=10, bold=True, color="475569")
+        ws3["A2"].alignment = align_center
+
+        # Bagian A: Kirkpatrick Level 1 (Reaction)
+        ws3["A4"] = "A. EVALUASI KIRKPATRICK LEVEL 1 (REACTION / KEPUASAN PESERTA)"
+        ws3["A4"].font = Font(name="Calibri", size=11, bold=True, color="0F766E")
+
+        avg_eval_score = float(evaluation.get('average_rating', 0.0) or 0.0)
+        satisfaction_pct = float(evaluation.get('satisfaction_rate', 0.0) or 0.0)
+        total_eval_reviews = int(evaluation.get('total_reviews', 0) or 0)
+        pred_l1 = "Sangat Memuaskan" if avg_eval_score >= 4.5 else ("Memuaskan" if avg_eval_score >= 3.75 else ("Cukup" if avg_eval_score >= 3.0 else "Perlu Evaluasi"))
+
+        l1_rows = [
+            ("Indeks Kepuasan Rata-rata", f"{avg_eval_score:.1f} / 5.0 Skala Likert"),
+            ("Persentase Kepuasan Peserta", f"{satisfaction_pct:.1f}%"),
+            ("Predikat Mutu Pelatihan", pred_l1),
+            ("Total Aparatur Responden", f"{total_eval_reviews} Pegawai"),
+            ("Dimensi Evaluasi", "Materi & Relevansi Tupoksi, Kualitas Pengajar, Platform LMS, Dampak Awal")
+        ]
+        for idx, (lbl, val) in enumerate(l1_rows, start=5):
+            ws3[f"A{idx}"] = lbl
+            ws3[f"A{idx}"].font = font_meta_lbl
+            ws3[f"B{idx}"] = val
+            ws3[f"B{idx}"].font = font_meta_val
+
+        # Bagian B: Kirkpatrick Level 2 (Learning)
+        r_start_l2 = 12
+        ws3[f"A{r_start_l2}"] = "B. EVALUASI KIRKPATRICK LEVEL 2 (LEARNING / CAPAIAN HASIL BELAJAR & N-GAIN)"
+        ws3[f"A{r_start_l2}"].font = Font(name="Calibri", size=11, bold=True, color="0F766E")
+
+        # Hitung rerata pre, post, n-gain dari data peserta
+        valid_pre = [float(s.get("learning_stats", {}).get("pre_score")) for s in leaderboard if s.get("learning_stats", {}).get("pre_score") is not None]
+        valid_post = [float(s.get("learning_stats", {}).get("post_score")) for s in leaderboard if s.get("learning_stats", {}).get("post_score") is not None]
+        valid_ngain = [float(s.get("learning_stats", {}).get("normalized_gain")) for s in leaderboard if s.get("learning_stats", {}).get("normalized_gain") is not None and s.get("learning_stats", {}).get("has_pre") and s.get("learning_stats", {}).get("has_post")]
+
+        avg_pre_val = round(sum(valid_pre) / len(valid_pre), 1) if valid_pre else 0.0
+        avg_post_val = round(sum(valid_post) / len(valid_post), 1) if valid_post else 0.0
+        avg_ngain_val = round(sum(valid_ngain) / len(valid_ngain), 1) if valid_ngain else 0.0
+        avg_delta_val = round(avg_post_val - avg_pre_val, 1)
+
+        pred_l2 = "Efektivitas Sangat Tinggi (g >= 70%)" if avg_ngain_val >= 70.0 else ("Efektivitas Sedang (30% <= g < 70%)" if avg_ngain_val >= 30.0 else "Peningkatan Terbatas (g < 30%)")
+
+        l2_rows = [
+            ("Rata-rata Baseline Pre-Test", f"{avg_pre_val}"),
+            ("Rata-rata Nilai Akhir Post-Test", f"{avg_post_val}"),
+            ("Rerata Lonjakan Nilai (Delta)", f"+{avg_delta_val} Poin"),
+            ("Rerata Indeks N-Gain Hake", f"{avg_ngain_val}%"),
+            ("Predikat Efektivitas Kelas", pred_l2),
+            ("Tingkat Ketuntasan Materi", f"{completion_pct}% ({completed_students} dari {total_students} Tuntas)"),
+            ("Metode Evaluasi Baku", "Hake's Normalized Gain Method (Standar Lembaga Administrasi Negara RI)")
+        ]
+        for idx, (lbl, val) in enumerate(l2_rows, start=r_start_l2+1):
+            ws3[f"A{idx}"] = lbl
+            ws3[f"A{idx}"].font = font_meta_lbl
+            ws3[f"B{idx}"] = val
+            ws3[f"B{idx}"].font = font_meta_val
+
+        ws3.column_dimensions["A"].width = 36
+        ws3.column_dimensions["B"].width = 45
+
         # 4. Generate Output Buffer
         output = io.BytesIO()
         wb.save(output)

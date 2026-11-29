@@ -614,6 +614,16 @@ class MantaTypeWordAdmin(admin.ModelAdmin):
 admin.site.register(models.MantaTypeWord, MantaTypeWordAdmin)
 
 
+class KirkpatrickEvaluationAdmin(admin.ModelAdmin):
+    list_display = ('course', 'user', 'average_score', 'material_score', 'instructor_score', 'platform_score', 'impact_score', 'created_at')
+    list_filter = ('created_at', 'average_score')
+    search_fields = ('course__title', 'user__username', 'user__email', 'positive_feedback', 'improvement_feedback')
+    readonly_fields = ('average_score', 'material_score', 'instructor_score', 'platform_score', 'impact_score', 'created_at', 'updated_at')
+
+admin.site.register(models.KirkpatrickEvaluation, KirkpatrickEvaluationAdmin)
+
+
+
 
 
 

@@ -1,0 +1,211 @@
+/* =====================================================================
+   ✨ STUDENT LEARNING REPORT MODAL (KIRKPATRICK LEVEL 2)
+   Standar Bagian Pengembangan SDM Setjen DPD RI & LAN RI
+   ===================================================================== */
+
+.slr-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1055;
+    padding: 1rem;
+    animation: slrFadeIn 0.2s ease-out;
+}
+
+@keyframes slrFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.slr-modal-container {
+    background: #ffffff;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    overflow: hidden;
+    animation: slrSlideUp 0.25s ease-out;
+}
+
+@keyframes slrSlideUp {
+    from { transform: translateY(16px); opacity: 0.9; }
+    to { transform: translateY(0); opacity: 1; }
+}
+
+.slr-modal-header {
+    background: linear-gradient(135deg, #064e3b 0%, #047857 50%, #0f766e 100%);
+    color: #ffffff;
+    padding: 1rem 1.25rem;
+    border-bottom: 3px solid #10b981;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.slr-instansi-pill {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    background: rgba(255, 255, 255, 0.18);
+    color: #a7f3d0;
+    padding: 2px 8px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.slr-modal-body {
+    padding: 1.25rem;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+.slr-course-title-strip {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #059669;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 1rem;
+}
+
+/* 4-Stat Grid */
+.slr-stat-box {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.75rem;
+    text-align: center;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.slr-stat-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #64748b;
+    margin-bottom: 0.25rem;
+}
+
+.slr-stat-number {
+    font-size: 1.65rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.1;
+}
+
+.slr-stat-sub {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-top: 0.2rem;
+}
+
+/* N-Gain Hero Banner */
+.slr-gain-hero {
+    background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+    border: 1.5px solid #a7f3d0;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    margin: 1rem 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.slr-gain-score-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+}
+
+.slr-gain-big {
+    font-size: 2.25rem;
+    font-weight: 800;
+    color: #065f46;
+    line-height: 1;
+}
+
+/* Benchmark Card */
+.slr-benchmark-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.slr-benchmark-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px dashed #f1f5f9;
+}
+
+.slr-benchmark-row:last-child {
+    border-bottom: none;
+}
+
+/* Official Note */
+.slr-official-note {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.76rem;
+    color: #166534;
+    line-height: 1.45;
+}
+
+.slr-modal-footer {
+    padding: 0.75rem 1.25rem;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+/* Inline Trigger Button inside CertificateTab */
+.btn-rapor-level2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+    border: 1px solid #6ee7b7;
+    color: #065f46;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    width: 100%;
+    justify-content: center;
+    box-shadow: 0 1px 2px rgba(6, 78, 59, 0.05);
+}
+
+.btn-rapor-level2:hover {
+    background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+    border-color: #34d399;
+    color: #064e3b;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 6px rgba(6, 78, 59, 0.1);
+}

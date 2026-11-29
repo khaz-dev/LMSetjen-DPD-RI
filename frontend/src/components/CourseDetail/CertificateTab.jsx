@@ -9,6 +9,8 @@ import certificateBackgroundPNG from '../../assets/certificate-bg.png';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import ModernCertificateDocument from './ModernCertificateDocument';
+import KirkpatrickEvaluationModal from './KirkpatrickEvaluationModal';
+import StudentLearningReportModal from './StudentLearningReportModal';
 import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
 import './CertificateTab.css';
 
@@ -32,6 +34,8 @@ function CertificateTab({
     const [quizResults, setQuizResults] = useState([]);
     const [eligibilityData, setEligibilityData] = useState(null);
     const [templateConfig, setTemplateConfig] = useState(null);
+    const [showEvaluationModal, setShowEvaluationModal] = useState(false);
+    const [showLearningReportModal, setShowLearningReportModal] = useState(false);
     const certificateRef = useRef();
 
     // Fetch active certificate template config (cascading course vs system default)
@@ -265,19 +269,23 @@ function CertificateTab({
 
         const hasPrePostTest = Boolean(eligibilityData?.has_pre_post_test);
         const postTestCompleted = Boolean(eligibilityData?.post_test_completed);
+        const hasEvaluationCompleted = Boolean(eligibilityData?.has_evaluation_completed);
+        const canFillEvaluation = allLessonsCompleted && allQuizzesPassed && (!hasPrePostTest || postTestCompleted);
 
-        const isFullyComplete = isEligible || (allLessonsCompleted && allQuizzesPassed && (!hasPrePostTest || postTestCompleted));
+        const isFullyComplete = isEligible || (allLessonsCompleted && allQuizzesPassed && (!hasPrePostTest || postTestCompleted) && hasEvaluationCompleted);
 
         return {
             allLessonsCompleted,
             allQuizzesPassed,
             hasPrePostTest,
             postTestCompleted,
+            hasEvaluationCompleted,
+            canFillEvaluation,
             isFullyComplete
         };
     };
 
-    const { allLessonsCompleted, allQuizzesPassed, hasPrePostTest, postTestCompleted, isFullyComplete } = getCompletionStatus();
+    const { allLessonsCompleted, allQuizzesPassed, hasPrePostTest, postTestCompleted, hasEvaluationCompleted, canFillEvaluation, isFullyComplete } = getCompletionStatus();
 
     return (
         <div className={isInline ? "certificate-inline-wrapper" : "tab-pane fade"} id={isInline ? undefined : "certificate"} role={isInline ? undefined : "tabpanel"}>
@@ -455,7 +463,7 @@ function CertificateTab({
                                                 <h6 className="mb-0 fw-bold">Selamat! Kursus Telah Tuntas 🎉</h6>
                                             </div>
                                             <p className="congratulations-desc mb-2">
-                                                Semua materi dan penilaian telah berhasil diselesaikan secara berintegritas. Silakan terbitkan sertifikat resmi Anda sekarang.
+                                                Seluruh materi pelajaran, kuis, dan Evaluasi Pelatihan (Kirkpatrick Level 1) telah berhasil diselesaikan secara berintegritas. Silakan terbitkan sertifikat resmi Anda sekarang.
                                             </p>
                                             <button
                                                 className="btn btn-sm generate-btn"
@@ -512,6 +520,24 @@ function CertificateTab({
                                     <div className="d-flex gap-2 justify-content-end align-items-center flex-wrap">
                                         <button
                                             type="button"
+                                            className="btn btn-sm btn-outline-info cert-action-btn d-inline-flex align-items-center justify-content-center"
+                                            onClick={() => setShowEvaluationModal(true)}
+                                            title="Lihat Evaluasi Pelatihan (Kirkpatrick Level 1)"
+                                        >
+                                            <i className="fas fa-clipboard-check me-1"></i>
+                                            <span>Evaluasi L1</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-outline-success cert-action-btn d-inline-flex align-items-center justify-content-center"
+                                            onClick={() => setShowLearningReportModal(true)}
+                                            title="Lihat Rapor Capaian Pembelajaran & N-Gain (Kirkpatrick Level 2)"
+                                        >
+                                            <i className="fas fa-brain me-1"></i>
+                                            <span>Rapor L2</span>
+                                        </button>
+                                        <button
+                                            type="button"
                                             className="btn btn-sm btn-outline-secondary cert-action-btn d-inline-flex align-items-center justify-content-center"
                                             onClick={() => generateAndSaveImage(certificate, onCertificateGenerated)}
                                             disabled={generating}
@@ -553,36 +579,73 @@ function CertificateTab({
                             </h6>
                             <ul className="requirements-list">
                                 <li className={allLessonsCompleted ? 'completed' : 'pending'}>
-                                    <i className={`fas ${allLessonsCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
-                                    <span>Tuntaskan 100% materi pelajaran</span>
+                                    <div className="req-label">
+                                        <i className={`fas ${allLessonsCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
+                                        <span>Tuntaskan 100% materi pelajaran</span>
+                                    </div>
                                 </li>
                                 <li className={allQuizzesPassed ? 'completed' : 'pending'}>
-                                    <i className={`fas ${allQuizzesPassed ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
-                                    <span>Lulus seluruh evaluasi kuis kursus</span>
+                                    <div className="req-label">
+                                        <i className={`fas ${allQuizzesPassed ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
+                                        <span>Lulus seluruh evaluasi kuis kursus</span>
+                                    </div>
                                 </li>
                                 {hasGames && (
                                     <li className={allGamesCompleted ? 'completed' : 'pending'}>
-                                        <i className={`fas ${allGamesCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
-                                        <span>Selesaikan seluruh tantangan mini-game (Gamifikasi)</span>
+                                        <div className="req-label">
+                                            <i className={`fas ${allGamesCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
+                                            <span>Selesaikan seluruh tantangan mini-game (Gamifikasi)</span>
+                                        </div>
                                     </li>
                                 )}
                                 {hasPrePostTest && (
                                     <li className={postTestCompleted ? 'completed' : 'pending'}>
-                                        <i className={`fas ${postTestCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
-                                        <span>Kerjakan Post-test evaluasi akhir</span>
+                                        <div className="req-label">
+                                            <i className={`fas ${postTestCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
+                                            <span>Kerjakan Post-test evaluasi akhir</span>
+                                        </div>
                                         {!postTestCompleted && onStartPosttest && (
                                             <button
                                                 type="button"
-                                                className={`btn btn-xs ${canTakePostTest ? 'btn-amber' : 'btn-secondary'} ms-2 py-0 px-2 fw-bold`}
+                                                className={`btn-req-action ${canTakePostTest ? 'btn-req-amber' : 'btn-req-locked'}`}
                                                 onClick={onStartPosttest}
+                                                disabled={!canTakePostTest}
                                                 title={!canTakePostTest ? (postTestLockReason || 'Terkunci') : 'Mulai Post-test'}
                                             >
                                                 <i className={`fas ${canTakePostTest ? 'fa-play' : 'fa-lock'} me-1`}></i>
-                                                {canTakePostTest ? 'Kerjakan Post-test' : 'Terkunci'}
+                                                <span>{canTakePostTest ? 'Kerjakan Post-test' : 'Terkunci'}</span>
                                             </button>
                                         )}
                                     </li>
                                 )}
+                                <li className={hasEvaluationCompleted ? 'completed' : 'pending'}>
+                                    <div className="req-label">
+                                        <i className={`fas ${hasEvaluationCompleted ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'} me-2`}></i>
+                                        <span>Isi Evaluasi Pelatihan (Kirkpatrick Level 1)</span>
+                                    </div>
+                                    {!hasEvaluationCompleted ? (
+                                        <button
+                                            type="button"
+                                            className={`btn-req-action ${canFillEvaluation ? 'btn-req-primary' : 'btn-req-locked'}`}
+                                            onClick={() => setShowEvaluationModal(true)}
+                                            disabled={!canFillEvaluation}
+                                            title={!canFillEvaluation ? 'Selesaikan seluruh materi dan kuis terlebih dahulu' : 'Isi kuesioner evaluasi reaksi'}
+                                        >
+                                            <i className={`fas ${canFillEvaluation ? 'fa-edit' : 'fa-lock'} me-1`}></i>
+                                            <span>{canFillEvaluation ? 'Isi Evaluasi' : 'Terkunci'}</span>
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="btn-req-action btn-req-completed"
+                                            onClick={() => setShowEvaluationModal(true)}
+                                            title="Lihat hasil evaluasi Anda"
+                                        >
+                                            <i className="fas fa-check-double me-1"></i>
+                                            <span>Sudah Diisi ({eligibilityData?.evaluation?.average_score || '5.00'}/5)</span>
+                                        </button>
+                                    )}
+                                </li>
                             </ul>
                             <div className="requirements-note">
                                 <i className="fas fa-shield-alt me-1 text-amber"></i>
@@ -604,26 +667,61 @@ function CertificateTab({
                             </span>
                         </div>
                         <div className="quiz-results-list">
-                            {quizResults.map((quiz, index) => (
-                                <div key={index} className={`quiz-result-item ${quiz.passed ? 'passed' : 'failed'}`}>
-                                    <div className="quiz-result-info">
-                                        <span className="quiz-result-name" title={quiz.title}>{quiz.title}</span>
+                            {quizResults.map((quiz, index) => {
+                                const isAttempted = quiz.attempted !== undefined ? quiz.attempted : Boolean(quiz.date_attempted);
+                                const itemClass = !isAttempted ? 'pending' : (quiz.passed ? 'passed' : 'failed');
+                                return (
+                                    <div key={index} className={`quiz-result-item ${itemClass}`}>
+                                        <div className="quiz-result-info">
+                                            <span className="quiz-result-name" title={quiz.title}>{quiz.title}</span>
+                                        </div>
+                                        <div className="quiz-result-meta">
+                                            <span className="quiz-score-badge">
+                                                {isAttempted ? `${quiz.percentage}%` : '-'}
+                                            </span>
+                                            <span className={`quiz-status-pill ${!isAttempted ? 'pill-pending' : (quiz.passed ? 'pill-success' : 'pill-fail')}`}>
+                                                <i className={`fas ${!isAttempted ? 'fa-clock' : (quiz.passed ? 'fa-check' : 'fa-times')} me-1`}></i>
+                                                {!isAttempted ? 'Belum Dikerjakan' : (quiz.passed ? 'Lulus' : 'Gagal')}
+                                            </span>
+                                        </div>
                                     </div>
-                                    <div className="quiz-result-meta">
-                                        <span className="quiz-score-badge">
-                                            {quiz.percentage}%
-                                        </span>
-                                        <span className={`quiz-status-pill ${quiz.passed ? 'pill-success' : 'pill-fail'}`}>
-                                            <i className={`fas ${quiz.passed ? 'fa-check' : 'fa-times'} me-1`}></i>
-                                            {quiz.passed ? 'Lulus' : 'Gagal'}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </div>
                 )}
 
+                {/* Rapor Capaian Pembelajaran (Kirkpatrick Level 2) Trigger Button */}
+                <div className="mt-2">
+                    <button
+                        type="button"
+                        className="btn-rapor-level2"
+                        onClick={() => setShowLearningReportModal(true)}
+                        title="Buka Rapor Capaian Pembelajaran & Skor N-Gain Hake Anda"
+                    >
+                        <i className="fas fa-chart-line text-success"></i>
+                        <span>Rapor Hasil Belajar (Kirkpatrick Level 2)</span>
+                    </button>
+                </div>
+
+                {/* Modal Evaluasi Pelatihan (Kirkpatrick Level 1) */}
+                <KirkpatrickEvaluationModal
+                    show={showEvaluationModal}
+                    onClose={() => setShowEvaluationModal(false)}
+                    courseId={course?.course?.course_id || course?.course_id}
+                    courseTitle={course?.course?.title || course?.title}
+                    onSubmitted={() => {
+                        checkEligibility();
+                    }}
+                />
+
+                {/* Modal Rapor Hasil Belajar (Kirkpatrick Level 2) */}
+                <StudentLearningReportModal
+                    show={showLearningReportModal}
+                    onClose={() => setShowLearningReportModal(false)}
+                    courseId={course?.course?.course_id || course?.course_id}
+                    courseTitle={course?.course?.title || course?.title}
+                />
 
             </div>
         </div>

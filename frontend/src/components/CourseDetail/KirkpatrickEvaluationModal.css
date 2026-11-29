@@ -1,0 +1,299 @@
+/* =====================================================================
+   ✨ KIRKPATRICK LEVEL 1 EVALUATION MODAL STYLES
+   Standar Bagian Pengembangan SDM Setjen DPD RI
+   ===================================================================== */
+
+.kirkpatrick-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1060;
+    padding: 1rem;
+    overflow-y: auto;
+}
+
+.kirkpatrick-modal-dialog {
+    width: 100%;
+    max-width: 780px;
+    margin: auto;
+}
+
+.kirkpatrick-modal-content {
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(226, 232, 240, 0.8);
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
+    overflow: hidden;
+}
+
+/* Header */
+.kirkpatrick-modal-header {
+    padding: 1.25rem 1.5rem;
+    background: linear-gradient(135deg, #0d3b66 0%, #174d82 100%);
+    color: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #f59e0b;
+}
+
+.kirkpatrick-badge-instansi {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.15);
+    color: #fef3c7;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    padding: 2px 10px;
+    border-radius: 20px;
+    margin-bottom: 6px;
+}
+
+.kirkpatrick-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.kirkpatrick-subtitle {
+    font-size: 0.825rem;
+    color: #cbd5e1;
+}
+
+.kirkpatrick-close-btn {
+    filter: invert(1) grayscale(100%) brightness(200%);
+    opacity: 0.8;
+}
+.kirkpatrick-close-btn:hover {
+    opacity: 1;
+}
+
+/* Body */
+.kirkpatrick-modal-body {
+    padding: 1.25rem 1.5rem;
+    overflow-y: auto;
+    background: #f8fafc;
+}
+
+.kirkpatrick-intro-alert {
+    background-color: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1e40af;
+    border-radius: 8px;
+}
+
+/* Dimension Cards */
+.kirkpatrick-dimension-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.dimension-header {
+    background: #f1f5f9;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.dimension-heading {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #1e293b;
+}
+
+.dimension-questions-list {
+    padding: 0.5rem 1rem;
+}
+
+.question-item {
+    border-bottom: 1px dashed #e2e8f0;
+}
+.question-item:last-child {
+    border-bottom: none;
+}
+
+.question-text {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #334155;
+    line-height: 1.4;
+}
+
+/* Likert Buttons */
+.likert-button-group {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    margin-top: 0.25rem;
+}
+
+.likert-pill-btn {
+    flex: 1;
+    min-width: 55px;
+    max-width: 100px;
+    padding: 6px 4px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    color: #475569;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease-in-out;
+    cursor: pointer;
+}
+
+.likert-pill-btn .likert-num {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.likert-pill-btn .likert-label-text {
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    margin-top: 2px;
+}
+
+.likert-pill-btn:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+.likert-pill-btn.active {
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    border-color: #0369a1;
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);
+    transform: translateY(-1px);
+}
+
+/* Completed View */
+.kirkpatrick-completed-view {
+    text-align: center;
+    padding: 1.5rem 0;
+}
+
+.success-icon-wrapper {
+    width: 68px;
+    height: 68px;
+    background: #ecfdf5;
+    border: 2px solid #10b981;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    margin: 0 auto 1rem auto;
+}
+
+.kirkpatrick-score-summary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+    gap: 1rem;
+    margin-top: 1.5rem;
+    text-align: left;
+}
+
+.score-box-primary {
+    background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+    border: 1px solid #bbf7d0;
+    border-radius: 12px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.score-box-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #166534;
+    text-transform: uppercase;
+}
+
+.score-box-value {
+    font-size: 2.5rem;
+    font-weight: 800;
+    color: #15803d;
+    line-height: 1.1;
+    margin: 0.5rem 0;
+}
+
+.score-box-value small {
+    font-size: 1rem;
+    font-weight: 500;
+    color: #4ade80;
+}
+
+.score-breakdown-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1rem;
+}
+
+.breakdown-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #475569;
+}
+
+.dimension-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.825rem;
+    padding: 6px 0;
+    border-bottom: 1px dashed #f1f5f9;
+}
+.dimension-row:last-child {
+    border-bottom: none;
+}
+
+.dimension-row span {
+    color: #64748b;
+}
+
+.dimension-row strong {
+    color: #0f172a;
+}
+
+/* Footer */
+.kirkpatrick-modal-footer {
+    padding: 0.9rem 1.5rem;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+    .kirkpatrick-score-summary-grid {
+        grid-template-columns: 1fr;
+    }
+    .likert-pill-btn {
+        min-width: 45px;
+    }
+}

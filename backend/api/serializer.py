@@ -4694,6 +4694,7 @@ class ForumTopicMessageSerializer(serializers.ModelSerializer):
         return None
 
 
+
 class ForumPollOptionSerializer(serializers.ModelSerializer):
     votes_count = serializers.IntegerField(read_only=True)
     percentage = serializers.SerializerMethodField(read_only=True)
@@ -5039,6 +5040,37 @@ class ForumTopicSerializer(serializers.ModelSerializer):
             except Exception:
                 pass
         return None
+
+
+# =====================================================================
+# ✨ KIRKPATRICK LEVEL 1 EVALUATION SERIALIZER
+# =====================================================================
+
+class KirkpatrickEvaluationSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source='user.full_name', read_only=True)
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    course_title = serializers.CharField(source='course.title', read_only=True)
+
+    class Meta:
+        model = api_models.KirkpatrickEvaluation
+        fields = [
+            'id', 'user', 'course', 'enrollment',
+            'user_name', 'user_email', 'course_title',
+            'q1_material_relevance', 'q2_material_clarity', 'q3_material_depth',
+            'q4_instructor_mastery', 'q5_instructor_delivery', 'q6_instructor_interaction',
+            'q7_platform_usability', 'q8_platform_media_quality',
+            'q9_learning_impact', 'q10_recommendation',
+            'material_score', 'instructor_score', 'platform_score', 'impact_score',
+            'average_score',
+            'positive_feedback', 'improvement_feedback',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = [
+            'id', 'user', 'course', 'enrollment',
+            'material_score', 'instructor_score', 'platform_score', 'impact_score',
+            'average_score', 'created_at', 'updated_at'
+        ]
+
 
 
 

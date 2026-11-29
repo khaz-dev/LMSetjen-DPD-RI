@@ -8746,6 +8746,15 @@ function CourseDetail() {
 
             )}
 
+            <div className="review-assurance-card mt-2">
+                <div className="d-flex align-items-center gap-2" style={{ fontSize: "0.74rem", color: "#166534" }}>
+                    <i className="fas fa-shield-alt text-success fs-6 flex-shrink-0"></i>
+                    <span>
+                        Ulasan Anda menjadi instrumen resmi evaluasi kepuasan peserta pada penjaminan mutu kurikulum Setjen DPD RI.
+                    </span>
+                </div>
+            </div>
+
         </div>
 
     );

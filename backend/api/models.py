@@ -2560,6 +2560,8 @@ class EnrolledCourse(models.Model):
                 results.append({
                     'quiz_id': quiz.id,
                     'title': quiz.title,
+                    'quiz_type': quiz.quiz_type,
+                    'attempted': True,
                     'score': best_attempt.score,
                     'total_questions': quiz.questions.count(),
                     'percentage': best_attempt.score,
@@ -2570,6 +2572,8 @@ class EnrolledCourse(models.Model):
                 results.append({
                     'quiz_id': quiz.id,
                     'title': quiz.title,
+                    'quiz_type': quiz.quiz_type,
+                    'attempted': False,
                     'score': 0,
                     'total_questions': quiz.questions.count(),
                     'percentage': 0,
@@ -2720,9 +2724,18 @@ class EnrolledCourse(models.Model):
             'post_test_duration_seconds': post_test_sec
         }
 
+    def has_completed_evaluation(self):
+        """Check if user has submitted Kirkpatrick Level 1 evaluation for this course"""
+        return KirkpatrickEvaluation.objects.filter(course=self.course, user=self.user).exists()
+
     def is_certificate_eligible(self):
-        """Check if user is eligible for certificate (lessons complete + regular quizzes passed + post-test complete + integrity check passed)"""
-        base_eligible = self.is_course_completed() and self.are_all_quizzes_passed() and self.has_completed_post_test()
+        """Check if user is eligible for certificate (lessons complete + regular quizzes passed + post-test complete + kirkpatrick evaluation + integrity check passed)"""
+        base_eligible = (
+            self.is_course_completed() and 
+            self.are_all_quizzes_passed() and 
+            self.has_completed_post_test() and 
+            self.has_completed_evaluation()
+        )
         if not base_eligible:
             return False
         integrity = self.check_integrity_status()
@@ -6524,6 +6537,73 @@ class ForumPollVote(models.Model):
     def __str__(self):
         return f"{self.user.username} voted on poll {self.poll.id}"
 
+
+# =====================================================================
+# ✨ KIRKPATRICK LEVEL 1 EVALUATION (Evaluasi Reaksi & Kepuasan Peserta)
+# Standar Baku Bagian Pengembangan SDM Setjen DPD RI
+# =====================================================================
+
+class KirkpatrickEvaluation(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='kirkpatrick_evaluations')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='kirkpatrick_evaluations')
+    enrollment = models.ForeignKey('EnrolledCourse', on_delete=models.SET_NULL, null=True, blank=True, related_name='kirkpatrick_evaluations')
+    
+    # Dimensi 1: Materi Kursus & Relevansi (Skala 1 - 5)
+    q1_material_relevance = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Relevansi materi dengan tupoksi DPD RI")
+    q2_material_clarity = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Sistematika penyajian dan kejelasan modul")
+    q3_material_depth = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Kedalaman materi dan studi kasus kontekstual")
+    
+    # Dimensi 2: Kualitas Pengajar / Widyaiswara / Instruktur (Skala 1 - 5)
+    q4_instructor_mastery = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Penguasaan materi secara komprehensif")
+    q5_instructor_delivery = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Kemampuan penyampaian komunikatif & menarik")
+    q6_instructor_interaction = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Daya tanggap / responsivitas forum Q&A")
+    
+    # Dimensi 3: Sarana & Platform LMS DPD RI (Skala 1 - 5)
+    q7_platform_usability = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Kemudahan navigasi dan akses platform")
+    q8_platform_media_quality = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Kualitas video, dokumen, dan media ajar")
+    
+    # Dimensi 4: Kemanfaatan & Dampak Awal Pelatihan (Skala 1 - 5)
+    q9_learning_impact = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Peningkatan pemahaman dan kompetensi kerja")
+    q10_recommendation = models.IntegerField(default=5, choices=[(i, str(i)) for i in range(1, 6)], help_text="Rekomendasi pelatihan kepada rekan unit lain")
+    
+    # Skor Agregat Otomatis
+    material_score = models.DecimalField(max_digits=4, decimal_places=2, default=5.00)
+    instructor_score = models.DecimalField(max_digits=4, decimal_places=2, default=5.00)
+    platform_score = models.DecimalField(max_digits=4, decimal_places=2, default=5.00)
+    impact_score = models.DecimalField(max_digits=4, decimal_places=2, default=5.00)
+    average_score = models.DecimalField(max_digits=4, decimal_places=2, default=5.00)
+    
+    # Umpan Balik Kualitatif (Esai)
+    positive_feedback = models.TextField(blank=True, null=True, help_text="Aspek yang paling bermanfaat dari pelatihan ini")
+    improvement_feedback = models.TextField(blank=True, null=True, help_text="Saran perbaikan untuk peningkatan kursus berikutnya")
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        unique_together = ('user', 'course')
+        verbose_name = "Evaluasi Kirkpatrick Level 1"
+        verbose_name_plural = "Evaluasi Kirkpatrick Level 1"
+        ordering = ['-created_at']
+        
+    def save(self, *args, **kwargs):
+        # Hitung rata-rata per dimensi
+        self.material_score = round((self.q1_material_relevance + self.q2_material_clarity + self.q3_material_depth) / 3.0, 2)
+        self.instructor_score = round((self.q4_instructor_mastery + self.q5_instructor_delivery + self.q6_instructor_interaction) / 3.0, 2)
+        self.platform_score = round((self.q7_platform_usability + self.q8_platform_media_quality) / 2.0, 2)
+        self.impact_score = round((self.q9_learning_impact + self.q10_recommendation) / 2.0, 2)
+        
+        all_questions = [
+            self.q1_material_relevance, self.q2_material_clarity, self.q3_material_depth,
+            self.q4_instructor_mastery, self.q5_instructor_delivery, self.q6_instructor_interaction,
+            self.q7_platform_usability, self.q8_platform_media_quality,
+            self.q9_learning_impact, self.q10_recommendation
+        ]
+        self.average_score = round(sum(all_questions) / len(all_questions), 2)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Evaluasi L1: {self.course.title} - {self.user.username} ({self.average_score}/5.00)"
 
 
 # Connect the signals

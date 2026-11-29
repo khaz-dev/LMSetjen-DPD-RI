@@ -8,6 +8,8 @@ import Toast from "../plugin/Toast";
 import Swal from "sweetalert2";
 import { getImageUrl, getLevelText } from "../../utils/courseUtils";
 import { getCourseHealth } from "./AdminReportsTabs/CourseEvaluationReportsTab";
+import KirkpatrickAnalyticsView from "../../components/CourseDetail/KirkpatrickAnalyticsView";
+import KirkpatrickLevel2AnalyticsView from "../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
 import "./AdminCourseEvaluation.css";
 
 /**
@@ -50,6 +52,7 @@ function AdminCourseEvaluation() {
     const [recapSearch, setRecapSearch] = useState("");
 
     // Tab 3 (Evaluasi Mutu & Feedback) Filters
+    const [evalSubTab, setEvalSubTab] = useState("level1"); // 'level1' | 'level2' | 'reviews'
     const [reviewRatingFilter, setReviewRatingFilter] = useState("all");
     const [reviewSearch, setReviewSearch] = useState("");
 
@@ -777,8 +780,8 @@ function AdminCourseEvaluation() {
                                 className={`ace-tab-btn ${activeTab === "feedback" ? "active" : ""}`}
                                 onClick={() => setActiveTab("feedback")}
                             >
-                                <i className="fas fa-star-half-stroke"></i>
-                                <span>Survei Kepuasan & Mutu Pelatihan</span>
+                                <i className="fas fa-poll-h"></i>
+                                <span>Evaluasi Diklat (Kirkpatrick 1 & 2)</span>
                                 <span className="ace-tab-badge">
                                     {evaluation.total_reviews || 0} Ulasan
                                 </span>
@@ -1230,11 +1233,55 @@ function AdminCourseEvaluation() {
                             )}
 
                             {/* ========================================================= */}
-                            {/* TAB 3: EVALUASI MUTU KURSUS & FEEDBACK (KIRKPATRICK 1)   */}
+                            {/* TAB 3: EVALUASI MUTU KURSUS & FEEDBACK (KIRKPATRICK 1 & 2) */}
                             {/* ========================================================= */}
                             {activeTab === "feedback" && (
                                 <div>
-                                    {/* 1. Compact Executive CSAT & Quality Metrics Hero Grid */}
+                                    {/* Sub-tab Navigation: Kirkpatrick Level 1, Level 2, Ulasan Publik */}
+                                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 p-2 bg-light rounded border">
+                                        <div className="d-flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${evalSubTab === "level1" ? "btn-primary shadow-sm fw-bold" : "btn-outline-secondary border-0 text-dark"}`}
+                                                onClick={() => setEvalSubTab("level1")}
+                                            >
+                                                <i className="fas fa-poll-h me-1"></i> Level 1: Reaksi & Kepuasan
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${evalSubTab === "level2" ? "btn-success shadow-sm fw-bold" : "btn-outline-secondary border-0 text-dark"}`}
+                                                onClick={() => setEvalSubTab("level2")}
+                                            >
+                                                <i className="fas fa-brain me-1"></i> Level 2: Hasil Belajar & N-Gain
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${evalSubTab === "reviews" ? "btn-warning text-dark shadow-sm fw-bold" : "btn-outline-secondary border-0 text-dark"}`}
+                                                onClick={() => setEvalSubTab("reviews")}
+                                            >
+                                                <i className="fas fa-star me-1"></i> Rating & Ulasan ({evaluation.total_reviews || 0})
+                                            </button>
+                                        </div>
+                                        <span className="text-muted small">
+                                            <i className="fas fa-shield-alt me-1 text-success"></i> Standar Evaluasi Bagian Pengembangan SDM DPD RI
+                                        </span>
+                                    </div>
+
+                                    {evalSubTab === "level1" && (
+                                        <div className="mb-4">
+                                            <KirkpatrickAnalyticsView courseId={course_id} courseTitle={course?.title} />
+                                        </div>
+                                    )}
+
+                                    {evalSubTab === "level2" && (
+                                        <div className="mb-4">
+                                            <KirkpatrickLevel2AnalyticsView courseId={course_id} courseTitle={course?.title} />
+                                        </div>
+                                    )}
+
+                                    {evalSubTab === "reviews" && (
+                                        <>
+                                            {/* 1. Compact Executive CSAT & Quality Metrics Hero Grid */}
                                     <div className="ace-eval-hero-grid">
                                         {/* Card A: CSAT & Overall Score */}
                                         <div className="ace-eval-card ace-eval-csat-card">
@@ -1459,6 +1506,8 @@ function AdminCourseEvaluation() {
                                             </div>
                                         )}
                                     </div>
+                                        </>
+                                    )}
                                 </div>
                             )}
                         </div>

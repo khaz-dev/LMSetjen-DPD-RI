@@ -134,6 +134,10 @@ urlpatterns = [
 
     # Certificate Endpoints
     path("student/certificate-eligibility/<user_id>/<course_id>/", api_views.StudentCertificateEligibilityAPIView.as_view()),
+    path("student/evaluation/<course_id>/", api_views.StudentKirkpatrickEvaluationAPIView.as_view()),  # ✨ KIRKPATRICK L1 EVALUATION
+    path("course/evaluation-analytics/<course_id>/", api_views.CourseKirkpatrickAnalyticsAPIView.as_view()),  # ✨ KIRKPATRICK L1 REKAP ANALYTICS
+    path("course/kirkpatrick-level2-analytics/<course_id>/", api_views.CourseKirkpatrickLevel2AnalyticsAPIView.as_view()),  # ✨ KIRKPATRICK L2 LEARNING ANALYTICS
+    path("student/course/<course_id>/learning-report/", api_views.StudentKirkpatrickLevel2ReportAPIView.as_view()),  # ✨ KIRKPATRICK L2 STUDENT REPORT
     path("student/certificate-generate/", api_views.StudentCertificateGenerateAPIView.as_view()),
     path("student/certificate-save-image/", api_views.StudentCertificateSaveImageAPIView.as_view()),  # ✨ PHASE 4.222: Save certificate image with filename format: course_id_user_id.png
     path("student/certificate-save-pdf/", api_views.StudentCertificateSavePDFAPIView.as_view()),  # ✨ PHASE 4.210: Deprecated - kept for backward compatibility

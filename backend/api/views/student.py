@@ -2943,6 +2943,13 @@ class StudentCertificateEligibilityAPIView(APIView):
                     post_test_score = float(post_att.score)
 
             integrity_info = enrollment.check_integrity_status()
+            has_evaluation_completed = enrollment.has_completed_evaluation()
+            evaluation = None
+            if has_evaluation_completed:
+                eval_obj = api_models.KirkpatrickEvaluation.objects.filter(course=course, user=user).first()
+                if eval_obj:
+                    evaluation = api_serializer.KirkpatrickEvaluationSerializer(eval_obj).data
+
             return Response({
                 'is_eligible': is_eligible,
                 'completion_percentage': round(enrollment.completion_percentage()),
@@ -2951,6 +2958,8 @@ class StudentCertificateEligibilityAPIView(APIView):
                 'has_pre_post_test': has_pre_post_test,
                 'pre_test_completed': pre_test_completed,
                 'post_test_completed': post_test_completed,
+                'has_evaluation_completed': has_evaluation_completed,
+                'evaluation': evaluation,
                 'pre_test_score': pre_test_score,
                 'post_test_score': post_test_score,
                 'learning_gain': round(post_test_score - pre_test_score, 1) if (pre_test_completed and post_test_completed) else 0,
@@ -2995,6 +3004,12 @@ class StudentCertificateGenerateAPIView(APIView):
             
             # Check eligibility and integrity status
             integrity_info = enrollment.check_integrity_status()
+            if not enrollment.has_completed_evaluation():
+                return Response({
+                    'error': 'Evaluasi Pelatihan Belum Lengkap',
+                    'detail': 'Anda diwajibkan mengisi Evaluasi Pelatihan (Kirkpatrick Level 1) terlebih dahulu untuk membuka dan menerbitkan sertifikat kelulusan.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             if not enrollment.is_certificate_eligible():
                 if not integrity_info.get('is_valid', True):
                     reasons_str = " ".join(integrity_info.get('reasons', []))
@@ -5182,3 +5197,709 @@ class StudentNotificationMarkAllReadAPIView(APIView):
             seen=False
         ).exclude(type__in=admin_only_types).update(seen=True)
         return Response({"success": True, "updated_count": updated}, status=status.HTTP_200_OK)
+
+
+# =====================================================================
+# ✨ KIRKPATRICK LEVEL 1 EVALUATION (Evaluasi Reaksi & Kepuasan Peserta)
+# Standar Baku Bagian Pengembangan Sumber Daya Manusia Setjen DPD RI
+# =====================================================================
+
+KIRKPATRICK_STANDARD_QUESTIONS = [
+    {
+        "id": "dim1",
+        "dimension": "Materi Kursus & Relevansi",
+        "description": "Penilaian terhadap kesesuaian dan kualitas konten kurikulum pembelajaran.",
+        "questions": [
+            {
+                "key": "q1_material_relevance",
+                "label": "Materi pelatihan relevan dan aplikatif terhadap tugas dan fungsi (tupoksi) di lingkungan DPD RI.",
+                "hint": "1 = Sangat Tidak Relevan, 5 = Sangat Relevan"
+            },
+            {
+                "key": "q2_material_clarity",
+                "label": "Sistematika penyajian dan kejelasan modul materi mudah dipahami.",
+                "hint": "1 = Sangat Sulit Dipahami, 5 = Sangat Jelas & Terstruktur"
+            },
+            {
+                "key": "q3_material_depth",
+                "label": "Kedalaman materi dan contoh studi kasus memadai serta kontekstual.",
+                "hint": "1 = Sangat Kurang Mendalam, 5 = Sangat Mendalam & Kontekstual"
+            }
+        ]
+    },
+    {
+        "id": "dim2",
+        "dimension": "Kualitas Pengajar / Widyaiswara / Instruktur",
+        "description": "Penilaian terhadap kompetensi dan metode penyampaian fasilitator.",
+        "questions": [
+            {
+                "key": "q4_instructor_mastery",
+                "label": "Pengajar menguasai topik bahasan secara komprehensif dan profesional.",
+                "hint": "1 = Sangat Kurang Menguasai, 5 = Sangat Menguasai"
+            },
+            {
+                "key": "q5_instructor_delivery",
+                "label": "Kemampuan penyampaian pengajar komunikatif, interaktif, dan mudah dicerna.",
+                "hint": "1 = Membosankan/Monoton, 5 = Sangat Komunikatif & Menarik"
+            },
+            {
+                "key": "q6_instructor_interaction",
+                "label": "Pengajar responsif dan solutif dalam forum diskusi / tanya jawab Q&A.",
+                "hint": "1 = Tidak Responsif, 5 = Sangat Responsif & Solutif"
+            }
+        ]
+    },
+    {
+        "id": "dim3",
+        "dimension": "Sarana & Platform LMS DPD RI",
+        "description": "Penilaian terhadap keandalan sistem digital dan media pembelajaran asinkron.",
+        "questions": [
+            {
+                "key": "q7_platform_usability",
+                "label": "Akses platform LMSetjen DPD RI lancar, navigasi antarmuka intuitif dan mudah digunakan.",
+                "hint": "1 = Sulit & Sering Kendala, 5 = Sangat Cepat & Nyaman"
+            },
+            {
+                "key": "q8_platform_media_quality",
+                "label": "Kualitas video, dokumen pendukung, dan evaluasi kuis/game disajikan dengan baik.",
+                "hint": "1 = Kualitas Buruk, 5 = Kualitas Sangat Baik"
+            }
+        ]
+    },
+    {
+        "id": "dim4",
+        "dimension": "Kemanfaatan & Dampak Awal",
+        "description": "Penilaian terhadap nilai tambah dan potensi penerapan pasca-pelatihan.",
+        "questions": [
+            {
+                "key": "q9_learning_impact",
+                "label": "Pelatihan ini meningkatkan pemahaman dan kompetensi kerja saya di DPD RI.",
+                "hint": "1 = Tidak Ada Peningkatan, 5 = Sangat Meningkatkan Kompetensi"
+            },
+            {
+                "key": "q10_recommendation",
+                "label": "Saya merekomendasikan pelatihan ini untuk diikuti oleh rekan kerja/unit lain di DPD RI.",
+                "hint": "1 = Sangat Tidak Merekomendasikan, 5 = Sangat Merekomendasikan"
+            }
+        ]
+    }
+]
+
+
+class StudentKirkpatrickEvaluationAPIView(APIView):
+    """
+    ✨ EVALUASI KIRKPATRICK LEVEL 1 (Standar Bagian Pengembangan SDM Setjen DPD RI)
+    Menangani pengambilan status/instrumen evaluasi dan penerimaan submission dari peserta.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        try:
+            course = api_models.Course.objects.get(course_id=course_id)
+            user = request.user
+            enrollment = api_models.EnrolledCourse.objects.filter(course=course, user=user).first()
+            if not enrollment:
+                return Response({'error': 'Anda belum terdaftar pada kursus ini.'}, status=status.HTTP_404_NOT_FOUND)
+
+            existing_eval = api_models.KirkpatrickEvaluation.objects.filter(course=course, user=user).first()
+            if existing_eval:
+                serializer = api_serializer.KirkpatrickEvaluationSerializer(existing_eval)
+                return Response({
+                    'has_submitted': True,
+                    'evaluation': serializer.data,
+                    'course_title': course.title,
+                }, status=status.HTTP_200_OK)
+
+            can_submit = enrollment.is_course_completed() and enrollment.are_all_quizzes_passed() and enrollment.has_completed_post_test()
+
+            return Response({
+                'has_submitted': False,
+                'can_submit': can_submit,
+                'course_title': course.title,
+                'standard_questions': KIRKPATRICK_STANDARD_QUESTIONS,
+                'institution': 'Bagian Pengembangan Sumber Daya Manusia - Sekretariat Jenderal DPD RI',
+                'lock_reason': None if can_submit else 'Selesaikan seluruh materi pelajaran dan evaluasi kuis/post-test terlebih dahulu untuk membuka form evaluasi.'
+            }, status=status.HTTP_200_OK)
+
+        except api_models.Course.DoesNotExist:
+            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    def post(self, request, course_id):
+        try:
+            course = api_models.Course.objects.get(course_id=course_id)
+            user = request.user
+            enrollment = api_models.EnrolledCourse.objects.filter(course=course, user=user).first()
+            if not enrollment:
+                return Response({'error': 'Anda belum terdaftar pada kursus ini.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if not (enrollment.is_course_completed() and enrollment.are_all_quizzes_passed() and enrollment.has_completed_post_test()):
+                return Response({
+                    'error': 'Prasyarat Belum Terpenuhi',
+                    'detail': 'Selesaikan seluruh materi pelajaran dan lulus evaluasi kuis/post-test sebelum mengisi evaluasi kursus.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            data = request.data
+            
+            def get_score(key):
+                val = data.get(key)
+                try:
+                    val_int = int(val)
+                    if 1 <= val_int <= 5:
+                        return val_int
+                except (ValueError, TypeError):
+                    pass
+                return 5
+
+            q_scores = {
+                'q1_material_relevance': get_score('q1_material_relevance'),
+                'q2_material_clarity': get_score('q2_material_clarity'),
+                'q3_material_depth': get_score('q3_material_depth'),
+                'q4_instructor_mastery': get_score('q4_instructor_mastery'),
+                'q5_instructor_delivery': get_score('q5_instructor_delivery'),
+                'q6_instructor_interaction': get_score('q6_instructor_interaction'),
+                'q7_platform_usability': get_score('q7_platform_usability'),
+                'q8_platform_media_quality': get_score('q8_platform_media_quality'),
+                'q9_learning_impact': get_score('q9_learning_impact'),
+                'q10_recommendation': get_score('q10_recommendation'),
+            }
+
+            positive_feedback = data.get('positive_feedback', '').strip()
+            improvement_feedback = data.get('improvement_feedback', '').strip()
+
+            evaluation, created = api_models.KirkpatrickEvaluation.objects.update_or_create(
+                user=user,
+                course=course,
+                defaults={
+                    'enrollment': enrollment,
+                    **q_scores,
+                    'positive_feedback': positive_feedback,
+                    'improvement_feedback': improvement_feedback,
+                }
+            )
+
+            return Response({
+                'success': True,
+                'message': 'Terima kasih! Evaluasi pelatihan berhasil disimpan. Sertifikat Anda kini dapat diterbitkan.',
+                'evaluation': api_serializer.KirkpatrickEvaluationSerializer(evaluation).data,
+                'is_certificate_eligible': enrollment.is_certificate_eligible(),
+            }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+        except api_models.Course.DoesNotExist:
+            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class CourseKirkpatrickAnalyticsAPIView(APIView):
+    """
+    ✨ REKAPITULASI EVALUASI KIRKPATRICK LEVEL 1 (Untuk Instruktur & Pengelola SDM)
+    Memberikan analitik IKP (Indeks Kepuasan Pelatihan), rata-rata per dimensi, dan rekap umpan balik.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        try:
+            course = api_models.Course.objects.get(course_id=course_id)
+            is_owner = course.teacher and course.teacher.user == request.user
+            is_staff = request.user.is_staff or getattr(request.user, 'is_admin', False)
+            if not (is_owner or is_staff):
+                return Response({'error': 'Akses ditolak. Hanya instruktur dan pengelola SDM yang dapat mengakses rekapitulasi ini.'}, status=status.HTTP_403_FORBIDDEN)
+
+            evaluations = api_models.KirkpatrickEvaluation.objects.filter(course=course)
+            total_respondents = evaluations.count()
+
+            if total_respondents == 0:
+                return Response({
+                    'course_id': course.course_id,
+                    'course_title': course.title,
+                    'total_respondents': 0,
+                    'average_score': 0,
+                    'satisfaction_percentage': 0,
+                    'dimensions': {
+                        'material': 0,
+                        'instructor': 0,
+                        'platform': 0,
+                        'impact': 0
+                    },
+                    'question_averages': {},
+                    'feedbacks': []
+                }, status=status.HTTP_200_OK)
+
+            avg_overall = evaluations.aggregate(Avg('average_score'))['average_score__avg'] or 0
+            avg_material = evaluations.aggregate(Avg('material_score'))['material_score__avg'] or 0
+            avg_instructor = evaluations.aggregate(Avg('instructor_score'))['instructor_score__avg'] or 0
+            avg_platform = evaluations.aggregate(Avg('platform_score'))['platform_score__avg'] or 0
+            avg_impact = evaluations.aggregate(Avg('impact_score'))['impact_score__avg'] or 0
+
+            q_avgs = {}
+            for i in range(1, 11):
+                if i <= 3:
+                    field = ['q1_material_relevance', 'q2_material_clarity', 'q3_material_depth'][i-1]
+                elif i <= 6:
+                    field = ['q4_instructor_mastery', 'q5_instructor_delivery', 'q6_instructor_interaction'][i-4]
+                elif i <= 8:
+                    field = ['q7_platform_usability', 'q8_platform_media_quality'][i-7]
+                else:
+                    field = ['q9_learning_impact', 'q10_recommendation'][i-9]
+                val = evaluations.aggregate(Avg(field))[f"{field}__avg"] or 0
+                q_avgs[field] = round(float(val), 2)
+
+            feedbacks = []
+            for ev in evaluations.order_by('-created_at')[:50]:
+                if ev.positive_feedback or ev.improvement_feedback:
+                    feedbacks.append({
+                        'id': ev.id,
+                        'date': ev.created_at.strftime("%d %b %Y"),
+                        'positive_feedback': ev.positive_feedback,
+                        'improvement_feedback': ev.improvement_feedback,
+                        'average_score': float(ev.average_score)
+                    })
+
+            return Response({
+                'course_id': course.course_id,
+                'course_title': course.title,
+                'total_respondents': total_respondents,
+                'average_score': round(float(avg_overall), 2),
+                'satisfaction_percentage': round((float(avg_overall) / 5.0) * 100, 1),
+                'dimensions': {
+                    'material': round(float(avg_material), 2),
+                    'instructor': round(float(avg_instructor), 2),
+                    'platform': round(float(avg_platform), 2),
+                    'impact': round(float(avg_impact), 2),
+                },
+                'question_averages': q_avgs,
+                'feedbacks': feedbacks
+            }, status=status.HTTP_200_OK)
+
+        except api_models.Course.DoesNotExist:
+            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# =====================================================================
+# ✨ KIRKPATRICK LEVEL 2 EVALUATION (Hasil Belajar & Efektivitas Diklat)
+# Standar Baku Bagian Pengembangan Sumber Daya Manusia Setjen DPD RI
+# =====================================================================
+
+class CourseKirkpatrickLevel2AnalyticsAPIView(APIView):
+    """
+    ✨ REKAPITULASI EVALUASI KIRKPATRICK LEVEL 2 (LEARNING / HASIL BELAJAR)
+    Menghitung metrik perolehan pengetahuan (Pre-Test vs Post-Test),
+    skor N-Gain Hake, efektivitas belajar kelas, serta distribusi penguasaan kompetensi.
+    Dapat diakses oleh Instruktur pemilik kursus dan Administrator SDM Setjen DPD RI.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        try:
+            course = None
+            if str(course_id).isdigit():
+                course = api_models.Course.objects.filter(id=int(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(slug=str(course_id)).first()
+            if not course:
+                return Response({'error': f"Kursus dengan ID '{course_id}' tidak ditemukan"}, status=status.HTTP_404_NOT_FOUND)
+
+            # Cek hak akses (Instruktur atau Staff/Admin)
+            is_owner = course.teacher and course.teacher.user == request.user
+            is_staff = request.user.is_staff or getattr(request.user, 'is_admin', False) or getattr(request.user, 'role', '') == 'admin'
+            if not (is_owner or is_staff):
+                return Response({'error': 'Akses ditolak. Fitur ini khusus Instruktur dan Pengelola SDM Setjen DPD RI.'}, status=status.HTTP_403_FORBIDDEN)
+
+            related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+
+            # 1. Temukan kuis Pre & Post-Test
+            pre_post_quiz = api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids,
+                quiz_type='pre_post_test',
+                is_active=True
+            ).first()
+
+            has_pre_post = bool(pre_post_quiz)
+            passing_score = float(pre_post_quiz.passing_score) if pre_post_quiz and getattr(pre_post_quiz, 'passing_score', None) else 70.0
+
+            # 2. Ambil seluruh peserta terdaftar
+            enrollments = api_models.EnrolledCourse.objects.filter(
+                course_id__in=related_course_ids
+            ).select_related('user', 'user__profile')
+
+            total_enrolled = enrollments.count()
+            if total_enrolled == 0:
+                return Response({
+                    'course_id': course.course_id,
+                    'course_title': course.title,
+                    'has_pre_post': has_pre_post,
+                    'passing_score': passing_score,
+                    'total_enrolled': 0,
+                    'total_completed': 0,
+                    'completion_rate': 0.0,
+                    'pre_test_stats': {'takers': 0, 'avg_score': 0.0},
+                    'post_test_stats': {'takers': 0, 'avg_score': 0.0, 'passing_rate': 0.0},
+                    'n_gain_stats': {
+                        'avg_gain_score': 0.0,
+                        'avg_normalized_gain': 0.0,
+                        'class_effectiveness': 'Belum Ada Data',
+                        'high_count': 0,
+                        'medium_count': 0,
+                        'low_count': 0,
+                        'pending_count': 0
+                    },
+                    'composite_learning_index': 0.0,
+                    'composite_predicate': 'Belum Ada Data',
+                    'students_roster': [],
+                    'recommendations': ['Belum ada peserta yang terdaftar pada kursus ini.']
+                }, status=status.HTTP_200_OK)
+
+            # 3. Kuis reguler kursus
+            regular_quizzes = api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids,
+                quiz_type='quiz',
+                is_active=True
+            )
+
+            # 4. Kumpulkan data per peserta
+            students_roster = []
+            pre_scores = []
+            post_scores = []
+            normalized_gains = []
+            raw_gains = []
+            passed_post_count = 0
+            completed_course_count = 0
+
+            high_count = 0
+            medium_count = 0
+            low_count = 0
+            pending_count = 0
+
+            for enr in enrollments:
+                u = enr.user
+                if not u:
+                    continue
+
+                prof = getattr(u, 'profile', None)
+                unit_kerja = "-"
+                nip_val = getattr(u, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
+                if prof:
+                    org_unit = getattr(prof, 'organization_unit', None)
+                    if org_unit:
+                        unit_kerja = getattr(org_unit, 'name', str(org_unit))
+
+                # Cek ketuntasan materi
+                is_comp = enr.is_course_completed()
+                if is_comp:
+                    completed_course_count += 1
+
+                # Hitung Pre-test & Post-test jika ada
+                pre_score = None
+                post_score = None
+                has_pre = False
+                has_post = False
+                user_n_gain = 0.0
+                raw_gain = 0.0
+                gain_status = "Belum Ada Ujian"
+                gain_badge = "secondary"
+
+                if has_pre_post:
+                    attempts = api_models.QuizAttempt.objects.filter(
+                        user=u,
+                        quiz=pre_post_quiz
+                    ).order_by('date_attempted')
+
+                    pre_att = attempts.filter(attempt_type='pre_test').first() or attempts.first()
+                    if pre_att:
+                        has_pre = True
+                        pre_score = float(pre_att.score)
+                        pre_scores.append(pre_score)
+
+                    post_att = attempts.filter(attempt_type='post_test').first()
+                    if not post_att and attempts.count() >= 2:
+                        post_att = attempts.last()
+
+                    if post_att and post_att != pre_att:
+                        has_post = True
+                        post_score = float(post_att.score)
+                        post_scores.append(post_score)
+                        if post_score >= passing_score:
+                            passed_post_count += 1
+
+                    if has_pre and has_post:
+                        raw_gain = round(post_score - pre_score, 1)
+                        raw_gains.append(raw_gain)
+
+                        # Rumus Hake's Normalized Gain
+                        if pre_score < 100.0:
+                            hake_gain = ((post_score - pre_score) / (100.0 - pre_score)) * 100.0
+                            user_n_gain = round(max(0.0, min(100.0, hake_gain)), 1)
+                        else:
+                            user_n_gain = 100.0 if post_score >= 100.0 else 0.0
+
+                        normalized_gains.append(user_n_gain)
+
+                        if user_n_gain >= 70.0:
+                            gain_status = "Efektivitas Tinggi"
+                            gain_badge = "success"
+                            high_count += 1
+                        elif user_n_gain >= 30.0:
+                            gain_status = "Efektivitas Sedang"
+                            gain_badge = "primary"
+                            medium_count += 1
+                        else:
+                            gain_status = "Peningkatan Rendah"
+                            gain_badge = "warning"
+                            low_count += 1
+                    elif has_pre:
+                        gain_status = "Menunggu Post-test"
+                        gain_badge = "info"
+                        pending_count += 1
+                    else:
+                        gain_status = "Belum Pre-test"
+                        gain_badge = "secondary"
+                        pending_count += 1
+
+                # Evaluasi kuis reguler
+                passed_reg_quizzes = sum(
+                    1 for q in regular_quizzes 
+                    if api_models.QuizAttempt.objects.filter(user=u, quiz=q, is_passed=True).exists()
+                )
+                reg_quizzes_pct = round((passed_reg_quizzes / regular_quizzes.count()) * 100) if regular_quizzes.count() > 0 else 100
+
+                students_roster.append({
+                    'user_id': u.id,
+                    'full_name': u.full_name or u.username,
+                    'email': u.email,
+                    'nip': nip_val,
+                    'unit_kerja': unit_kerja,
+                    'avatar': prof.profile_picture.url if prof and getattr(prof, 'profile_picture', None) else None,
+                    'is_completed': is_comp,
+                    'completion_percentage': round(enr.completion_percentage()),
+                    'has_pre': has_pre,
+                    'has_post': has_post,
+                    'pre_test_score': pre_score,
+                    'post_test_score': post_score,
+                    'raw_gain': raw_gain if (has_pre and has_post) else None,
+                    'normalized_gain': user_n_gain if (has_pre and has_post) else None,
+                    'gain_status': gain_status,
+                    'gain_badge': gain_badge,
+                    'is_passed': post_score >= passing_score if has_post else False,
+                    'regular_quizzes_pct': reg_quizzes_pct,
+                })
+
+            # 5. Agregasi Statistik Kelas
+            avg_pre = round(sum(pre_scores) / len(pre_scores), 1) if pre_scores else 0.0
+            avg_post = round(sum(post_scores) / len(post_scores), 1) if post_scores else 0.0
+            avg_raw_gain = round(sum(raw_gains) / len(raw_gains), 1) if raw_gains else 0.0
+            avg_n_gain = round(sum(normalized_gains) / len(normalized_gains), 1) if normalized_gains else 0.0
+
+            post_takers_count = len(post_scores)
+            passing_rate = round((passed_post_count / post_takers_count) * 100, 1) if post_takers_count > 0 else 0.0
+            completion_rate = round((completed_course_count / total_enrolled) * 100, 1) if total_enrolled > 0 else 0.0
+
+            # Predikat Efektivitas Kelas
+            if avg_n_gain >= 70.0:
+                class_effectiveness = "Efektivitas Sangat Tinggi"
+            elif avg_n_gain >= 30.0:
+                class_effectiveness = "Efektivitas Sedang"
+            elif avg_n_gain > 0.0:
+                class_effectiveness = "Peningkatan Terbatas"
+            else:
+                class_effectiveness = "Belum Terukur"
+
+            # 6. Indeks Pembelajaran Komposit Level 2 (Skala 0 - 100)
+            comp_index = round((avg_n_gain * 0.4) + (avg_post * 0.3) + (passing_rate * 0.2) + (completion_rate * 0.1), 1)
+            if comp_index >= 85.0:
+                comp_predicate = "Sangat Unggul"
+            elif comp_index >= 70.0:
+                comp_predicate = "Memuaskan"
+            elif comp_index >= 55.0:
+                comp_predicate = "Cukup"
+            else:
+                comp_predicate = "Perlu Penguatan Kurikulum"
+
+            # 7. Rekomendasi Otomatis untuk Pengajar / SDM
+            recs = []
+            if avg_n_gain >= 70.0:
+                recs.append("Metode pembelajaran terbukti sangat efektif meningkatkan pemahaman materi peserta secara signifikan.")
+            elif avg_n_gain >= 30.0:
+                recs.append("Terdapat peningkatan pemahaman yang memadai. Disarankan pengayaan studi kasus nyata di lingkungan DPD RI.")
+            elif has_pre_post and len(normalized_gains) > 0:
+                recs.append("Peningkatan kompetensi pasca-pelatihan masih rendah. Disarankan evaluasi tingkat kejelasan modul dan durasi materi.")
+
+            if passing_rate > 0 and passing_rate < 65.0:
+                recs.append(f"Tingkat kelulusan ujian akhir ({passing_rate}%) masih di bawah target 65%. Pertimbangkan sesi review atau remedial terarah.")
+
+            if pending_count > 0:
+                recs.append(f"Terdapat {pending_count} pegawai yang belum menyelesaikan Post-test akhir; disarankan pengiriman notifikasi pengingat belajar (learning nudge).")
+
+            if not recs:
+                recs.append("Pantau partisipasi pegawai hingga seluruh peserta menyelesaikan Pre-test dan Post-test.")
+
+            return Response({
+                'course_id': course.course_id,
+                'course_title': course.title,
+                'has_pre_post': has_pre_post,
+                'passing_score': passing_score,
+                'total_enrolled': total_enrolled,
+                'total_completed': completed_course_count,
+                'completion_rate': completion_rate,
+                'pre_test_stats': {
+                    'takers': len(pre_scores),
+                    'avg_score': avg_pre
+                },
+                'post_test_stats': {
+                    'takers': post_takers_count,
+                    'avg_score': avg_post,
+                    'passed_count': passed_post_count,
+                    'passing_rate': passing_rate
+                },
+                'n_gain_stats': {
+                    'avg_gain_score': avg_raw_gain,
+                    'avg_normalized_gain': avg_n_gain,
+                    'class_effectiveness': class_effectiveness,
+                    'high_count': high_count,
+                    'medium_count': medium_count,
+                    'low_count': low_count,
+                    'pending_count': pending_count
+                },
+                'composite_learning_index': comp_index,
+                'composite_predicate': comp_predicate,
+                'students_roster': students_roster,
+                'recommendations': recs
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class StudentKirkpatrickLevel2ReportAPIView(APIView):
+    """
+    ✨ RAPOR HASIL BELAJAR SISWA (KIRKPATRICK LEVEL 2 INDIVIDUAL REPORT)
+    Menyediakan transparansi hasil belajar pribadi:
+    Pre-test -> Post-test, lonjakan kompetensi (N-Gain), status kelulusan, dan ringkasan capaian.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        try:
+            course = None
+            if str(course_id).isdigit():
+                course = api_models.Course.objects.filter(id=int(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(slug=str(course_id)).first()
+            if not course:
+                return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+
+            user = request.user
+            enrollment = api_models.EnrolledCourse.objects.filter(course=course, user=user).first()
+            if not enrollment:
+                return Response({'error': 'Anda belum terdaftar pada kursus ini.'}, status=status.HTTP_404_NOT_FOUND)
+
+            related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+
+            pre_post_quiz = api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids,
+                quiz_type='pre_post_test',
+                is_active=True
+            ).first()
+
+            has_pre_post = bool(pre_post_quiz)
+            passing_score = float(pre_post_quiz.passing_score) if pre_post_quiz and getattr(pre_post_quiz, 'passing_score', None) else 70.0
+
+            pre_score = None
+            post_score = None
+            has_pre = False
+            has_post = False
+            user_n_gain = 0.0
+            raw_gain = 0.0
+            gain_status = "Belum Ada Ujian"
+            gain_badge = "secondary"
+
+            if has_pre_post:
+                attempts = api_models.QuizAttempt.objects.filter(
+                    user=user,
+                    quiz=pre_post_quiz
+                ).order_by('date_attempted')
+
+                pre_att = attempts.filter(attempt_type='pre_test').first() or attempts.first()
+                if pre_att:
+                    has_pre = True
+                    pre_score = float(pre_att.score)
+
+                post_att = attempts.filter(attempt_type='post_test').first()
+                if not post_att and attempts.count() >= 2:
+                    post_att = attempts.last()
+
+                if post_att and post_att != pre_att:
+                    has_post = True
+                    post_score = float(post_att.score)
+
+                if has_pre and has_post:
+                    raw_gain = round(post_score - pre_score, 1)
+                    if pre_score < 100.0:
+                        hake_gain = ((post_score - pre_score) / (100.0 - pre_score)) * 100.0
+                        user_n_gain = round(max(0.0, min(100.0, hake_gain)), 1)
+                    else:
+                        user_n_gain = 100.0 if post_score >= 100.0 else 0.0
+
+                    if user_n_gain >= 70.0:
+                        gain_status = "Efektivitas Sangat Tinggi"
+                        gain_badge = "success"
+                    elif user_n_gain >= 30.0:
+                        gain_status = "Efektivitas Sedang"
+                        gain_badge = "primary"
+                    else:
+                        gain_status = "Peningkatan Terbatas"
+                        gain_badge = "warning"
+                elif has_pre:
+                    gain_status = "Menunggu Post-test"
+                    gain_badge = "info"
+                else:
+                    gain_status = "Belum Pre-test"
+                    gain_badge = "secondary"
+
+            # Kuis Reguler
+            regular_quizzes = api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids,
+                quiz_type='quiz',
+                is_active=True
+            )
+            passed_reg_quizzes = sum(
+                1 for q in regular_quizzes 
+                if api_models.QuizAttempt.objects.filter(user=user, quiz=q, is_passed=True).exists()
+            )
+
+            is_passed_post = (post_score >= passing_score) if has_post else False
+
+            return Response({
+                'course_id': course.course_id,
+                'course_title': course.title,
+                'has_pre_post': has_pre_post,
+                'passing_score': passing_score,
+                'has_pre': has_pre,
+                'has_post': has_post,
+                'pre_test_score': pre_score,
+                'post_test_score': post_score,
+                'raw_gain': raw_gain if (has_pre and has_post) else None,
+                'normalized_gain': user_n_gain if (has_pre and has_post) else None,
+                'gain_status': gain_status,
+                'gain_badge': gain_badge,
+                'is_passed': is_passed_post,
+                'completion_percentage': round(enrollment.completion_percentage()),
+                'regular_quizzes_total': regular_quizzes.count(),
+                'regular_quizzes_passed': passed_reg_quizzes,
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
