@@ -1035,6 +1035,20 @@ class VariantItemSerializer(serializers.ModelSerializer):
                         user=user,
                         learning_module=obj.learning_module
                     ).first()
+            suspend_data_val = user_progress.suspend_data if user_progress else ''
+            percentage_val = 0
+            if suspend_data_val:
+                try:
+                    import json
+                    sd_obj = json.loads(suspend_data_val)
+                    if isinstance(sd_obj, dict):
+                        if "percentage" in sd_obj and sd_obj["percentage"] is not None:
+                            percentage_val = int(round(float(sd_obj["percentage"])))
+                        elif "progress" in sd_obj and "duration" in sd_obj and float(sd_obj.get("duration", 0)) > 0:
+                            percentage_val = int(round((float(sd_obj["progress"]) / float(sd_obj["duration"])) * 100))
+                except Exception:
+                    pass
+
             return {
                 "id": obj.learning_module.id,
                 "judul": obj.learning_module.judul,
@@ -1043,6 +1057,8 @@ class VariantItemSerializer(serializers.ModelSerializer):
                 "entry_file": obj.learning_module.entry_file,
                 "score_raw": user_progress.score_raw if user_progress else 0.0,
                 "lesson_status": user_progress.lesson_status if user_progress else 'not attempted',
+                "suspend_data": suspend_data_val,
+                "percentage": percentage_val,
                 "completed_at": user_progress.completed_at if user_progress else None,
             }
         return None

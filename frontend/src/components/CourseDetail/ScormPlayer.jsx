@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Tooltip, OverlayTrigger } from "react-bootstrap";
 import useAxios from "../../utils/useAxios";
 import Toast from "../../views/plugin/Toast";
 
@@ -14,17 +15,18 @@ const ScormPlayer = ({
 }) => {
   const [loading, setLoading] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [contentHeight, setContentHeight] = useState(null);
   const [lessonStatus, setLessonStatus] = useState(variantItem?.is_completed ? "completed" : "incomplete");
   const [score, setScore] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const containerRef = useRef(null);
   const iframeRef = useRef(null);
 
-  const moduleId = variantItem?.learning_module_info?.id || 
-                   variantItem?.learning_module?.id || 
-                   variantItem?.learning_module ||
-                   course?.course?.learning_module?.id ||
-                   course?.learning_module?.id;
+  const moduleId = variantItem?.learning_module_info?.id ||
+    variantItem?.learning_module?.id ||
+    variantItem?.learning_module ||
+    course?.course?.learning_module?.id ||
+    course?.learning_module?.id;
 
   const targetCourseId = courseId || course?.course?.id || course?.id;
   const targetVariantItemId = variantItem?.variant_item_id || variantItem?.id;
@@ -32,10 +34,17 @@ const ScormPlayer = ({
   const initialLessonCompletedRef = useRef(false);
   const hasTriggeredAutoNextRef = useRef(false);
 
-  // ✨ Sinkronkan status fullscreen dengan browser API
+  // ✨ Sinkronkan status fullscreen dengan browser API & teruskan ke iframe child
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setFullscreen(isFs);
+      if (iframeRef.current?.contentWindow) {
+        iframeRef.current.contentWindow.postMessage({
+          type: "SCORM_FULLSCREEN_CHANGE",
+          isFullscreen: isFs
+        }, "*");
+      }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
@@ -45,7 +54,7 @@ const ScormPlayer = ({
     };
   }, []);
 
-  const playerSrc = moduleId 
+  const playerSrc = moduleId
     ? `/modules/${moduleId}/player/?course_id=${targetCourseId || ''}&variant_item_id=${targetVariantItemId || ''}`
     : (variantItem?.learning_module_info?.player_url || variantItem?.file);
 
@@ -61,7 +70,7 @@ const ScormPlayer = ({
       const clVId = String(cl.variant_item?.variant_item_id || cl.variant_item?.id || "");
       const clId = String(cl.variant_item?.id || "");
       return (targetVId && (clVId === targetVId || clId === targetVId)) ||
-             (targetId && (clId === targetId || clVId === targetId));
+        (targetId && (clId === targetId || clVId === targetId));
     });
   }, [variantItem, course]);
 
@@ -137,7 +146,7 @@ const ScormPlayer = ({
       "cmi.core.score.max": "100",
       "cmi.core.lesson_location": "",
       "cmi.core.session_time": "00:00:00",
-      "cmi.suspend_data": "",
+      "cmi.suspend_data": variantItem?.learning_module_info?.suspend_data || (typeof localStorage !== 'undefined' && moduleId ? localStorage.getItem(`h5p_state_${moduleId}`) : '') || '',
       "cmi.core.entry": "ab-initio",
       "cmi.core.exit": "",
       "cmi.core.total_time": "00:00:00",
@@ -179,6 +188,11 @@ const ScormPlayer = ({
         }
         if (element === "cmi.core.score.raw") {
           setScore(Number(value) || 0);
+        }
+        if (element === "cmi.suspend_data") {
+          try {
+            if (moduleId) localStorage.setItem(`h5p_state_${moduleId}`, String(value));
+          } catch (e) {}
         }
         return "true";
       },
@@ -265,21 +279,49 @@ const ScormPlayer = ({
     };
   }, [lessonStatus, handleTrackingSync]);
 
-  const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => {
+  const toggleFullscreen = useCallback(() => {
+    const isCurrentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isCurrentlyFs) {
+      const target = containerRef.current || document.documentElement;
+      if (target.requestFullscreen) {
+        target.requestFullscreen().then(() => {
+          setFullscreen(true);
+          iframeRef.current?.contentWindow?.postMessage({
+            type: "SCORM_FULLSCREEN_CHANGE",
+            isFullscreen: true
+          }, "*");
+        }).catch(err => {
+          console.warn("[ScormPlayer] Enter fullscreen error:", err);
+        });
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen();
         setFullscreen(true);
-      }).catch(err => {
-        console.error("Failed to enter fullscreen:", err);
-      });
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SCORM_FULLSCREEN_CHANGE",
+          isFullscreen: true
+        }, "*");
+      }
     } else {
-      document.exitFullscreen().then(() => {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => {
+          setFullscreen(false);
+          iframeRef.current?.contentWindow?.postMessage({
+            type: "SCORM_FULLSCREEN_CHANGE",
+            isFullscreen: false
+          }, "*");
+        }).catch(err => {
+          console.warn("[ScormPlayer] Exit fullscreen error:", err);
+        });
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
         setFullscreen(false);
-      });
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SCORM_FULLSCREEN_CHANGE",
+          isFullscreen: false
+        }, "*");
+      }
     }
-  };
+  }, []);
 
   const handleRefresh = () => {
     if (iframeRef.current) {
@@ -294,6 +336,7 @@ const ScormPlayer = ({
       if (event.data?.type === 'SCORM_MODULE_STATUS') {
         const status = event.data.status?.toLowerCase();
         const scoreVal = event.data?.score;
+        const percentageVal = event.data?.percentage;
         if (status) setLessonStatus(status);
         if (scoreVal !== undefined && scoreVal !== null) {
           setScore(Number(scoreVal) || 0);
@@ -302,7 +345,7 @@ const ScormPlayer = ({
         // Live update the parent CourseDetail curriculum & active variantItem
         // Hanya update skor jika bukan aksi reset (untuk mencegah skor di sidebar jadi 0)
         if (onScoreUpdate && event.data?.action !== 'reset') {
-          onScoreUpdate(targetVariantItemId, scoreVal, status);
+          onScoreUpdate(targetVariantItemId, scoreVal, status, percentageVal);
         }
 
         if (status === 'completed' || status === 'passed') {
@@ -331,6 +374,11 @@ const ScormPlayer = ({
           }
         }
       } else if (event.data?.type === 'SCORM_MODULE_RESET') {
+        try {
+          if (moduleId) {
+            localStorage.removeItem(`h5p_state_${moduleId}`);
+          }
+        } catch (e) {}
         // Reset modul — JANGAN update skor di sidebar, hanya refresh data course di background
         // agar is_completed / completed_lesson tetap sinkron dengan backend tanpa mengubah badge skor
         initialLessonCompletedRef.current = false;
@@ -339,21 +387,50 @@ const ScormPlayer = ({
         if (fetchCourseDetail) {
           fetchCourseDetail(true);
         }
+      } else if (event.data?.type === 'SCORM_RESIZE' && event.data.height) {
+        const h = Math.ceil(Number(event.data.height));
+        if (h > 100) {
+          setContentHeight(h);
+        }
+      } else if (event.data?.type === 'SCORM_TOGGLE_FULLSCREEN') {
+        toggleFullscreen();
+      } else if (event.data?.type === 'SCORM_QUERY_FULLSCREEN') {
+        const isFs = Boolean(fullscreen || document.fullscreenElement || document.webkitFullscreenElement);
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SCORM_FULLSCREEN_CHANGE",
+          isFullscreen: isFs
+        }, "*");
       } else if (event.data?.type === 'SCORM_CLOSE_PLAYER' && onClose) {
         onClose();
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [variantItem, course, targetVariantItemId, targetCourseId, handleMarkLessonAsCompleted, isLessonAlreadyCompleted, onClose, onScoreUpdate, fetchCourseDetail]);
+  }, [variantItem, course, targetVariantItemId, targetCourseId, handleMarkLessonAsCompleted, isLessonAlreadyCompleted, onClose, onScoreUpdate, fetchCourseDetail, toggleFullscreen]);
+
+  // Reset contentHeight when variant item changes
+  useEffect(() => {
+    setContentHeight(null);
+  }, [targetVariantItemId]);
+
+  const isH5p = variantItem?.file_type === 'h5p' ||
+    variantItem?.learning_module_info?.module_type === 'h5p' ||
+    (variantItem?.file && variantItem?.file.toLowerCase().endsWith('.h5p'));
+
+  const moduleTypeBadge = isH5p
+    ? { icon: 'fas fa-puzzle-piece', label: 'Modul H5P Interaktif', color: '#0f766e' }
+    : { icon: 'fas fa-cubes', label: 'E-Learning SCORM 1.2', color: '#0d9488' };
+
+  const isCompleted = isLessonAlreadyCompleted() || lessonStatus === 'completed' || lessonStatus === 'passed';
 
   return (
-    <div 
+    <div
       ref={containerRef}
-      className={`scorm-player-wrapper rounded-3 overflow-hidden shadow-sm mb-4 border ${fullscreen ? "p-0" : ""}`}
+      className={`video-player-inline scorm-player-wrapper rounded-3 overflow-hidden shadow-sm mb-2 border ${fullscreen ? "is-fullscreen p-0" : ""}`}
       style={{
         width: "100%",
-        height: fullscreen ? "100vh" : "680px",
+        height: fullscreen ? "100vh" : "auto",
+        minHeight: fullscreen ? "100vh" : "auto",
         display: "flex",
         flexDirection: "column",
         position: fullscreen ? "fixed" : "relative",
@@ -363,16 +440,123 @@ const ScormPlayer = ({
         backgroundColor: "#ffffff",
         borderColor: "#e2e8f0",
         padding: 0,
-        margin: 0
+        margin: 0,
+        marginBottom: fullscreen ? "0px" : "0rem"
       }}
     >
-      {/* iFrame Container */}
-      <div 
-        className="iframe-viewport position-relative flex-grow-1 w-100 h-100 bg-white"
-        style={{ display: "flex", flexDirection: "column", padding: 0, margin: 0, overflow: "hidden" }}
+      {/* Header Eksekutif Setjen DPD RI */}
+      <div className="video-player-header">
+        <div className="video-player-header-left">
+          <div
+            className="video-player-icon-box"
+            style={{
+              background: `${moduleTypeBadge.color}15`,
+              borderColor: `${moduleTypeBadge.color}40`,
+              color: moduleTypeBadge.color
+            }}
+            title={moduleTypeBadge.label}
+          >
+            <i className={moduleTypeBadge.icon}></i>
+          </div>
+          <div className="video-player-title-box">
+            <div className="video-title-row">
+              {variantContext?.variantTitle && (
+                <span className="video-header-section-chip" title={`Bagian: ${variantContext.variantTitle}`}>
+                  <i className="fas fa-layer-group me-1"></i>
+                  {variantContext.variantTitle}
+                </span>
+              )}
+              <span className="badge px-2 py-0" style={{ background: moduleTypeBadge.color, fontSize: '10px' }}>
+                {moduleTypeBadge.label}
+              </span>
+              <OverlayTrigger
+                placement="bottom"
+                overlay={
+                  <Tooltip id={`scorm-lesson-tip-${variantItem?.variant_item_id || 'active'}`} className="video-player-title-tooltip">
+                    {variantItem?.title || variantItem?.learning_module_info?.judul || 'Modul Pembelajaran'}
+                  </Tooltip>
+                }
+              >
+                <span className="video-player-lesson-title text-truncate" title={variantItem?.title}>
+                  {variantItem?.title || variantItem?.learning_module_info?.judul || 'Modul Pembelajaran'}
+                </span>
+              </OverlayTrigger>
+            </div>
+          </div>
+        </div>
+
+        <div className="video-player-header-right d-flex align-items-center gap-2">
+          {score > 0 && (
+            <span
+              className="badge d-flex align-items-center gap-1 border"
+              style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe", fontSize: "11px" }}
+              title="Nilai Evaluasi Modul"
+            >
+              <i className="fas fa-star text-warning"></i>
+              <span>Nilai: {score}</span>
+            </span>
+          )}
+
+          {isCompleted ? (
+            <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px' }}>
+              <i className="fas fa-check-circle me-1"></i>Selesai
+            </span>
+          ) : (
+            <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: '11px' }}>
+              <i className="fas fa-clock me-1"></i>Sedang Dipelajari
+            </span>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-sm btn-link text-muted p-1"
+            onClick={handleRefresh}
+            title="Muat ulang modul"
+          >
+            <i className="fas fa-redo"></i>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm btn-link text-muted p-1"
+            onClick={toggleFullscreen}
+            title={fullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
+          >
+            <i className={`fas fa-${fullscreen ? 'compress' : 'expand'}`}></i>
+          </button>
+
+          {onClose && (
+            <button
+              type="button"
+              className="btn btn-sm btn-link text-muted p-1"
+              onClick={onClose}
+              title="Tutup pemutar"
+            >
+              <i className="fas fa-times"></i>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* iFrame Viewport Container (Wrapping Content Height) */}
+      <div
+        className="iframe-viewport position-relative w-100 bg-white"
+        style={{
+          flex: fullscreen ? 1 : '0 0 auto',
+          height: fullscreen ? 'calc(100vh - 100px)' : (contentHeight ? `${contentHeight}px` : 'auto'),
+          minHeight: fullscreen ? 'calc(100vh - 100px)' : (contentHeight ? `${contentHeight}px` : 'auto'),
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: fullscreen ? 'center' : 'flex-start',
+          alignItems: 'center',
+          padding: 0,
+          margin: 0,
+          overflow: fullscreen ? 'auto' : 'hidden',
+          transition: 'height 0.2s ease'
+        }}
       >
         {loading && (
-          <div 
+          <div
             className="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-white"
             style={{ zIndex: 5 }}
           >
@@ -389,9 +573,15 @@ const ScormPlayer = ({
             title={variantItem?.title || "E-Learning Player"}
             className="w-100 h-100 border-0"
             style={{ display: "block", width: "100%", height: "100%", border: 0, margin: 0, padding: 0 }}
-            allow="fullscreen; autoplay"
-            allowFullScreen
-            onLoad={() => setLoading(false)}
+            allow="fullscreen; autoplay; unload"
+            onLoad={() => {
+              setLoading(false);
+              const isFs = Boolean(fullscreen || document.fullscreenElement || document.webkitFullscreenElement);
+              iframeRef.current?.contentWindow?.postMessage({
+                type: "SCORM_FULLSCREEN_CHANGE",
+                isFullscreen: isFs
+              }, "*");
+            }}
           />
         ) : (
           <div className="w-100 h-100 d-flex flex-column align-items-center justify-content-center p-4 text-center">
@@ -402,6 +592,38 @@ const ScormPlayer = ({
             </p>
           </div>
         )}
+      </div>
+
+      {/* Bottom Bar Panduan & Aksi */}
+      <div
+        className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
+        style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
+      >
+        <div className="text-muted d-flex align-items-center gap-1">
+          <i className="fas fa-info-circle text-teal"></i>
+          <span>
+            {isCompleted ? (
+              <>Selamat! Anda telah menyelesaikan materi interaktif ini dengan status <strong>{lessonStatus.toUpperCase()}</strong>{score > 0 ? ` (Nilai: ${score})` : ''}.</>
+            ) : (
+              <>Pelajari materi modul interaktif ini hingga tuntas. Status progres pembelajaran Anda akan tersinkronisasi secara otomatis.</>
+            )}
+          </span>
+        </div>
+
+        <div className="d-flex align-items-center gap-2">
+          {syncing && (
+            <span className="small d-flex align-items-center gap-1 text-teal">
+              <span className="spinner-border spinner-border-sm" role="status"></span>
+              Menyimpan progres...
+            </span>
+          )}
+
+          {isCompleted && (
+            <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+              <i className="fas fa-check-circle me-1"></i>Modul Selesai
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

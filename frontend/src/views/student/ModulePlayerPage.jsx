@@ -18,25 +18,153 @@ const ModulePlayerPage = () => {
   const [lessonStatus, setLessonStatus] = useState("incomplete");
   const [score, setScore] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [contentHeight, setContentHeight] = useState(null);
   const [resetCount, setResetCount] = useState(0);
   const [resetLimitReached, setResetLimitReached] = useState(false);
   const MAX_RESETS_PER_DAY = 3;
   const containerRef = useRef(null);
   const iframeRef = useRef(null);
   const initialStatusRef = useRef(null);
+  const cmiRef = useRef({});
+  const commitTimeoutRef = useRef(null);
+  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
+
+  // ✨ Helper untuk mengukur tinggi konten iframe anak secara langsung (jika same-origin)
+  const measureInnerIframe = useCallback(() => {
+    try {
+      if (iframeRef.current && iframeRef.current.contentWindow) {
+        const doc = iframeRef.current.contentWindow.document;
+        if (doc) {
+          const h5pContainer = doc.getElementById("h5p-container");
+          const h5pIframe = h5pContainer ? (h5pContainer.querySelector(".h5p-iframe") || h5pContainer.querySelector("iframe")) : null;
+          let h = 0;
+          if (h5pIframe && h5pIframe.offsetHeight > 50) {
+            h = h5pIframe.offsetHeight;
+          } else if (h5pContainer && h5pContainer.offsetHeight > 50) {
+            h = h5pContainer.offsetHeight;
+          } else if (doc.body) {
+            h = doc.body.scrollHeight;
+          }
+          if (h > 50) {
+            setContentHeight(h);
+            if (isEmbedded && typeof window !== "undefined" && window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: "SCORM_RESIZE", height: h }, "*");
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // Cross-origin: Mengandalkan event postMessage H5P_RESIZE
+    }
+  }, [isEmbedded]);
+
+  // ✨ Fullscreen Sync: Sinkronkan status fullscreen baik dari window parent (embedded) maupun browser native
+  useEffect(() => {
+    const handleMessage = (event) => {
+      if (event.data?.type === "SCORM_FULLSCREEN_CHANGE") {
+        setIsFullscreen(Boolean(event.data.isFullscreen));
+      } else if (event.data?.type === "H5P_RESIZE" && event.data.height) {
+        const h = Math.ceil(Number(event.data.height));
+        if (h > 50) {
+          setContentHeight(h);
+          if (isEmbedded && typeof window !== "undefined" && window.parent && window.parent !== window) {
+            window.parent.postMessage({ type: "SCORM_RESIZE", height: h }, "*");
+          }
+        }
+      } else if (event.data?.type === "H5P_STATE_SAVE" && event.data.suspend_data) {
+        if (cmiRef.current) {
+          cmiRef.current["cmi.suspend_data"] = event.data.suspend_data;
+          try {
+            localStorage.setItem(`h5p_state_${moduleId}`, event.data.suspend_data);
+          } catch (e) {}
+          syncTrackingDebounced(cmiRef.current);
+        }
+
+        // Live broadcast status & percentage progres ke window parent (CourseDetail & ScormPlayer)
+        if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+          window.parent.postMessage({
+            type: "SCORM_MODULE_STATUS",
+            status: lessonStatus || "incomplete",
+            score: cmiRef.current ? cmiRef.current["cmi.core.score.raw"] : score,
+            percentage: event.data.percentage,
+            moduleId: moduleId,
+            courseId: courseIdParam,
+            variantItemId: variantItemIdParam
+          }, "*");
+        }
+      }
+    };
+    window.addEventListener("message", handleMessage);
+
+    const handleNativeFsChange = () => {
+      if (!isEmbedded) {
+        setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      }
+    };
+    document.addEventListener("fullscreenchange", handleNativeFsChange);
+    document.addEventListener("webkitfullscreenchange", handleNativeFsChange);
+
+    // Minta status fullscreen awal dari parent jika tertanam (embedded)
+    if (isEmbedded && typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "SCORM_QUERY_FULLSCREEN" }, "*");
+    }
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+      document.removeEventListener("fullscreenchange", handleNativeFsChange);
+      document.removeEventListener("webkitfullscreenchange", handleNativeFsChange);
+    };
+  }, [isEmbedded]);
+
+  // Sinkronisasi status fullscreen ke iframe konten modul (H5P/SCORM)
+  useEffect(() => {
+    try {
+      if (iframeRef.current) {
+        const doc = iframeRef.current.contentDocument || iframeRef.current.contentWindow?.document;
+        if (doc) {
+          if (isFullscreen) {
+            doc.documentElement.classList.add("is-fullscreen");
+            doc.body.classList.add("is-fullscreen");
+          } else {
+            doc.documentElement.classList.remove("is-fullscreen");
+            doc.body.classList.remove("is-fullscreen");
+          }
+        }
+        if (iframeRef.current.contentWindow) {
+          iframeRef.current.contentWindow.postMessage({
+            type: "SCORM_FULLSCREEN_CHANGE",
+            isFullscreen: isFullscreen
+          }, "*");
+        }
+      }
+    } catch (e) {
+      // Cross-origin fallback
+    }
+  }, [isFullscreen]);
 
   // Fetch module detail & current progress from backend
   const fetchModuleData = useCallback(async () => {
     try {
       setLoading(true);
       const queryStr = window.location.search || "";
-      const res = await useAxios.get(`api/v1/modules/${moduleId}/detail/${queryStr}`);
+      const res = await useAxios.get(`modules/${moduleId}/detail/${queryStr}`);
       if (res?.data?.module) {
         setModule(res.data.module);
         setProgress(res.data.progress);
         const status = res.data.progress?.lesson_status || "incomplete";
         setLessonStatus(status);
         setScore(res.data.progress?.score_raw || 0);
+
+        // Pastikan suspend_data langsung disimpan ke cmiRef dan localStorage jika ada data tersimpan
+        if (res.data.progress?.suspend_data) {
+          if (cmiRef.current) {
+            cmiRef.current["cmi.suspend_data"] = res.data.progress.suspend_data;
+          }
+          try {
+            localStorage.setItem(`h5p_state_${moduleId}`, res.data.progress.suspend_data);
+          } catch (e) {}
+        }
+
         if (initialStatusRef.current === null) {
           initialStatusRef.current = String(status).toLowerCase();
         }
@@ -58,18 +186,40 @@ const ModulePlayerPage = () => {
     }
   }, [moduleId]);
 
-  // Remove global 60px navbar padding from index.html inside the module player window
+  // Remove global 60px navbar padding & reset min-height on #root inside embedded player window
   useEffect(() => {
     document.body.classList.add("module-player-active");
     document.body.style.setProperty("padding-top", "0px", "important");
     document.body.style.setProperty("margin", "0px", "important");
+    if (isEmbedded) {
+      document.body.style.setProperty("min-height", "0px", "important");
+      document.body.style.setProperty("height", "auto", "important");
+      document.body.style.setProperty("background", "transparent", "important");
+      const rootEl = document.getElementById("root");
+      if (rootEl) {
+        rootEl.style.setProperty("min-height", "0px", "important");
+        rootEl.style.setProperty("height", "auto", "important");
+        rootEl.style.setProperty("background", "transparent", "important");
+      }
+    }
 
     return () => {
       document.body.classList.remove("module-player-active");
       document.body.style.removeProperty("padding-top");
       document.body.style.removeProperty("margin");
+      if (isEmbedded) {
+        document.body.style.removeProperty("min-height");
+        document.body.style.removeProperty("height");
+        document.body.style.removeProperty("background");
+        const rootEl = document.getElementById("root");
+        if (rootEl) {
+          rootEl.style.removeProperty("min-height");
+          rootEl.style.removeProperty("height");
+          rootEl.style.removeProperty("background");
+        }
+      }
     };
-  }, []);
+  }, [isEmbedded]);
 
   useEffect(() => {
     fetchModuleData();
@@ -91,7 +241,7 @@ const ModulePlayerPage = () => {
     };
 
     try {
-      const res = await useAxios.post(`api/v1/modules/${moduleId}/tracking/`, payload);
+      const res = await useAxios.post(`modules/${moduleId}/tracking/`, payload);
       if (res?.data?.lesson_status) {
         const updatedStatus = res.data.lesson_status.toLowerCase();
         setLessonStatus(updatedStatus);
@@ -99,8 +249,8 @@ const ModulePlayerPage = () => {
           setScore(Number(cmiData["cmi.core.score.raw"]) || 0);
         }
 
-        const wasAlreadyCompleted = 
-          initialStatusRef.current === "passed" || 
+        const wasAlreadyCompleted =
+          initialStatusRef.current === "passed" ||
           initialStatusRef.current === "completed" ||
           res?.data?.is_newly_completed === false;
 
@@ -137,6 +287,16 @@ const ModulePlayerPage = () => {
     }
   }, [moduleId]);
 
+  // Debounced sync tracking untuk update berkala suspend_data tanpa membebani server
+  const syncTrackingDebounced = useCallback((cmiData, delayMs = 1500) => {
+    if (commitTimeoutRef.current) {
+      clearTimeout(commitTimeoutRef.current);
+    }
+    commitTimeoutRef.current = setTimeout(() => {
+      syncTracking(cmiData);
+    }, delayMs);
+  }, [syncTracking]);
+
   // Setup SCORM 1.2 & SCORM 2004 window.API and window.API_1484_11
   useEffect(() => {
     const cmi = {
@@ -149,7 +309,7 @@ const ModulePlayerPage = () => {
       "cmi.core.score.max": "100",
       "cmi.core.lesson_location": progress?.lesson_location || "",
       "cmi.core.session_time": "00:00:00",
-      "cmi.suspend_data": progress?.suspend_data || "",
+      "cmi.suspend_data": progress?.suspend_data || (typeof localStorage !== "undefined" ? localStorage.getItem(`h5p_state_${moduleId}`) : "") || "",
       "cmi.core.entry": progress?.lesson_location ? "resume" : "ab-initio",
       "cmi.core.exit": "",
       "cmi.core.total_time": "00:00:00",
@@ -174,6 +334,8 @@ const ModulePlayerPage = () => {
       "cmi.credit": "credit"
     };
 
+    cmiRef.current = cmi;
+
     const broadcastStatus = (status, scr) => {
       if (typeof window !== "undefined" && window.parent && window.parent !== window) {
         window.parent.postMessage({
@@ -189,16 +351,12 @@ const ModulePlayerPage = () => {
 
     window.API = {
       LMSInitialize: (param) => {
-        console.log("[ModulePlayerPage SCORM 1.2] LMSInitialize:", param);
         return "true";
       },
       LMSGetValue: (element) => {
-        const val = cmi[element] !== undefined ? cmi[element] : "";
-        console.log(`[ModulePlayerPage SCORM 1.2] LMSGetValue(${element}) ->`, val);
-        return val;
+        return cmi[element] !== undefined ? cmi[element] : "";
       },
       LMSSetValue: (element, value) => {
-        console.log(`[ModulePlayerPage SCORM 1.2] LMSSetValue(${element}, ${value})`);
         cmi[element] = String(value);
 
         if (element === "cmi.core.lesson_status") {
@@ -211,15 +369,19 @@ const ModulePlayerPage = () => {
           setScore(newScore);
           broadcastStatus(cmi["cmi.core.lesson_status"]?.toLowerCase(), newScore);
         }
+        if (element === "cmi.suspend_data") {
+          try {
+            localStorage.setItem(`h5p_state_${moduleId}`, String(value));
+          } catch (e) {}
+        }
         return "true";
       },
       LMSCommit: (param) => {
-        console.log("[ModulePlayerPage SCORM 1.2] LMSCommit triggered");
-        syncTracking(cmi);
+        syncTrackingDebounced(cmi);
         return "true";
       },
       LMSFinish: (param) => {
-        console.log("[ModulePlayerPage SCORM 1.2] LMSFinish triggered");
+        if (commitTimeoutRef.current) clearTimeout(commitTimeoutRef.current);
         syncTracking(cmi);
         return "true";
       },
@@ -230,16 +392,12 @@ const ModulePlayerPage = () => {
 
     window.API_1484_11 = {
       Initialize: (param) => {
-        console.log("[ModulePlayerPage SCORM 2004] Initialize:", param);
         return "true";
       },
       GetValue: (element) => {
-        const val = cmi[element] !== undefined ? cmi[element] : "";
-        console.log(`[ModulePlayerPage SCORM 2004] GetValue(${element}) ->`, val);
-        return val;
+        return cmi[element] !== undefined ? cmi[element] : "";
       },
       SetValue: (element, value) => {
-        console.log(`[ModulePlayerPage SCORM 2004] SetValue(${element}, ${value})`);
         cmi[element] = String(value);
 
         if (element === "cmi.completion_status" || element === "cmi.success_status") {
@@ -259,12 +417,10 @@ const ModulePlayerPage = () => {
         return "true";
       },
       Commit: (param) => {
-        console.log("[ModulePlayerPage SCORM 2004] Commit triggered");
         syncTracking(cmi);
         return "true";
       },
       Terminate: (param) => {
-        console.log("[ModulePlayerPage SCORM 2004] Terminate triggered");
         syncTracking(cmi);
         return "true";
       },
@@ -287,11 +443,27 @@ const ModulePlayerPage = () => {
   }, [lessonStatus, score, progress, syncTracking]);
 
   const toggleFullscreen = () => {
+    if (isEmbedded) {
+      if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "SCORM_TOGGLE_FULLSCREEN" }, "*");
+      }
+      return;
+    }
     if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true));
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (containerRef.current.requestFullscreen) {
+        containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      } else if (containerRef.current.webkitRequestFullscreen) {
+        containerRef.current.webkitRequestFullscreen();
+        setIsFullscreen(true);
+      }
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false));
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      } else if (document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+        setIsFullscreen(false);
+      }
     }
   };
 
@@ -341,7 +513,7 @@ const ModulePlayerPage = () => {
       let resetResponse = null;
 
       try {
-        const res = await useAxios.post(`api/v1/modules/${moduleId}/reset/`, {
+        const res = await useAxios.post(`modules/${moduleId}/reset/`, {
           course_id: courseIdParam,
           variant_item_id: variantItemIdParam
         });
@@ -363,7 +535,7 @@ const ModulePlayerPage = () => {
           return;
         }
         // Fallback ke tracking endpoint jika endpoint reset belum ada respon lain
-        await useAxios.post(`api/v1/modules/${moduleId}/tracking/`, {
+        await useAxios.post(`modules/${moduleId}/tracking/`, {
           lesson_status: "incomplete",
           score_raw: 0,
           lesson_location: "",
@@ -392,6 +564,20 @@ const ModulePlayerPage = () => {
         suspend_data: ""
         // score_raw TIDAK diubah — tetap mempertahankan nilai terakhir
       }));
+
+      // Clear localStorage cache & memory suspend_data untuk modul ini
+      try {
+        localStorage.removeItem(`h5p_state_${moduleId}`);
+      } catch (e) {}
+      if (cmiRef.current) {
+        cmiRef.current["cmi.suspend_data"] = "";
+      }
+      try {
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SCORM_MODULE_RESET",
+          moduleId: moduleId
+        }, "*");
+      } catch (e) {}
 
       // Beritahu parent iframe dengan tipe KHUSUS SCORM_MODULE_RESET
       // agar parent TIDAK memperbarui badge skor (hanya refresh data course)
@@ -435,8 +621,6 @@ const ModulePlayerPage = () => {
     }
   };
 
-  const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
-
   const getStatusBadgeClass = () => {
     switch (lessonStatus) {
       case "passed":
@@ -454,144 +638,162 @@ const ModulePlayerPage = () => {
   const rawUrl = module?.player_url ? getMediaUrl(module.player_url) : "";
 
   return (
-    <div 
+    <div
       ref={containerRef}
-      className="module-player-page-container position-relative d-flex flex-column vh-100 bg-white text-dark overflow-hidden"
+      className={`module-player-page-container position-relative d-flex flex-column ${
+        isFullscreen ? "vh-100" : isEmbedded ? "h-auto" : "vh-100"
+      } bg-white text-dark overflow-hidden`}
+      style={{
+        height: isFullscreen ? "100vh" : (isEmbedded ? "auto" : "100vh"),
+        minHeight: isFullscreen ? "100vh" : (isEmbedded ? "auto" : "100vh")
+      }}
     >
-      {/* Top Navbar */}
-      <header 
-        className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom border-secondary"
-        style={{ backgroundColor: "#ffffff", borderColor: "#e2e8f0", minHeight: "52px", zIndex: 100 }}
-      >
-        <div className="d-flex align-items-center gap-2 overflow-hidden">
-          <button
-            type="button"
-            className="btn btn-sm btn-light border text-slate-700 d-flex align-items-center gap-1 py-1 px-2.5 me-1"
-            style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
-            onClick={() => {
-              if (isEmbedded) {
-                if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-                  window.parent.postMessage({ type: "SCORM_CLOSE_PLAYER" }, "*");
+      {/* Top Navbar: Hanya ditampilkan saat dibuka di halaman mandiri (standalone), disembunyikan saat tersemat dalam CourseDetail */}
+      {!isEmbedded && (
+        <header
+          className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom border-secondary"
+          style={{ backgroundColor: "#ffffff", borderColor: "#e2e8f0", minHeight: "52px", zIndex: 100 }}
+        >
+          <div className="d-flex align-items-center gap-2 overflow-hidden">
+            <button
+              type="button"
+              className="btn btn-sm btn-light border text-slate-700 d-flex align-items-center gap-1 py-1 px-2.5 me-1"
+              style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
+              onClick={() => {
+                if (window.history.length > 1) {
+                  navigate(-1);
+                } else {
+                  navigate("/student/courses/");
                 }
-              } else if (window.history.length > 1) {
-                navigate(-1);
-              } else {
-                navigate("/student/courses/");
-              }
-            }}
-            title="Kembali"
-          >
-            <i className="fas fa-arrow-left"></i>
-            <span className="d-none d-sm-inline">Kembali</span>
-          </button>
-
-          <span 
-            className="badge px-2 py-1 text-uppercase text-white"
-            style={{ backgroundColor: "#0f766e", fontSize: "11px", letterSpacing: "0.5px" }}
-          >
-            <i className="fas fa-cubes me-1"></i>
-            {module?.module_type === "h5p" ? "H5P Interactive" : "SCORM 1.2"}
-          </span>
-
-          <h6 className="mb-0 text-truncate fw-semibold" style={{ maxWidth: "450px", color: "#1e293b" }}>
-            {module?.judul || "Memuat Modul E-Learning..."}
-          </h6>
-
-          <span className={`badge ms-2 text-capitalize ${getStatusBadgeClass()}`}>
-            {lessonStatus}
-          </span>
-
-          {score > 0 && (
-            <span 
-              className="badge ms-1 d-flex align-items-center gap-1 border"
-              style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}
+              }}
+              title="Kembali"
             >
-              <i className="fas fa-star text-warning"></i>
-              <span>Nilai: {score}</span>
-            </span>
-          )}
-        </div>
+              <i className="fas fa-arrow-left"></i>
+              <span className="d-none d-sm-inline">Kembali</span>
+            </button>
 
-        <div className="d-flex align-items-center gap-2">
-          {syncing && (
-            <span className="small d-flex align-items-center gap-1.5 me-2" style={{ color: "#0f766e" }}>
-              <span className="spinner-border spinner-border-sm" role="status"></span>
-              Menyimpan...
+            <span
+              className="badge px-2 py-1 text-uppercase text-white"
+              style={{ backgroundColor: "#0f766e", fontSize: "11px", letterSpacing: "0.5px" }}
+            >
+              <i className="fas fa-cubes me-1"></i>
+              {module?.module_type === "h5p" ? "H5P Interactive" : "SCORM 1.2"}
             </span>
-          )}
 
-          {/* Tombol Reset Modul */}
-          <button
-            type="button"
-            className={`btn btn-sm ${
-              resetLimitReached
-                ? "btn-secondary"
-                : lessonStatus === "failed" 
-                  ? "btn-danger text-white shadow-sm" 
-                  : "btn-light border"
-            } py-1 px-2.5 d-flex align-items-center gap-1`}
-            style={
-              resetLimitReached
-                ? { backgroundColor: "#94a3b8", borderColor: "#64748b", color: "#ffffff", cursor: "not-allowed", opacity: 0.65 }
-                : lessonStatus === "failed"
-                  ? { backgroundColor: "#dc2626", borderColor: "#b91c1c", fontWeight: 600 }
-                  : { backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }
-            }
-            onClick={handleResetModule}
-            disabled={resetLimitReached || syncing}
-            title={
-              resetLimitReached
-                ? `Batas reset harian tercapai (${MAX_RESETS_PER_DAY}/${MAX_RESETS_PER_DAY}). Coba lagi besok.`
-                : `Reset & Mulai Kembali Materi SCORM dari Awal (${resetCount}/${MAX_RESETS_PER_DAY} reset hari ini)`
-            }
-          >
-            <i className="fas fa-undo"></i>
-            <span>Reset</span>
-            {!resetLimitReached && (
+            <h6 className="mb-0 text-truncate fw-semibold" style={{ maxWidth: "450px", color: "#1e293b" }}>
+              {module?.judul || "Memuat Modul E-Learning..."}
+            </h6>
+
+            <span className={`badge ms-2 text-capitalize ${getStatusBadgeClass()}`}>
+              {lessonStatus}
+            </span>
+
+            {score > 0 && (
               <span
-                className="badge rounded-pill ms-1"
-                style={{ 
-                  backgroundColor: resetCount >= 2 ? "#fef2f2" : "#f0fdf4",
-                  color: resetCount >= 2 ? "#dc2626" : "#15803d",
-                  border: `1px solid ${resetCount >= 2 ? "#fecaca" : "#bbf7d0"}`,
-                  fontSize: "10px",
-                  fontWeight: 600,
-                  padding: "2px 6px"
-                }}
+                className="badge ms-1 d-flex align-items-center gap-1 border"
+                style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}
               >
-                {MAX_RESETS_PER_DAY - resetCount}x
+                <i className="fas fa-star text-warning"></i>
+                <span>Nilai: {score}</span>
               </span>
             )}
-          </button>
+          </div>
 
-          <button
-            type="button"
-            className="btn btn-sm btn-light border py-1 px-2.5"
-            style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
-            onClick={handleRefresh}
-            title="Muat Ulang Modul"
-          >
-            <i className="fas fa-redo me-1"></i>
-            <span className="d-none d-md-inline">Muat Ulang</span>
-          </button>
+          <div className="d-flex align-items-center gap-2">
+            {syncing && (
+              <span className="small d-flex align-items-center gap-1.5 me-2" style={{ color: "#0f766e" }}>
+                <span className="spinner-border spinner-border-sm" role="status"></span>
+                Menyimpan...
+              </span>
+            )}
 
-          <button
-            type="button"
-            className="btn btn-sm btn-light border py-1 px-2.5"
-            style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
-            onClick={toggleFullscreen}
-            title={isFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
-          >
-            <i className={isFullscreen ? "fas fa-compress me-1" : "fas fa-expand me-1"}></i>
-            <span className="d-none d-md-inline">{isFullscreen ? "Keluar Fullscreen" : "Fullscreen"}</span>
-          </button>
-        </div>
-      </header>
+            {/* Tombol Reset Modul */}
+            <button
+              type="button"
+              className={`btn btn-sm ${resetLimitReached
+                ? "btn-secondary"
+                : lessonStatus === "failed"
+                  ? "btn-danger text-white shadow-sm"
+                  : "btn-light border"
+                } py-1 px-2.5 d-flex align-items-center gap-1`}
+              style={
+                resetLimitReached
+                  ? { backgroundColor: "#94a3b8", borderColor: "#64748b", color: "#ffffff", cursor: "not-allowed", opacity: 0.65 }
+                  : lessonStatus === "failed"
+                    ? { backgroundColor: "#dc2626", borderColor: "#b91c1c", fontWeight: 600 }
+                    : { backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }
+              }
+              onClick={handleResetModule}
+              disabled={resetLimitReached || syncing}
+              title={
+                resetLimitReached
+                  ? `Batas reset harian tercapai (${MAX_RESETS_PER_DAY}/${MAX_RESETS_PER_DAY}). Coba lagi besok.`
+                  : `Reset & Mulai Kembali Materi SCORM dari Awal (${resetCount}/${MAX_RESETS_PER_DAY} reset hari ini)`
+              }
+            >
+              <i className="fas fa-undo"></i>
+              <span>Reset</span>
+              {!resetLimitReached && (
+                <span
+                  className="badge rounded-pill ms-1"
+                  style={{
+                    backgroundColor: resetCount >= 2 ? "#fef2f2" : "#f0fdf4",
+                    color: resetCount >= 2 ? "#dc2626" : "#15803d",
+                    border: `1px solid ${resetCount >= 2 ? "#fecaca" : "#bbf7d0"}`,
+                    fontSize: "10px",
+                    fontWeight: 600,
+                    padding: "2px 6px"
+                  }}
+                >
+                  {MAX_RESETS_PER_DAY - resetCount}x
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm btn-light border py-1 px-2.5"
+              style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
+              onClick={handleRefresh}
+              title="Muat Ulang Modul"
+            >
+              <i className="fas fa-redo me-1"></i>
+              <span className="d-none d-md-inline">Muat Ulang</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-sm btn-light border py-1 px-2.5"
+              style={{ backgroundColor: "#ffffff", borderColor: "#cbd5e1", color: "#334155" }}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
+            >
+              <i className={isFullscreen ? "fas fa-compress me-1" : "fas fa-expand me-1"}></i>
+              <span className="d-none d-md-inline">{isFullscreen ? "Keluar Fullscreen" : "Fullscreen"}</span>
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Main Player Iframe Area */}
-      <main className="flex-grow-1 position-relative bg-white">
+      <main
+        className="position-relative bg-white"
+        style={{
+          width: "100%",
+          flexGrow: isFullscreen || !isEmbedded ? 1 : 0,
+          height: isFullscreen ? "100vh" : (isEmbedded && contentHeight ? `${contentHeight}px` : (isEmbedded ? "auto" : "calc(100vh - 52px)")),
+          minHeight: isFullscreen ? "100vh" : (isEmbedded && contentHeight ? `${contentHeight}px` : "auto"),
+          display: isFullscreen ? "flex" : "block",
+          flexDirection: isFullscreen ? "column" : undefined,
+          justifyContent: isFullscreen ? "center" : undefined,
+          alignItems: isFullscreen ? "center" : undefined,
+          overflow: "hidden",
+          margin: 0,
+          padding: 0
+        }}
+      >
         {loading ? (
-          <div className="d-flex flex-column align-items-center justify-content-center h-100 bg-light text-dark">
+          <div className="d-flex flex-column align-items-center justify-content-center h-100 bg-light text-dark" style={{ minHeight: "250px" }}>
             <div className="spinner-border text-teal mb-3" style={{ color: "#0f766e" }} role="status"></div>
             <h5 className="fw-semibold mb-1">Memuat Modul E-Learning...</h5>
             <p className="text-muted small">Menginisialisasi SCORM 1.2 Run-Time Environment</p>
@@ -601,9 +803,42 @@ const ModulePlayerPage = () => {
             ref={iframeRef}
             src={rawUrl}
             title={module?.judul || "E-Learning Player"}
-            className="w-100 h-100 border-0"
-            allow="fullscreen; autoplay"
-            allowFullScreen
+            className="w-100 border-0"
+            style={{
+              display: "block",
+              width: "100%",
+              height: isFullscreen ? "100%" : (isEmbedded && contentHeight ? `${contentHeight}px` : "100%"),
+              minHeight: isFullscreen ? "100%" : (isEmbedded && contentHeight ? `${contentHeight}px` : "auto"),
+              overflow: "hidden",
+              border: 0,
+              margin: 0,
+              padding: 0
+            }}
+            scrolling="no"
+            allow="fullscreen; autoplay; unload"
+            onLoad={() => {
+              measureInnerIframe();
+              try {
+                if (iframeRef.current) {
+                  const doc = iframeRef.current.contentDocument || iframeRef.current.contentWindow?.document;
+                  if (doc) {
+                    if (isFullscreen) {
+                      doc.documentElement.classList.add("is-fullscreen");
+                      doc.body.classList.add("is-fullscreen");
+                    } else {
+                      doc.documentElement.classList.remove("is-fullscreen");
+                      doc.body.classList.remove("is-fullscreen");
+                    }
+                  }
+                  iframeRef.current.contentWindow?.postMessage({
+                    type: "SCORM_FULLSCREEN_CHANGE",
+                    isFullscreen: Boolean(isFullscreen)
+                  }, "*");
+                }
+              } catch (e) {
+                // ignore
+              }
+            }}
           />
         ) : (
           <div className="d-flex flex-column align-items-center justify-content-center h-100 p-4 text-center text-dark">

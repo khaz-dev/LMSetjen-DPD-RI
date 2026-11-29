@@ -1245,6 +1245,13 @@ body.admin-course-edit-active {
   margin: 0 !important;
 }
 
+body:has(.module-player-page-container) #root,
+body.module-player-active #root {
+  min-height: 0 !important;
+  height: auto !important;
+  background: transparent !important;
+}
+
 /* ==========================================================================
    7. GLOBAL MODAL CENTERING & TOPMOST STACKING RULES
    Guarantees that points-modal-card and all modal dialogs appear dead-center

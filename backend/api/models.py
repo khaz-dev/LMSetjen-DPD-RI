@@ -2052,23 +2052,52 @@ class LearningModule(models.Model):
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100%;
-      background-color: #0f172a;
+      height: auto;
+      min-height: 0;
+      background-color: #ffffff;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       overflow-x: hidden;
+      overflow-y: hidden;
+    }}
+    body.is-fullscreen, html.is-fullscreen {{
+      height: 100% !important;
+      min-height: 100vh !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: center !important;
+      align-items: center !important;
+      background-color: #ffffff !important;
+      overflow-y: auto !important;
+    }}
+    body.is-fullscreen #h5p-container {{
+      margin-top: auto !important;
+      margin-bottom: auto !important;
+      width: 100% !important;
     }}
     #h5p-container {{
       position: relative;
       width: 100%;
       max-width: 100%;
-      min-height: 100vh;
+      height: auto;
+      min-height: 0;
       background: #ffffff;
       box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
     }}
     .h5p-frame, .h5p-iframe-wrapper {{
       border: none !important;
       width: 100% !important;
-      height: 100% !important;
+      height: auto !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }}
+    .h5p-iframe-wrapper iframe, .h5p-frame iframe {{
+      display: block !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
     }}
     .h5p-loading {{
       position: absolute;
@@ -2076,7 +2105,7 @@ class LearningModule(models.Model):
       left: 0;
       width: 100%;
       height: 100%;
-      min-height: 100vh;
+      min-height: 200px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -2161,10 +2190,66 @@ class LearningModule(models.Model):
         }}
       }}
 
+      // =========================================================================
+      // H5P State Persistence: Ambil progres tersimpan (SCORM suspend_data / localStorage)
+      // =========================================================================
+      const moduleId = '{self.pk}';
+      let savedStateStr = '';
+
+      // Jika URL memiliki parameter _reset, jangan muat state lama dan hapus cache
+      const isResetAction = window.location.search.includes('_reset=');
+      if (isResetAction) {{
+        try {{
+          localStorage.removeItem('h5p_state_' + moduleId);
+        }} catch (e) {{}}
+      }} else {{
+        // 1. Ambil dari SCORM RTE cmi.suspend_data jika tersedia
+        try {{
+          if (window.parent && window.parent.API && typeof window.parent.API.LMSGetValue === 'function') {{
+            const scormData = window.parent.API.LMSGetValue('cmi.suspend_data');
+            if (scormData && scormData.trim() && scormData !== 'null' && scormData !== '""') {{
+              savedStateStr = scormData;
+            }}
+          }}
+        }} catch (e) {{}}
+
+        // 2. Fallback ke localStorage
+        if (!savedStateStr) {{
+          try {{
+            const localData = localStorage.getItem('h5p_state_' + moduleId);
+            if (localData && localData.trim() && localData !== 'null') {{
+              savedStateStr = localData;
+            }}
+          }} catch (e) {{}}
+        }}
+      }}
+
+      let contentUserData = [{{ state: 'RESET' }}];
+      if (savedStateStr && savedStateStr.trim() && savedStateStr !== '{{}}' && savedStateStr !== 'null') {{
+        try {{
+          JSON.parse(savedStateStr);
+          contentUserData = [
+            {{
+              state: savedStateStr
+            }}
+          ];
+          console.log('[H5P State] Menyiapkan pemulihan progres tersimpan untuk modul:', moduleId);
+        }} catch (e) {{
+          console.warn('[H5P State] Format state tersimpan tidak valid:', e);
+          contentUserData = [{{ state: 'RESET' }}];
+        }}
+      }}
+
+      window.H5PIntegration = window.H5PIntegration || {{}};
+      window.H5PIntegration.saveFreq = 5;
+      delete window.H5PIntegration.user;
+
       const options = {{
         h5pJsonPath: currentDir,
         frameJs: frameJs,
-        frameCss: frameCss
+        frameCss: frameCss,
+        saveFreq: 5,
+        contentUserData: contentUserData
       }};
 
       function purgeLoadingOverlay() {{
@@ -2178,10 +2263,70 @@ class LearningModule(models.Model):
         el.classList.add('h5p-loaded');
       }}
 
+      function sendHeightToParent() {{
+        try {{
+          const container = document.getElementById('h5p-container');
+          const h5pIframe = container ? (container.querySelector('.h5p-iframe') || container.querySelector('iframe')) : null;
+          let calculatedHeight = 0;
+          if (h5pIframe && h5pIframe.offsetHeight > 50) {{
+            calculatedHeight = h5pIframe.offsetHeight;
+          }} else if (container && container.offsetHeight > 50) {{
+            calculatedHeight = container.offsetHeight;
+          }} else if (document.body) {{
+            calculatedHeight = document.body.scrollHeight;
+          }}
+          if (calculatedHeight > 50 && window.parent && window.parent !== window) {{
+            window.parent.postMessage({{
+              type: 'H5P_RESIZE',
+              height: calculatedHeight
+            }}, '*');
+          }}
+        }} catch (err) {{
+          // ignore
+        }}
+      }}
+
+      if (window.ResizeObserver) {{
+        const ro = new ResizeObserver(function () {{
+          sendHeightToParent();
+        }});
+        ro.observe(el);
+      }}
+      window.addEventListener('resize', sendHeightToParent);
+
+      // Sinkronisasi status fullscreen dari parent player & browser native
+      function syncFullscreen(isFs) {{
+        if (isFs) {{
+          document.documentElement.classList.add('is-fullscreen');
+          document.body.classList.add('is-fullscreen');
+        }} else {{
+          document.documentElement.classList.remove('is-fullscreen');
+          document.body.classList.remove('is-fullscreen');
+        }}
+        if (typeof sendHeightToParent === 'function') {{
+          setTimeout(sendHeightToParent, 80);
+        }}
+      }}
+      window.addEventListener('message', function (e) {{
+        if (e.data && e.data.type === 'SCORM_FULLSCREEN_CHANGE') {{
+          syncFullscreen(Boolean(e.data.isFullscreen));
+        }}
+      }});
+      document.addEventListener('fullscreenchange', function () {{
+        syncFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      }});
+      document.addEventListener('webkitfullscreenchange', function () {{
+        syncFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      }});
+
       // Seketika h5p-standalone menyisipkan iframe wrapper ke dalam container, segera hapus loading
       const loadingObserver = new MutationObserver(function () {{
         if (el.querySelector('.h5p-iframe-wrapper') || el.querySelector('iframe')) {{
           purgeLoadingOverlay();
+          sendHeightToParent();
+          if (typeof attachInnerListeners === 'function') {{
+            attachInnerListeners();
+          }}
           loadingObserver.disconnect();
         }}
       }});
@@ -2191,12 +2336,26 @@ class LearningModule(models.Model):
         const player = await new H5PStandalone.H5P(el, options);
         console.log('[H5P Player] Inisialisasi berhasil untuk modul: {self.judul}');
         purgeLoadingOverlay();
+        sendHeightToParent();
+
+        if (window.H5P && window.H5P.externalDispatcher) {{
+          window.H5P.externalDispatcher.on('resize', function () {{
+            setTimeout(sendHeightToParent, 60);
+          }});
+        }}
+        setTimeout(sendHeightToParent, 150);
+        setTimeout(sendHeightToParent, 500);
+        setTimeout(sendHeightToParent, 1200);
 
         if (window.H5P && window.H5P.externalDispatcher) {{
           window.H5P.externalDispatcher.on('xAPI', function (event) {{
             try {{
               const verb = event.getVerb();
-              console.log('[H5P xAPI Event]', verb, event);
+              if (['completed', 'passed'].includes(verb)) {{
+                console.log('[H5P xAPI Event]', verb);
+              }}
+              const isSignificant = ['completed', 'passed', 'answered'].includes(verb);
+              setTimeout(function () {{ saveCurrentState(isSignificant); }}, 80);
               
               if (['completed', 'passed', 'answered'].includes(verb)) {{
                 const score = event.getScore();
@@ -2230,6 +2389,205 @@ class LearningModule(models.Model):
             }}
           }});
         }}
+
+        // =========================================================================
+        // H5P State Persistence: Simpan progres berkala dan saat interaksi
+        // =========================================================================
+        let lastSavedStateStr = savedStateStr || '';
+        let lastCommitTime = 0;
+
+        function getActiveH5PState() {{
+          try {{
+            // 1. Cek instance di dalam iframe anak H5P
+            const iframe = el.querySelector('.h5p-iframe') || el.querySelector('iframe');
+            const innerWin = (iframe && iframe.contentWindow) ? iframe.contentWindow : null;
+            const innerH5P = innerWin ? (innerWin.H5P || null) : null;
+            let currentState = null;
+
+            if (innerH5P && Array.isArray(innerH5P.instances) && innerH5P.instances.length > 0) {{
+              for (let i = 0; i < innerH5P.instances.length; i++) {{
+                const inst = innerH5P.instances[i];
+                if (inst && typeof inst.getCurrentState === 'function') {{
+                  const s = inst.getCurrentState();
+                  if (s !== undefined && s !== null) {{
+                    currentState = s;
+                    break;
+                  }}
+                }}
+              }}
+            }}
+
+            // 2. Cek instance di window utama jika belum ketemu
+            if (!currentState && window.H5P && Array.isArray(window.H5P.instances) && window.H5P.instances.length > 0) {{
+              for (let i = 0; i < window.H5P.instances.length; i++) {{
+                const inst = window.H5P.instances[i];
+                if (inst && typeof inst.getCurrentState === 'function') {{
+                  const s = inst.getCurrentState();
+                  if (s !== undefined && s !== null) {{
+                    currentState = s;
+                    break;
+                  }}
+                }}
+              }}
+            }}
+
+            // 3. Fallback: periksa H5PIntegration.contents
+            if (!currentState) {{
+              const winCandidates = [innerWin, window].filter(Boolean);
+              for (const winTarget of winCandidates) {{
+                const hInteg = winTarget.H5PIntegration;
+                if (hInteg && hInteg.contents) {{
+                  for (const key in hInteg.contents) {{
+                    const cud = hInteg.contents[key]?.contentUserData;
+                    if (cud) {{
+                      const entry = Array.isArray(cud) ? cud[0] : cud;
+                      if (entry && entry.state && entry.state !== 'RESET') {{
+                        try {{
+                          currentState = typeof entry.state === 'string' ? JSON.parse(entry.state) : entry.state;
+                          break;
+                        }} catch (e) {{}}
+                      }}
+                    }}
+                  }}
+                }}
+                if (currentState) break;
+              }}
+            }}
+
+            if (!currentState) return null;
+
+            // 4. Hitung persentase progres secara otomatis
+            let videoDuration = 0;
+            if (innerWin && innerWin.document) {{
+              const v = innerWin.document.querySelector('video');
+              if (v && v.duration && !isNaN(v.duration) && v.duration > 0) {{
+                videoDuration = v.duration;
+              }}
+            }}
+
+            if (videoDuration > 0) {{
+              currentState.duration = Math.round(videoDuration);
+            }} else if (currentState.duration) {{
+              videoDuration = currentState.duration;
+            }}
+
+            const curProgress = (currentState.progress !== undefined) ? Number(currentState.progress) : 0;
+            if (videoDuration > 0 && curProgress > 0) {{
+              const pct = Math.min(99, Math.max(1, Math.round((curProgress / videoDuration) * 100)));
+              currentState.percentage = pct;
+            }} else if (!currentState.percentage && curProgress > 0) {{
+              currentState.percentage = 1;
+            }}
+
+            return currentState;
+          }} catch (err) {{
+            console.warn('[H5P State Extraction Error]', err);
+          }}
+          return null;
+        }}
+
+        function saveCurrentState(forceCommit) {{
+          try {{
+            const currentState = getActiveH5PState();
+            if (!currentState) return;
+
+            const stateStr = JSON.stringify(currentState);
+            if (stateStr === lastSavedStateStr || stateStr === '{{}}' || stateStr === 'null') return;
+            lastSavedStateStr = stateStr;
+
+            // A. Simpan seketika ke LocalStorage (backup darurat & instan tanpa beban server)
+            try {{
+              localStorage.setItem('h5p_state_' + moduleId, stateStr);
+            }} catch (e) {{}}
+
+            const curPercentage = currentState.percentage || 1;
+
+            // B. Simpan ke SCORM RTE (cmi.suspend_data)
+            if (window.parent && window.parent.API && typeof window.parent.API.LMSSetValue === 'function') {{
+              window.parent.API.LMSSetValue('cmi.suspend_data', stateStr);
+              if (currentState.progress !== undefined) {{
+                window.parent.API.LMSSetValue('cmi.core.lesson_location', String(Math.floor(currentState.progress)));
+              }}
+              const curStatus = typeof window.parent.API.LMSGetValue === 'function' ? window.parent.API.LMSGetValue('cmi.core.lesson_status') : '';
+              if (!curStatus || curStatus === 'not attempted') {{
+                window.parent.API.LMSSetValue('cmi.core.lesson_status', 'incomplete');
+              }}
+
+              // Sinkronkan ke database backend saat ada peristiwa penting (forceCommit) atau minimal setiap 25 detik
+              const now = Date.now();
+              if (forceCommit === true || (now - lastCommitTime >= 25000)) {{
+                lastCommitTime = now;
+                if (typeof window.parent.API.LMSCommit === 'function') {{
+                  window.parent.API.LMSCommit('');
+                }}
+              }}
+            }}
+
+            // C. Kirim postMessage ke parent window dengan persentase progres live
+            if (window.parent && window.parent !== window) {{
+              window.parent.postMessage({{
+                type: 'H5P_STATE_SAVE',
+                moduleId: moduleId,
+                suspend_data: stateStr,
+                percentage: curPercentage,
+                progress: currentState.progress,
+                duration: currentState.duration
+              }}, '*');
+            }}
+          }} catch (err) {{
+            // ignore
+          }}
+        }}
+
+        function attachInnerListeners() {{
+          try {{
+            const iframe = el.querySelector('.h5p-iframe') || el.querySelector('iframe');
+            if (!iframe || !iframe.contentWindow) return;
+            const innerWin = iframe.contentWindow;
+            const innerH5P = innerWin.H5P;
+
+            if (innerH5P && innerH5P.externalDispatcher && !innerH5P._listenerAttached) {{
+              innerH5P._listenerAttached = true;
+              innerH5P.externalDispatcher.on('xAPI', function (e) {{
+                const verb = e && typeof e.getVerb === 'function' ? e.getVerb() : '';
+                const isSignificant = ['completed', 'passed', 'answered'].includes(verb);
+                setTimeout(function () {{ saveCurrentState(isSignificant); }}, 80);
+              }});
+            }}
+
+            const videos = innerWin.document ? innerWin.document.querySelectorAll('video') : [];
+            videos.forEach(function (v) {{
+              if (!v._listenerAttached) {{
+                v._listenerAttached = true;
+                v.addEventListener('pause', function () {{ saveCurrentState(true); }});
+                v.addEventListener('seeked', function () {{ saveCurrentState(true); }});
+                v.addEventListener('ended', function () {{ saveCurrentState(true); }});
+              }}
+            }});
+          }} catch (e) {{}}
+        }}
+
+        attachInnerListeners();
+        setTimeout(attachInnerListeners, 500);
+        setTimeout(attachInnerListeners, 1500);
+        setTimeout(attachInnerListeners, 3000);
+
+        // Simpan berkala setiap 5 detik
+        setInterval(saveCurrentState, 5000);
+
+        // Simpan saat window sebelum ditutup / navigasi berpindah
+        window.addEventListener('beforeunload', function () {{ saveCurrentState(true); }});
+        window.addEventListener('pagehide', function () {{ saveCurrentState(true); }});
+
+        // Tangani event reset modul dari parent
+        window.addEventListener('message', function (e) {{
+          if (e.data && e.data.type === 'SCORM_MODULE_RESET') {{
+            try {{
+              localStorage.removeItem('h5p_state_' + moduleId);
+              lastSavedStateStr = '';
+            }} catch (err) {{}}
+          }}
+        }});
       }} catch (err) {{
         console.error('[H5P Player Error]', err);
         el.innerHTML = '<div style=\"padding: 30px; text-align: center; color: #ef4444;\">' +

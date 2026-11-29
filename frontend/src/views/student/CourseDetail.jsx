@@ -1599,7 +1599,7 @@ function CourseDetail() {
     }, [course]);  // Include course in deps so courseId updates are captured
 
     // Sinkronisasi otomatis skor & status materi SCORM 1.2 / H5P secara live ke kurikulum
-    const handleScormScoreUpdate = useCallback((targetVariantItemId, newScore, newStatus) => {
+    const handleScormScoreUpdate = useCallback((targetVariantItemId, newScore, newStatus, newPercentage) => {
         const targetVIdStr = String(targetVariantItemId || "");
 
         // 1. Update variantItem state agar viewer aktif langsung sinkron
@@ -1616,7 +1616,8 @@ function CourseDetail() {
                 learning_module_info: {
                     ...(prev.learning_module_info || {}),
                     score_raw: newScore !== undefined && newScore !== null ? Number(newScore) : prev.learning_module_info?.score_raw,
-                    lesson_status: newStatus || prev.learning_module_info?.lesson_status
+                    lesson_status: newStatus || prev.learning_module_info?.lesson_status,
+                    percentage: newPercentage !== undefined ? newPercentage : prev.learning_module_info?.percentage
                 }
             };
         });
@@ -1639,7 +1640,8 @@ function CourseDetail() {
                             learning_module_info: {
                                 ...(item.learning_module_info || {}),
                                 score_raw: newScore !== undefined && newScore !== null ? Number(newScore) : item.learning_module_info?.score_raw,
-                                lesson_status: newStatus || item.learning_module_info?.lesson_status
+                                lesson_status: newStatus || item.learning_module_info?.lesson_status,
+                                percentage: newPercentage !== undefined ? newPercentage : item.learning_module_info?.percentage
                             }
                         };
                     }
@@ -2163,6 +2165,7 @@ function CourseDetail() {
                                      videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
                                      videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
                                      videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
+                                     videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
                                      videoPlayerContainerRef.current;
                     if (playerEl) {
                         if (playerEl.requestFullscreen) {
@@ -2448,9 +2451,20 @@ function CourseDetail() {
         // ✨ PHASE 4.118: Fixed - load progress as soon as variantItem is set (don't wait for course)
 
         if (!variantItem) {
-
             return;  // Wait for variantItem to be set
+        }
 
+        // ✨ Skip regular video progress tracking if this is a SCORM or H5P interactive learning module
+        if (
+            variantItem.learning_module ||
+            variantItem.learning_module_info ||
+            variantItem.file_type === 'scorm' ||
+            variantItem.file_type === 'h5p'
+        ) {
+            setSeekPosition(0);
+            setIsResuming(false);
+            isResumingRef.current = false;
+            return;
         }
 
 
@@ -9480,9 +9494,78 @@ function CourseDetail() {
                                         </div>
                                     )}
 
-                                    {activeTab === 'quiz' && (
-                                        <div
-                                            className={`quiz-player-column ${isQuizActive && selectedQuiz && !showQuizResult ? 'has-active-quiz' : ''}`}
+                                    {activeTab === 'quiz' && (() => {
+                                        const isPreTest = selectedQuiz?.quiz_type === 'pre_post_test' && (!selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'pre_test');
+                                        const isPostTest = selectedQuiz?.quiz_type === 'pre_post_test' && (selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test');
+
+                                        return (
+                                            <>
+                                                {/* ✨ Petunjuk & Keterangan Kuis (Gaya Keterangan Pelajaran) di Atas Quiz Player Column */}
+                                                {selectedQuiz && (selectedQuiz.description || isPreTest || isPostTest) && (!isQuizActive || showQuizResult) && (
+                                                <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
+                                                    <div
+                                                        className="lesson-brief-header"
+                                                        onClick={() => setIsQuizDescriptionExpanded(prev => !prev)}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        aria-expanded={isQuizDescriptionExpanded}
+                                                    >
+                                                        <div className="lesson-brief-title-area">
+                                                            <div className="lesson-brief-icon-circle">
+                                                                <i className="fas fa-book-reader"></i>
+                                                            </div>
+                                                            <div className="lesson-brief-headings">
+                                                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                    <span className="lesson-brief-badge">
+                                                                        <i className="fas fa-info-circle me-1"></i>
+                                                                        {isPreTest ? "Petunjuk Pre-Test" : isPostTest ? "Petunjuk Post-Test" : "Petunjuk & Keterangan Kuis"}
+                                                                    </span>
+                                                                    {selectedQuiz.title && (
+                                                                        <span className="lesson-brief-item-title text-truncate" title={selectedQuiz.title}>
+                                                                            {selectedQuiz.title}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <span className="lesson-brief-subtext">
+                                                                    {isQuizDescriptionExpanded 
+                                                                        ? "Klik untuk menciutkan petunjuk pengerjaan ini" 
+                                                                        : "Klik untuk membaca petunjuk dan tata tertib kuis"}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-toggle-lesson-brief"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setIsQuizDescriptionExpanded(prev => !prev);
+                                                            }}
+                                                            aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
+                                                        >
+                                                            <span className="toggle-text d-none d-sm-inline">
+                                                                {isQuizDescriptionExpanded ? "Sembunyikan" : "Tampilkan"}
+                                                            </span>
+                                                            <i className={`fas fa-chevron-${isQuizDescriptionExpanded ? 'up' : 'down'} toggle-icon`}></i>
+                                                        </button>
+                                                    </div>
+                                                    {isQuizDescriptionExpanded && (
+                                                        <div className="lesson-brief-body">
+                                                            <div className="lesson-brief-content">
+                                                                {renderFormattedQuizDescription(
+                                                                    selectedQuiz.description || (
+                                                                        isPreTest
+                                                                            ? "📌 Petunjuk Pre-test:\n• Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus.\n• Tidak ada batas nilai kelulusan minimal (murni evaluasi awal).\n• Setelah menyelesaikan pre-test, seluruh materi kurikulum akan terbuka otomatis."
+                                                                            : "📌 Petunjuk Post-test:\n• Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum.\n• Skor minimal kelulusan diperlukan untuk menerbitkan sertifikat resmi."
+                                                                    )
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            <div
+                                                className={`quiz-player-column ${isQuizActive && selectedQuiz && !showQuizResult ? 'has-active-quiz' : ''}`}
                                             onMouseEnter={() => {
                                                 if (isQuizActive) {
                                                     setIsMouseInQuizArea(true);
@@ -9523,7 +9606,7 @@ function CourseDetail() {
 
                                                 <div
                                                     ref={inlineQuizContainerRef}
-                                                    className={`inline-quiz-fullscreen ${isQuizActive ? 'quiz-active' : ''} ${!isMouseInQuizArea && isQuizActive ? 'quiz-mouse-left' : ''}`}
+                                                    className={`inline-quiz-fullscreen ${isQuizFullscreen ? 'is-fullscreen' : ''} ${isQuizActive ? 'quiz-active' : ''} ${!isMouseInQuizArea && isQuizActive ? 'quiz-mouse-left' : ''}`}
                                                     onMouseEnter={() => {
                                                         if (isQuizActive) {
                                                             setIsMouseInQuizArea(true);
@@ -9650,70 +9733,6 @@ function CourseDetail() {
                                                                 </div>
 
                                                                 <div className="quiz-intro">
-
-                                                                    {/* Petunjuk & Keterangan Kuis (Gaya Keterangan Pelajaran) */}
-                                                                    {(selectedQuiz.description || isPreTest || isPostTest) && (
-                                                                        <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
-                                                                            <div
-                                                                                className="lesson-brief-header"
-                                                                                onClick={() => setIsQuizDescriptionExpanded(prev => !prev)}
-                                                                                role="button"
-                                                                                tabIndex={0}
-                                                                                aria-expanded={isQuizDescriptionExpanded}
-                                                                            >
-                                                                                <div className="lesson-brief-title-area">
-                                                                                    <div className="lesson-brief-icon-circle">
-                                                                                        <i className="fas fa-book-reader"></i>
-                                                                                    </div>
-                                                                                    <div className="lesson-brief-headings">
-                                                                                        <div className="d-flex align-items-center gap-2 flex-wrap">
-                                                                                            <span className="lesson-brief-badge">
-                                                                                                <i className="fas fa-info-circle me-1"></i>
-                                                                                                {isPreTest ? "Petunjuk Pre-Test" : isPostTest ? "Petunjuk Post-Test" : "Petunjuk & Keterangan Kuis"}
-                                                                                            </span>
-                                                                                            {selectedQuiz.title && (
-                                                                                                <span className="lesson-brief-item-title text-truncate" title={selectedQuiz.title}>
-                                                                                                    {selectedQuiz.title}
-                                                                                                </span>
-                                                                                            )}
-                                                                                        </div>
-                                                                                        <span className="lesson-brief-subtext">
-                                                                                            {isQuizDescriptionExpanded 
-                                                                                                ? "Klik untuk menciutkan petunjuk pengerjaan ini" 
-                                                                                                : "Klik untuk membaca petunjuk dan tata tertib kuis"}
-                                                                                        </span>
-                                                                                    </div>
-                                                                                </div>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="btn-toggle-lesson-brief"
-                                                                                    onClick={(e) => {
-                                                                                        e.stopPropagation();
-                                                                                        setIsQuizDescriptionExpanded(prev => !prev);
-                                                                                    }}
-                                                                                    aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
-                                                                                >
-                                                                                    <span className="toggle-text d-none d-sm-inline">
-                                                                                        {isQuizDescriptionExpanded ? "Sembunyikan" : "Tampilkan"}
-                                                                                    </span>
-                                                                                    <i className={`fas fa-chevron-${isQuizDescriptionExpanded ? 'up' : 'down'} toggle-icon`}></i>
-                                                                                </button>
-                                                                            </div>
-                                                                            {isQuizDescriptionExpanded && (
-                                                                                <div className="lesson-brief-body">
-                                                                                    <div className="lesson-brief-content">
-                                                                                        {renderFormattedQuizDescription(
-                                                                                            selectedQuiz.description || (
-                                                                                                isPreTest
-                                                                                                    ? "📌 Petunjuk Pre-test:\n• Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus.\n• Tidak ada batas nilai kelulusan minimal (murni evaluasi awal).\n• Setelah menyelesaikan pre-test, seluruh materi kurikulum akan terbuka otomatis."
-                                                                                                    : "📌 Petunjuk Post-test:\n• Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum.\n• Skor minimal kelulusan diperlukan untuk menerbitkan sertifikat resmi."
-                                                                                            )
-                                                                                        )}
-                                                                                    </div>
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    )}
 
                                                                     <div className="quiz-info-cards">
 
@@ -10850,7 +10869,9 @@ function CourseDetail() {
                                             )}
 
                                         </div>
-                                    )}
+                                    </>
+                                );
+                            })()}
 
                                     {activeTab === 'gamification' && (
                                         <div className="game-player-column">
@@ -10951,6 +10972,8 @@ function CourseDetail() {
                                                     <ScormPlayer
 
                                                         variantItem={variantItem}
+
+                                                        variantContext={currentVariantContext}
 
                                                         courseId={course?.course?.id}
 
