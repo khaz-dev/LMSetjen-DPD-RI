@@ -2282,13 +2282,81 @@ class StudentQuizListAPIView(generics.ListAPIView):
                 quiz = api_models.Quiz.objects.get(quiz_id=quiz_data['quiz_id'])
                 best_attempt = api_models.QuizAttempt.objects.filter(user=user, quiz=quiz).order_by('-score').first()
 
+                # Hitung skor maksimal kuis (bobot tertinggi tiap soal untuk weighted mode)
+                from decimal import Decimal
+                max_possible = Decimal('0.00')
+                scoring_mode = getattr(quiz, 'scoring_mode', 'standard')
+
+                # Prioritas 1: Ambil dari riwayat attempt yang sudah tersimpan (attempt actual max_possible_points)
+                attempt_max_pts = None
+                if quiz.quiz_type == 'pre_post_test':
+                    if post_att and post_att.max_possible_points and float(post_att.max_possible_points) > 0:
+                        attempt_max_pts = post_att.max_possible_points
+                    elif pre_att and pre_att.max_possible_points and float(pre_att.max_possible_points) > 0:
+                        attempt_max_pts = pre_att.max_possible_points
+                elif best_attempt and best_attempt.max_possible_points and float(best_attempt.max_possible_points) > 0:
+                    attempt_max_pts = best_attempt.max_possible_points
+
+                if attempt_max_pts:
+                    max_possible = Decimal(str(attempt_max_pts))
+                elif scoring_mode == 'weighted':
+                    # Prioritas 2: Periksa pertanyaan yang diundi dalam cache sesi aktif
+                    from django.core.cache import cache
+                    cache_key = f"quiz_blueprint_assigned_{user.id}_{quiz.quiz_id}_{'pre_test' if quiz.quiz_type == 'pre_post_test' else 'quiz'}"
+                    cached_q_ids = cache.get(cache_key)
+                    if cached_q_ids:
+                        assigned_questions = api_models.QuizQuestion.objects.filter(question_id__in=cached_q_ids).prefetch_related('choices')
+                        for q in assigned_questions:
+                            q_weights = [Decimal(str(c.point_weight or 0.00)) for c in q.choices.all()]
+                            q_max = max(q_weights) if q_weights else Decimal('1.00')
+                            max_possible += (q_max if q_max > Decimal('0.00') else Decimal('1.00'))
+                    else:
+                        # Prioritas 3: Hitung berdasarkan jumlah soal yang disajikan (display_count), bukan seluruh bank
+                        bank_questions = list(quiz.questions.all().prefetch_related('choices'))
+                        total_bank_count = len(bank_questions)
+                        display_count = total_bank_count
+                        if getattr(quiz, 'question_display_count', 0) and quiz.question_display_count > 0:
+                            display_count = min(int(quiz.question_display_count), total_bank_count)
+                        elif quiz.quiz_type == 'pre_post_test' and quiz.blueprint_rules:
+                            sum_rules = sum(
+                                (r.get('question_count') or (int(r.get('end_num', 0)) - int(r.get('start_num', 0)) + 1))
+                                for r in quiz.blueprint_rules if isinstance(r, dict)
+                            )
+                            if sum_rules > 0:
+                                display_count = min(sum_rules, total_bank_count) if total_bank_count > 0 else sum_rules
+
+                        q_maxes = []
+                        for q in bank_questions:
+                            q_weights = [Decimal(str(c.point_weight or 0.00)) for c in q.choices.all()]
+                            q_max = max(q_weights) if q_weights else Decimal('1.00')
+                            q_maxes.append(q_max if q_max > Decimal('0.00') else Decimal('1.00'))
+
+                        if display_count < total_bank_count and total_bank_count > 0:
+                            first_weight = q_maxes[0] if q_maxes else Decimal('1.00')
+                            if all(w == first_weight for w in q_maxes):
+                                max_possible = first_weight * Decimal(str(display_count))
+                            else:
+                                avg_weight = sum(q_maxes) / Decimal(str(total_bank_count))
+                                max_possible = avg_weight * Decimal(str(display_count))
+                        else:
+                            max_possible = sum(q_maxes) if q_maxes else Decimal('100.00')
+                else:
+                    max_possible = Decimal('100.00')
+
+                quiz_data['max_possible_points'] = float(max_possible)
+                quiz_data['scoring_mode'] = scoring_mode
+
                 if quiz.quiz_type == 'pre_post_test':
                     quiz_data['has_pre_test'] = pre_test_completed
                     quiz_data['pre_test_score'] = pre_test_score
+                    quiz_data['pre_test_points_earned'] = float(pre_att.points_earned) if (pre_att and pre_att.points_earned is not None and float(pre_att.points_earned) > 0) else pre_test_score
                     quiz_data['has_post_test'] = post_test_completed
                     quiz_data['post_test_score'] = post_test_score
+                    quiz_data['post_test_points_earned'] = float(post_att.points_earned) if (post_att and post_att.points_earned is not None and float(post_att.points_earned) > 0) else post_test_score
                     quiz_data['can_take_post_test'] = can_take_post_test
                     quiz_data['best_score'] = max(pre_test_score, post_test_score)
+                    quiz_data['points_earned'] = max(quiz_data['pre_test_points_earned'], quiz_data['post_test_points_earned'])
+                    quiz_data['best_points_earned'] = quiz_data['points_earned']
                     
                     if not pre_test_completed:
                         quiz_data['current_mode'] = 'pre_test'
@@ -2330,6 +2398,20 @@ class StudentQuizListAPIView(generics.ListAPIView):
                     quiz_data['today_attempts'] = today_attempts
                     quiz_data['can_attempt'] = can_attempt
                     quiz_data['best_score'] = best_attempt.score if best_attempt else 0
+                    if best_attempt:
+                        if best_attempt.points_earned is not None and float(best_attempt.points_earned) > 0:
+                            quiz_data['points_earned'] = float(best_attempt.points_earned)
+                            quiz_data['best_points_earned'] = float(best_attempt.points_earned)
+                        elif scoring_mode == 'weighted' and max_possible > Decimal('0.00'):
+                            calc_pts = round((float(best_attempt.score) / 100.0) * float(max_possible), 2)
+                            quiz_data['points_earned'] = calc_pts
+                            quiz_data['best_points_earned'] = calc_pts
+                        else:
+                            quiz_data['points_earned'] = float(best_attempt.score)
+                            quiz_data['best_points_earned'] = float(best_attempt.score)
+                    else:
+                        quiz_data['points_earned'] = None
+                        quiz_data['best_points_earned'] = None
                     quiz_data['is_passed'] = best_attempt.is_passed if best_attempt else False
                     quiz_data['current_mode'] = 'quiz'
                     if not prev_regular_passed:
@@ -2542,6 +2624,23 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                     random.shuffle(shuffled_questions)
                     quiz_data['questions'] = shuffled_questions
 
+                # Calculate effective max_possible_points from active question set
+                from decimal import Decimal
+                max_possible = Decimal('0.00')
+                scoring_mode = getattr(quiz, 'scoring_mode', 'standard')
+                q_list = quiz_data.get('questions') or []
+                if scoring_mode == 'weighted':
+                    for q in q_list:
+                        choices = q.get('choices') or []
+                        weights = [Decimal(str(c.get('point_weight', 0.00) or 0.00)) for c in choices]
+                        q_max = max(weights) if weights else Decimal('1.00')
+                        max_possible += (q_max if q_max > Decimal('0.00') else Decimal('1.00'))
+                else:
+                    max_possible = Decimal(str(len(q_list))) if q_list else Decimal('100.00')
+
+                quiz_data['max_possible_points'] = float(max_possible) if max_possible > Decimal('0.00') else 100.0
+                quiz_data['scoring_mode'] = scoring_mode
+
                 return Response(quiz_data)
                 
             except User.DoesNotExist:
@@ -2705,7 +2804,10 @@ class StudentQuizSubmitAPIView(generics.CreateAPIView):
                 if is_pre_test:
                     is_passed = True
                 else:
-                    is_passed = Decimal(str(score)) >= passing_score_target
+                    if scoring_mode == 'weighted' and max_possible_points > Decimal('0.00') and passing_score_target <= max_possible_points:
+                        is_passed = points_earned >= passing_score_target
+                    else:
+                        is_passed = Decimal(str(score)) >= passing_score_target
 
                 # Anti-Cheat Verification: Validasi durasi manusiawi & pelanggaran tab switch
                 tab_switch_violations = int(request.data.get('tab_switch_violations', 0))

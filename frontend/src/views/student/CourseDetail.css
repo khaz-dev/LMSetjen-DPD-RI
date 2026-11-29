@@ -4850,6 +4850,23 @@ body.modern-course-active {
     font-size: 1.1rem;
 }
 
+/* Progress Bar Waktu Pengerjaan (Merah Tipis di Atas Progress Bar Soal) */
+.quiz-time-progress-bar {
+    width: 100%;
+    height: 3.5px;
+    background: #fee2e2;
+    border-radius: 4px;
+    margin-bottom: 6px;
+    overflow: hidden;
+}
+
+.quiz-time-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #f87171, #ef4444, #dc2626);
+    border-radius: 4px;
+    transition: width 1s linear;
+}
+
 .quiz-question-progress-bar {
     height: 8px;
     width: 100%;
@@ -5998,6 +6015,22 @@ body.modern-course-active {
         opacity: 1;
         transform: translateY(0);
     }
+}
+
+.inline-quiz-display .quiz-time-progress-bar {
+    width: 100%;
+    height: 3.5px;
+    background: #fee2e2;
+    border-radius: 4px;
+    margin-bottom: 6px;
+    overflow: hidden;
+}
+
+.inline-quiz-display .quiz-time-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #f87171, #ef4444, #dc2626);
+    border-radius: 4px;
+    transition: width 1s linear;
 }
 
 .inline-quiz-display .quiz-question-progress-bar {
@@ -9867,6 +9900,22 @@ body.modern-course-active {
     justify-content: space-between !important;
 }
 
+.inline-quiz-fullscreen .quiz-time-progress-bar {
+    width: 100% !important;
+    height: 3.5px !important;
+    background: rgba(239, 68, 68, 0.15) !important;
+    border-radius: 4px !important;
+    margin-bottom: 6px !important;
+    overflow: hidden !important;
+}
+
+.inline-quiz-fullscreen .quiz-time-progress-fill {
+    height: 100% !important;
+    background: linear-gradient(90deg, #f87171, #ef4444, #dc2626) !important;
+    border-radius: 4px !important;
+    transition: width 1s linear !important;
+}
+
 .inline-quiz-fullscreen .quiz-question-progress-bar {
     height: 5px !important;
     background: #e2e8f0 !important;
@@ -13728,7 +13777,8 @@ body.quiz-taking-active footer {
 
 /* Container in Native Browser Fullscreen Mode */
 .inline-quiz-fullscreen:fullscreen,
-.inline-quiz-fullscreen:-webkit-full-screen {
+.inline-quiz-fullscreen:-webkit-full-screen,
+.inline-quiz-fullscreen.is-fullscreen {
     width: 100vw !important;
     height: 100vh !important;
     min-height: 100vh !important;
@@ -13748,7 +13798,8 @@ body.quiz-taking-active footer {
 
 /* Centered content card in Fullscreen - Height wraps content & vertically centered */
 .inline-quiz-fullscreen:fullscreen .quiz-start-screen-inline,
-.inline-quiz-fullscreen:-webkit-full-screen .quiz-start-screen-inline {
+.inline-quiz-fullscreen:-webkit-full-screen .quiz-start-screen-inline,
+.inline-quiz-fullscreen.is-fullscreen .quiz-start-screen-inline {
     width: 100% !important;
     max-width: 860px !important;
     height: auto !important;
@@ -13869,7 +13920,8 @@ body.quiz-taking-active footer {
 
 /* Result screen in Fullscreen */
 .inline-quiz-fullscreen:fullscreen .quiz-result-screen-inline,
-.inline-quiz-fullscreen:-webkit-full-screen .quiz-result-screen-inline {
+.inline-quiz-fullscreen:-webkit-full-screen .quiz-result-screen-inline,
+.inline-quiz-fullscreen.is-fullscreen .quiz-result-screen-inline {
     width: 100% !important;
     max-width: 860px !important;
     height: auto !important;

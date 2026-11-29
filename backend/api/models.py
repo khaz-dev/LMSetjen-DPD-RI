@@ -3361,7 +3361,13 @@ class QuizAttempt(models.Model):
             self.is_passed = True
         else:
             passing_grade = getattr(self.quiz, 'passing_score', Decimal('70.00')) if self.quiz else Decimal('70.00')
-            self.is_passed = Decimal(str(self.score)) >= Decimal(str(passing_grade))
+            scoring_mode = getattr(self.quiz, 'scoring_mode', 'standard') if self.quiz else 'standard'
+            max_pts = getattr(self, 'max_possible_points', Decimal('0.00')) or Decimal('0.00')
+            pts = getattr(self, 'points_earned', Decimal('0.00')) or Decimal('0.00')
+            if scoring_mode == 'weighted' and max_pts > Decimal('0.00') and Decimal(str(passing_grade)) <= max_pts:
+                self.is_passed = pts >= Decimal(str(passing_grade))
+            else:
+                self.is_passed = Decimal(str(self.score)) >= Decimal(str(passing_grade))
         super().save(*args, **kwargs)
 
     @classmethod

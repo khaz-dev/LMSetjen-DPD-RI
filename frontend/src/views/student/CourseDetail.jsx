@@ -179,16 +179,96 @@ const formatScoreValue = (val) => {
 };
 
 /**
+ * Menghitung skor maksimal kuis:
+ * - Jika weighted mode: total dari bobot pilihan jawaban tertinggi di setiap soal
+ * - Jika ada max_possible_points dari backend: gunakan nilai tersebut
+ * - Default: 100
+ */
+export const getQuizMaxScore = (quiz) => {
+    if (!quiz) return 100;
+
+    // Hitung jumlah soal riil yang disajikan ke peserta (jika ada bank soal)
+    let displayCount = 0;
+    if (quiz.display_question_count !== undefined && quiz.display_question_count !== null && Number(quiz.display_question_count) > 0) {
+        displayCount = Number(quiz.display_question_count);
+    } else if (quiz.question_display_count !== undefined && quiz.question_display_count !== null && Number(quiz.question_display_count) > 0) {
+        displayCount = Number(quiz.question_display_count);
+    } else if (Array.isArray(quiz.blueprint_rules) && quiz.blueprint_rules.length > 0) {
+        displayCount = quiz.blueprint_rules.reduce((acc, r) => {
+            if (!r || typeof r !== 'object') return acc;
+            const count = Number(r.question_count) || (Number(r.end_num) - Number(r.start_num) + 1) || 0;
+            return acc + (count > 0 ? count : 0);
+        }, 0);
+    }
+
+    // 1. Jika ada max_possible_points dari backend atau attempt, gunakan nilai tersebut secara langsung
+    if (quiz.max_possible_points !== undefined && quiz.max_possible_points !== null && Number(quiz.max_possible_points) > 0) {
+        return Number(quiz.max_possible_points);
+    }
+
+    // 2. Hitung dari array questions jika ada
+    const questions = quiz.questions || [];
+    if (questions.length > 0) {
+        const weights = [];
+        let hasCustomWeights = false;
+        questions.forEach(q => {
+            const choices = q.choices || [];
+            if (choices.length > 0) {
+                const cWeights = choices.map(c => Number(c.point_weight || 0));
+                const maxWeight = Math.max(...cWeights);
+                if (maxWeight > 0) hasCustomWeights = true;
+                weights.push(maxWeight > 0 ? maxWeight : 1);
+            } else {
+                weights.push(1);
+            }
+        });
+        if (quiz.scoring_mode === 'weighted' || hasCustomWeights) {
+            const effectiveCount = (displayCount > 0 && displayCount < questions.length) ? displayCount : questions.length;
+            const avgWeight = weights.reduce((a, b) => a + b, 0) / questions.length;
+            return Math.round(avgWeight * effectiveCount);
+        }
+    }
+    return 100;
+};
+
+/**
+ * Format tampilan skor sebagai (skor)/(maksimal skor), misal "3/30", "27/30", atau "30/30"
+ */
+export const formatQuizScoreWithMax = (score, maxScore, pointsEarned = null, scoringMode = 'standard') => {
+    const effectiveMax = Number(maxScore) || 100;
+    let earned;
+    if (pointsEarned !== null && pointsEarned !== undefined && !isNaN(Number(pointsEarned))) {
+        earned = Number(pointsEarned);
+    } else if (score !== null && score !== undefined && !isNaN(Number(score))) {
+        const numScore = Number(score);
+        if (scoringMode === 'weighted' && effectiveMax !== 100 && numScore > effectiveMax) {
+            earned = (numScore / 100) * effectiveMax;
+        } else {
+            earned = numScore;
+        }
+    } else {
+        earned = 0;
+    }
+    const formattedEarned = formatScoreValue(earned);
+    const formattedMax = formatScoreValue(effectiveMax);
+    return `${formattedEarned}/${formattedMax}`;
+};
+
+/**
  * Helper to determine evaluation predicate based on score:
  * - 90.01 - 100.00 : Sangat Memuaskan
  * - 80.01 - 90.00  : Memuaskan
  * - 70.01 - 80.00  : Cukup Memuaskan (atau >= 70.00)
  * - Di bawah 70.00 : Perlu Peningkatan
  */
-const getScorePredicate = (score) => {
+const getScorePredicate = (score, maxScore = 100) => {
     if (score === null || score === undefined || score === "") return null;
-    const num = Number(score);
+    let num = Number(score);
     if (isNaN(num)) return null;
+    const effectiveMax = Number(maxScore) || 100;
+    if (effectiveMax > 0 && effectiveMax !== 100 && num <= effectiveMax) {
+        num = (num / effectiveMax) * 100;
+    }
     if (num > 90.00) {
         return {
             label: "Sangat Memuaskan",
@@ -599,7 +679,10 @@ function CourseDetail() {
     useEffect(() => {
         const handleFullscreenChange = () => {
             const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-            setIsQuizFullscreen(Boolean(fsEl && inlineQuizContainerRef.current && (fsEl === inlineQuizContainerRef.current || inlineQuizContainerRef.current.contains(fsEl))));
+            setIsQuizFullscreen(Boolean(fsEl && (
+                (inlineQuizContainerRef.current && (fsEl === inlineQuizContainerRef.current || inlineQuizContainerRef.current.contains(fsEl))) ||
+                (fsEl === document.documentElement && (activeTab === 'quiz' || selectedQuiz))
+            )));
         };
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
@@ -607,7 +690,7 @@ function CourseDetail() {
             document.removeEventListener('fullscreenchange', handleFullscreenChange);
             document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
         };
-    }, []);
+    }, [activeTab, selectedQuiz]);
 
     const toggleQuizFullscreen = useCallback(() => {
         if (!inlineQuizContainerRef.current) return;
@@ -2134,6 +2217,23 @@ function CourseDetail() {
         }
         setAutoNextPrompt(null);
 
+        // Jika sedang dalam mode fullscreen, aktifkan continuous restoration & bridge ke documentElement agar browser tidak keluar fullscreen saat unmount
+        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        if (wasInFullscreen) {
+            shouldRestoreFullscreenRef.current = true;
+            try {
+                if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
+                    if (document.documentElement.requestFullscreen) {
+                        document.documentElement.requestFullscreen().catch(() => {});
+                    } else if (document.documentElement.webkitRequestFullscreen) {
+                        document.documentElement.webkitRequestFullscreen();
+                    }
+                }
+            } catch (e) {
+                console.warn('Fullscreen bridge error:', e);
+            }
+        }
+
         ensurePlayerVisible();
         setVariantItem(lesson);
 
@@ -2154,31 +2254,63 @@ function CourseDetail() {
 
     };
 
-    // ✨ Fullscreen Continuity: Pertahankan mode fullscreen saat berpindah antar materi pembelajaran
+    // ✨ Fullscreen Continuity: Pertahankan mode fullscreen saat berpindah antar materi pembelajaran atau kuis
     useEffect(() => {
-        if (shouldRestoreFullscreenRef.current && variantItem) {
-            shouldRestoreFullscreenRef.current = false;
-            // Jika elemen sebelumnya unmount dan browser keluar dari fullscreen, aktifkan kembali di container baru
-            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-                const timer = setTimeout(() => {
-                    const playerEl = videoPlayerContainerRef.current?.querySelector('.video-player-video-container') ||
-                                     videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
-                                     videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
-                                     videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
-                                     videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
-                                     videoPlayerContainerRef.current;
-                    if (playerEl) {
-                        if (playerEl.requestFullscreen) {
-                            playerEl.requestFullscreen().catch(() => {});
-                        } else if (playerEl.webkitRequestFullscreen) {
-                            playerEl.webkitRequestFullscreen().catch(() => {});
-                        }
+        if (!shouldRestoreFullscreenRef.current) return;
+
+        // 1. Jika berpindah ke Kuis (activeTab === 'quiz' atau selectedQuiz aktif)
+        if (activeTab === 'quiz' || selectedQuiz) {
+            let attempts = 0;
+            const interval = setInterval(() => {
+                attempts++;
+                const target = inlineQuizContainerRef.current;
+                const currentFs = document.fullscreenElement || document.webkitFullscreenElement;
+                if (target && shouldRestoreFullscreenRef.current) {
+                    if (currentFs === target) {
+                        shouldRestoreFullscreenRef.current = false;
+                        clearInterval(interval);
+                        return;
                     }
-                }, 200);
-                return () => clearTimeout(timer);
-            }
+                    shouldRestoreFullscreenRef.current = false;
+                    clearInterval(interval);
+                    if (target.requestFullscreen) {
+                        target.requestFullscreen().catch(() => {});
+                    } else if (target.webkitRequestFullscreen) {
+                        target.webkitRequestFullscreen();
+                    }
+                } else if (attempts >= 35) {
+                    clearInterval(interval);
+                }
+            }, 80);
+            return () => clearInterval(interval);
         }
-    }, [variantItem?.variant_item_id]);
+
+        // 2. Jika berpindah ke Materi Pembelajaran (video, pdf, scorm, pptx)
+        if (variantItem) {
+            let attempts = 0;
+            const interval = setInterval(() => {
+                attempts++;
+                const playerEl = videoPlayerContainerRef.current?.querySelector('.video-player-video-container') ||
+                                 videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
+                                 videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
+                                 videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
+                                 videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
+                                 videoPlayerContainerRef.current;
+                if (playerEl && shouldRestoreFullscreenRef.current) {
+                    shouldRestoreFullscreenRef.current = false;
+                    clearInterval(interval);
+                    if (playerEl.requestFullscreen) {
+                        playerEl.requestFullscreen().catch(() => {});
+                    } else if (playerEl.webkitRequestFullscreen) {
+                        playerEl.webkitRequestFullscreen().catch(() => {});
+                    }
+                } else if (attempts >= 35) {
+                    clearInterval(interval);
+                }
+            }, 80);
+            return () => clearInterval(interval);
+        }
+    }, [variantItem?.variant_item_id, selectedQuiz?.quiz_id, activeTab]);
 
     // Quick resume helper to jump straight to current pending lesson
 
@@ -3922,12 +4054,14 @@ function CourseDetail() {
 
     const handleQuizClose = () => {
 
-        if (document.fullscreenElement || document.webkitFullscreenElement) {
-            try {
-                if (document.exitFullscreen) document.exitFullscreen();
-                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-            } catch (e) {
-                // Ignore exit fullscreen error
+        if (!shouldRestoreFullscreenRef.current) {
+            if (document.fullscreenElement || document.webkitFullscreenElement) {
+                try {
+                    if (document.exitFullscreen) document.exitFullscreen();
+                    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+                } catch (e) {
+                    // Ignore exit fullscreen error
+                }
             }
         }
 
@@ -3990,7 +4124,24 @@ function CourseDetail() {
     const ensurePlayerVisible = useCallback(() => {
         let switched = false;
         if (activeTab === 'quiz') {
-            handleQuizClose();
+            if (!shouldRestoreFullscreenRef.current) {
+                handleQuizClose();
+            } else {
+                setQuizShow(false);
+                setSelectedQuiz(null);
+                setCurrentQuestionIndex(0);
+                setQuizAnswers({});
+                setTimeRemaining(60);
+                setIsQuizActive(false);
+                setQuizStartTime(null);
+                setShowQuizResult(false);
+                setQuizResult(null);
+                setIsTimeExpired(false);
+                if (quizTimerRef.current) {
+                    clearInterval(quizTimerRef.current);
+                    quizTimerRef.current = null;
+                }
+            }
             switched = true;
         }
         if (selectedGame) {
@@ -4023,6 +4174,31 @@ function CourseDetail() {
         }
         setAutoNextPrompt(null);
 
+        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
+            document.fullscreenElement === inlineQuizContainerRef.current ||
+            inlineQuizContainerRef.current.contains(document.fullscreenElement)
+        ));
+
+        if (wasInFullscreen) {
+            shouldRestoreFullscreenRef.current = true;
+            // Hanya bridge ke documentElement jika BELUM di dalam inlineQuizContainerRef
+            // (misalnya saat berpindah dari video/pdf ke kuis)
+            if (!isAlreadyInQuizFullscreen) {
+                try {
+                    if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
+                        if (document.documentElement.requestFullscreen) {
+                            document.documentElement.requestFullscreen().catch(() => {});
+                        } else if (document.documentElement.webkitRequestFullscreen) {
+                            document.documentElement.webkitRequestFullscreen();
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Fullscreen bridge error:', e);
+                }
+            }
+        }
+
         try {
 
             // Fetch full quiz details with questions and choices
@@ -4041,6 +4217,10 @@ function CourseDetail() {
                 can_attempt: fullQuizData.can_attempt !== undefined ? fullQuizData.can_attempt : (quiz.can_attempt !== undefined ? quiz.can_attempt : true),
                 today_attempts: fullQuizData.today_attempts !== undefined ? fullQuizData.today_attempts : (quiz.today_attempts || 0),
                 best_score: fullQuizData.best_score !== undefined ? fullQuizData.best_score : (quiz.best_score || 0),
+                points_earned: fullQuizData.points_earned !== undefined ? fullQuizData.points_earned : (quiz.points_earned !== undefined ? quiz.points_earned : quiz.best_points_earned),
+                best_points_earned: fullQuizData.best_points_earned !== undefined ? fullQuizData.best_points_earned : (quiz.best_points_earned !== undefined ? quiz.best_points_earned : quiz.points_earned),
+                max_possible_points: fullQuizData.max_possible_points !== undefined ? fullQuizData.max_possible_points : quiz.max_possible_points,
+                scoring_mode: fullQuizData.scoring_mode || quiz.scoring_mode || 'standard',
                 is_passed: fullQuizData.is_passed !== undefined ? fullQuizData.is_passed : Boolean(quiz.is_passed)
             };
 
@@ -4215,26 +4395,61 @@ function CourseDetail() {
             autoNextTimerRef.current = null;
         }
 
-        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-        if (wasInFullscreen) {
-            shouldRestoreFullscreenRef.current = true;
-        }
-
         const itemToPlay = targetItemParam || autoNextPrompt?.nextItem;
         setAutoNextPrompt(null);
 
         if (!itemToPlay) return;
 
-        // Pastikan player kolom terlihat di viewport
-        ensurePlayerVisible();
+        const isTargetQuiz = Boolean(itemToPlay.isQuiz || itemToPlay.quiz_id || itemToPlay.isPostTest);
+        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
+            document.fullscreenElement === inlineQuizContainerRef.current ||
+            inlineQuizContainerRef.current.contains(document.fullscreenElement)
+        ));
 
-        // 1. Jika lanjut ke Sertifikat Kelulusan
+        if (wasInFullscreen) {
+            shouldRestoreFullscreenRef.current = true;
+            // Hanya bridge ke documentElement jika target berganti container
+            // (jangan bridge jika dari kuis ke kuis karena kontainer sudah inlineQuizContainerRef)
+            if (!(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)) {
+                try {
+                    if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
+                        if (document.documentElement.requestFullscreen) {
+                            document.documentElement.requestFullscreen().catch(() => {});
+                        } else if (document.documentElement.webkitRequestFullscreen) {
+                            document.documentElement.webkitRequestFullscreen();
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Fullscreen bridge error in confirmAutoNext:', e);
+                }
+            }
+        }
+
+        // 1. Jika lanjut ke Kuis Reguler Kurikulum
+        if (itemToPlay.isQuiz || itemToPlay.quiz_id) {
+            const targetQuizId = String(itemToPlay.quiz_id || '');
+            const matchedQuiz = (quizzes || []).find(q =>
+                String(q.quiz_id || q.id) === targetQuizId
+            ) || { quiz_id: itemToPlay.quiz_id, title: itemToPlay.title };
+
+            handleQuizShow(matchedQuiz);
+            return;
+        }
+
+        // 2. Jika lanjut ke Post-Test
+        if (itemToPlay.isPostTest) {
+            handleStartPosttest();
+            return;
+        }
+
+        // 3. Jika lanjut ke Sertifikat Kelulusan
         if (itemToPlay.isCertificate) {
             setActiveTab('certificate');
             return;
         }
 
-        // 1.5 Jika lanjut ke Gamifikasi
+        // 4. Jika lanjut ke Gamifikasi
         if (itemToPlay.isGamification) {
             setActiveTab('gamification');
             const gamificationTabBtn = document.querySelector('#gamification-tab');
@@ -4247,29 +4462,14 @@ function CourseDetail() {
             return;
         }
 
-        // 2. Jika lanjut ke Post-Test
-        if (itemToPlay.isPostTest) {
-            handleStartPosttest();
-            return;
+        // 5. Jika lanjut ke Pelajaran Biasa (Video / SCORM / File)
+        ensurePlayerVisible();
+        if (activeTab === 'quiz') {
+            setActiveTab('lectures');
+            setShowQuizResult(false);
+            setSelectedQuiz(null);
         }
-
-        // 3. Jika lanjut ke Kuis Reguler Kurikulum
-        if (itemToPlay.isQuiz || itemToPlay.quiz_id) {
-            const targetQuizId = String(itemToPlay.quiz_id || '');
-            const matchedQuiz = (quizzes || []).find(q =>
-                String(q.quiz_id || q.id) === targetQuizId
-            ) || { quiz_id: itemToPlay.quiz_id, title: itemToPlay.title };
-
-            handleQuizShow(matchedQuiz);
-        } else {
-            // 4. Jika lanjut ke Pelajaran Biasa (Video / SCORM / File)
-            if (activeTab === 'quiz') {
-                setActiveTab('lectures');
-                setShowQuizResult(false);
-                setSelectedQuiz(null);
-            }
-            handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, true);
-        }
+        handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, true);
     }, [autoNextPrompt, ensurePlayerVisible, quizzes, activeTab, handleQuizShow, handleStartPosttest]);
 
     // Memulai hitungan mundur jeda auto-next
@@ -5138,10 +5338,17 @@ function CourseDetail() {
                         today_attempts: response.data.today_attempts,
                         can_attempt: response.data.can_attempt,
                         best_score: Math.max((prev?.best_score || selectedQuiz?.best_score || 0), response.data.score),
+                        points_earned: response.data.points_earned !== undefined ? response.data.points_earned : (prev?.points_earned || selectedQuiz?.points_earned),
+                        best_points_earned: Math.max((prev?.best_points_earned || selectedQuiz?.best_points_earned || 0), (response.data.points_earned || 0)),
+                        max_possible_points: response.data.max_possible_points || prev?.max_possible_points || selectedQuiz?.max_possible_points,
+                        scoring_mode: response.data.scoring_mode || prev?.scoring_mode || selectedQuiz?.scoring_mode,
                         is_passed: response.data.passed || prev?.is_passed || selectedQuiz.is_passed,
                         has_pre_test: finalAttemptType === 'pre_test' ? true : (prev?.has_pre_test || selectedQuiz.has_pre_test),
+                        pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : (prev?.pre_test_score || selectedQuiz.pre_test_score),
+                        pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : (prev?.pre_test_points_earned || selectedQuiz.pre_test_points_earned),
                         has_post_test: finalAttemptType === 'post_test' ? true : (prev?.has_post_test || selectedQuiz.has_post_test),
                         post_test_score: finalAttemptType === 'post_test' ? response.data.score : (prev?.post_test_score || selectedQuiz.post_test_score),
+                        post_test_points_earned: finalAttemptType === 'post_test' ? response.data.points_earned : (prev?.post_test_points_earned || selectedQuiz.post_test_points_earned),
                         current_mode: finalAttemptType === 'post_test' ? 'completed' : (finalAttemptType === 'pre_test' ? 'post_test' : prev?.current_mode || selectedQuiz.current_mode),
                     }));
                 }
@@ -5154,10 +5361,17 @@ function CourseDetail() {
                             today_attempts: response.data.today_attempts,
                             can_attempt: response.data.can_attempt,
                             best_score: Math.max(q.best_score || 0, response.data.score),
+                            points_earned: response.data.points_earned !== undefined ? response.data.points_earned : q.points_earned,
+                            best_points_earned: Math.max(q.best_points_earned || 0, response.data.points_earned || 0),
+                            max_possible_points: response.data.max_possible_points || q.max_possible_points,
+                            scoring_mode: response.data.scoring_mode || q.scoring_mode,
                             is_passed: response.data.passed || q.is_passed,
                             has_pre_test: finalAttemptType === 'pre_test' ? true : q.has_pre_test,
+                            pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : q.pre_test_score,
+                            pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : q.pre_test_points_earned,
                             has_post_test: finalAttemptType === 'post_test' ? true : q.has_post_test,
                             post_test_score: finalAttemptType === 'post_test' ? response.data.score : q.post_test_score,
+                            post_test_points_earned: finalAttemptType === 'post_test' ? response.data.points_earned : q.post_test_points_earned,
                             current_mode: finalAttemptType === 'post_test' ? 'completed' : (finalAttemptType === 'pre_test' ? 'post_test' : q.current_mode),
                         };
                     }
@@ -5316,10 +5530,17 @@ function CourseDetail() {
                         today_attempts: response.data.today_attempts,
                         can_attempt: response.data.can_attempt,
                         best_score: Math.max((prev?.best_score || selectedQuiz?.best_score || 0), response.data.score),
+                        points_earned: response.data.points_earned !== undefined ? response.data.points_earned : (prev?.points_earned || selectedQuiz?.points_earned),
+                        best_points_earned: Math.max((prev?.best_points_earned || selectedQuiz?.best_points_earned || 0), (response.data.points_earned || 0)),
+                        max_possible_points: response.data.max_possible_points || prev?.max_possible_points || selectedQuiz?.max_possible_points,
+                        scoring_mode: response.data.scoring_mode || prev?.scoring_mode || selectedQuiz?.scoring_mode,
                         is_passed: response.data.passed || prev?.is_passed || selectedQuiz.is_passed,
                         has_pre_test: finalAttemptType === 'pre_test' ? true : (prev?.has_pre_test || selectedQuiz.has_pre_test),
+                        pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : (prev?.pre_test_score || selectedQuiz.pre_test_score),
+                        pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : (prev?.pre_test_points_earned || selectedQuiz.pre_test_points_earned),
                         has_post_test: finalAttemptType === 'post_test' ? true : (prev?.has_post_test || selectedQuiz.has_post_test),
                         post_test_score: finalAttemptType === 'post_test' ? response.data.score : (prev?.post_test_score || selectedQuiz.post_test_score),
+                        post_test_points_earned: finalAttemptType === 'post_test' ? response.data.points_earned : (prev?.post_test_points_earned || selectedQuiz.post_test_points_earned),
                         current_mode: finalAttemptType === 'post_test' ? 'completed' : (finalAttemptType === 'pre_test' ? 'post_test' : prev?.current_mode || selectedQuiz.current_mode),
                     }));
                 }
@@ -5332,10 +5553,17 @@ function CourseDetail() {
                             today_attempts: response.data.today_attempts,
                             can_attempt: response.data.can_attempt,
                             best_score: Math.max(q.best_score || 0, response.data.score),
+                            points_earned: response.data.points_earned !== undefined ? response.data.points_earned : q.points_earned,
+                            best_points_earned: Math.max(q.best_points_earned || 0, response.data.points_earned || 0),
+                            max_possible_points: response.data.max_possible_points || q.max_possible_points,
+                            scoring_mode: response.data.scoring_mode || q.scoring_mode,
                             is_passed: response.data.passed || q.is_passed,
                             has_pre_test: finalAttemptType === 'pre_test' ? true : q.has_pre_test,
+                            pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : q.pre_test_score,
+                            pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : q.pre_test_points_earned,
                             has_post_test: finalAttemptType === 'post_test' ? true : q.has_post_test,
                             post_test_score: finalAttemptType === 'post_test' ? response.data.score : q.post_test_score,
+                            post_test_points_earned: finalAttemptType === 'post_test' ? response.data.points_earned : q.post_test_points_earned,
                             current_mode: finalAttemptType === 'post_test' ? 'completed' : (finalAttemptType === 'pre_test' ? 'post_test' : q.current_mode),
                         };
                     }
@@ -9760,7 +9988,15 @@ function CourseDetail() {
 
                                                                         <div className="quiz-info-card">
                                                                             <i className={`fas ${isPreTest ? 'fa-check text-success' : 'fa-trophy text-amber'}`}></i>
-                                                                            <span className="info-number">{isPreTest ? "Bebas" : (selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70)}</span>
+                                                                            <span className="info-number">
+                                                                                {isPreTest ? "Bebas" : (() => {
+                                                                                    const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                    const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                    return qMax !== 100
+                                                                                        ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}`
+                                                                                        : formatScoreValue(pScore);
+                                                                                })()}
+                                                                            </span>
                                                                             <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "Skor Minimal Lulus"}</span>
                                                                         </div>
 
@@ -9818,7 +10054,7 @@ function CourseDetail() {
                                                                             </li>
 
                                                                             {selectedQuiz.scoring_mode === 'weighted' && (
-                                                                                <li><strong>Mode Penilaian:</strong> Berbobot (tiap pilihan jawaban memiliki bobot poin tertentu)</li>
+                                                                                <li><strong>Mode Penilaian:</strong> Berbobot (tiap pilihan jawaban memiliki bobot poin tertentu, total skor maksimal: <strong>{formatScoreValue(getQuizMaxScore(selectedQuiz))}</strong>)</li>
                                                                             )}
 
                                                                             {isPreTest ? (
@@ -9841,11 +10077,19 @@ function CourseDetail() {
 
                                                                                     <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Post-test.</li>
 
-                                                                                    <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{formatScoreValue(selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70)}</strong>).</li>
+                                                                                    <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{(() => {
+                                                                                        const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                        const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                        return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                    })()}</strong>).</li>
                                                                                 </>
                                                                             ) : (
                                                                                 <>
-                                                                                    <li>Anda memerlukan skor minimal <strong>{formatScoreValue(selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70)}</strong> untuk lulus kuis ini</li>
+                                                                                    <li>Anda memerlukan skor minimal <strong>{(() => {
+                                                                                        const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                        const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                        return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                    })()}</strong> untuk lulus kuis ini</li>
 
                                                                                     <li>Anda dapat mencoba kuis ini maksimal 3 kali per hari</li>
 
@@ -9875,12 +10119,12 @@ function CourseDetail() {
                                                                             (isPreTest && selectedQuiz.has_pre_test) ? (
                                                                                 <button className="btn btn-secondary btn-sm" disabled>
                                                                                     <i className="fas fa-lock me-1"></i>
-                                                                                    Pre-test Sudah Selesai (Nilai: {formatScoreValue(selectedQuiz.pre_test_score || 0)})
+                                                                                    Pre-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.pre_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.pre_test_points_earned, selectedQuiz.scoring_mode)})
                                                                                 </button>
                                                                             ) : (isPostTest && selectedQuiz.has_post_test) ? (
                                                                                 <button className="btn btn-secondary btn-sm" disabled>
                                                                                     <i className="fas fa-lock me-1"></i>
-                                                                                    Post-test Sudah Selesai (Nilai: {formatScoreValue(selectedQuiz.post_test_score || 0)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score)?.label}` : '')})
+                                                                                    Post-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.post_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.post_test_points_earned, selectedQuiz.scoring_mode)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score, getQuizMaxScore(selectedQuiz))?.label}` : '')})
                                                                                 </button>
                                                                             ) : (isPostTest && !canTakePostTest) ? (
                                                                                 <div className="d-flex flex-column align-items-end gap-1">
@@ -9959,6 +10203,21 @@ function CourseDetail() {
 
                                                         <div className="quiz-active-screen-inline">
 
+                                                            {/* ✨ Progress Bar Waktu Pengerjaan (Merah Tipis) di Atas Progress Bar Soal */}
+                                                            {selectedQuiz.duration_minutes > 0 && (
+                                                                <div
+                                                                    className="quiz-time-progress-bar"
+                                                                    title={`Sisa Waktu: ${Math.floor(timeRemaining / 60)}:${(timeRemaining % 60).toString().padStart(2, "0")}`}
+                                                                >
+                                                                    <div
+                                                                        className="quiz-time-progress-fill"
+                                                                        style={{
+                                                                            width: `${Math.max(0, Math.min(100, (timeRemaining / ((Number(selectedQuiz.duration_minutes) || 15) * 60)) * 100))}%`
+                                                                        }}
+                                                                    ></div>
+                                                                </div>
+                                                            )}
+
                                                             <div className="quiz-question-progress-bar">
 
                                                                 <div
@@ -9980,6 +10239,18 @@ function CourseDetail() {
                                                                         Pertanyaan {currentQuestionIndex + 1} dari {selectedQuiz.questions?.length || 0}
 
                                                                     </div>
+
+                                                                    {selectedQuiz.scoring_mode === 'weighted' && (() => {
+                                                                        const currentQ = selectedQuiz.questions?.[currentQuestionIndex];
+                                                                        const choices = currentQ?.choices || [];
+                                                                        const weights = choices.map(c => Number(c.point_weight || 0));
+                                                                        const maxQWeight = weights.length > 0 ? Math.max(...weights) : 0;
+                                                                        return maxQWeight > 0 ? (
+                                                                            <span className="badge bg-amber-subtle text-amber border border-amber-subtle px-2 py-0.5 rounded-pill small" style={{ fontSize: '11px' }}>
+                                                                                <i className="fas fa-star me-1"></i>Maks. {formatScoreValue(maxQWeight)} Poin
+                                                                            </span>
+                                                                        ) : null;
+                                                                    })()}
 
                                                                     <div className="quiz-timer">
 
@@ -10456,7 +10727,11 @@ function CourseDetail() {
 
                                                                                         ? "Anda telah berhasil lulus kuis ini dengan baik!"
 
-                                                                                        : `Anda membutuhkan skor minimal ${selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
+                                                                                        : `Anda membutuhkan skor minimal ${(() => {
+                                                                                            const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                            const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                            return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                        })()} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
                                                                         </p>
                                                                     </div>
 
@@ -10465,16 +10740,26 @@ function CourseDetail() {
                                                                             <i className="fas fa-award text-amber"></i>
                                                                             <span className="stat-label">Skor Akhir</span>
                                                                             <span className={`stat-number ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
-                                                                                {typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}
+                                                                                {formatQuizScoreWithMax(
+                                                                                    quizResult.score,
+                                                                                    quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                    quizResult.points_earned,
+                                                                                    selectedQuiz.scoring_mode
+                                                                                )}
                                                                             </span>
                                                                         </div>
 
-                                                                        {selectedQuiz.scoring_mode === 'weighted' && quizResult.points_earned !== undefined && quizResult.points_earned !== null ? (
+                                                                        {selectedQuiz.scoring_mode === 'weighted' && (quizResult.points_earned !== undefined || quizResult.score !== undefined) ? (
                                                                             <div className="result-stat-card">
                                                                                 <i className="fas fa-star text-amber"></i>
                                                                                 <span className="stat-label">Total Poin</span>
                                                                                 <span className="stat-number">
-                                                                                    {quizResult.points_earned} / {quizResult.max_possible_points}
+                                                                                    {formatQuizScoreWithMax(
+                                                                                        quizResult.score,
+                                                                                        quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                        quizResult.points_earned,
+                                                                                        selectedQuiz.scoring_mode
+                                                                                    )}
                                                                                 </span>
                                                                             </div>
                                                                         ) : (
@@ -10529,7 +10814,7 @@ function CourseDetail() {
 
                                                                     {/* Lencana Predikat Kelulusan (Post-Test / Evaluasi Kuis) */}
                                                                     {!isPreTest && (() => {
-                                                                        const pred = getScorePredicate(quizResult.score);
+                                                                        const pred = getScorePredicate(quizResult.score, quizResult.max_possible_points || getQuizMaxScore(selectedQuiz));
                                                                         if (!pred) return null;
                                                                         return (
                                                                             <div className={`quiz-predicate-feedback-card p-3 my-2 rounded-3 border ${pred.badgeClass} shadow-xs`}>
@@ -10555,7 +10840,12 @@ function CourseDetail() {
                                                                                     <div className="predicate-score-pill text-center px-3 py-1.5 rounded-2 border bg-white shadow-2xs">
                                                                                         <small className="text-muted d-block" style={{ fontSize: '10px', fontWeight: 600 }}>SKOR AKHIR</small>
                                                                                         <strong className="fs-6 fw-bold text-slate-800">
-                                                                                            {typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}
+                                                                                            {formatQuizScoreWithMax(
+                                                                                                quizResult.score,
+                                                                                                quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                                quizResult.points_earned,
+                                                                                                selectedQuiz.scoring_mode
+                                                                                            )}
                                                                                         </strong>
                                                                                     </div>
                                                                                 </div>
@@ -10658,7 +10948,16 @@ function CourseDetail() {
 
                                                                                         ? "Nilai sempurna! Lanjutkan dengan kuis berikutnya atau review materi."
 
-                                                                                        : `Anda mendapat skor ${typeof quizResult.score === 'number' ? formatScoreValue(quizResult.score) : quizResult.score}. Coba lagi untuk mencapai skor lulus minimal ${selectedQuiz.passing_score !== undefined ? formatScoreValue(selectedQuiz.passing_score) : 70}.`}
+                                                                                        : `Anda mendapat skor ${formatQuizScoreWithMax(
+                                                                                            quizResult.score,
+                                                                                            quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                            quizResult.points_earned,
+                                                                                            selectedQuiz.scoring_mode
+                                                                                        )}. Coba lagi untuk mencapai skor lulus minimal ${(() => {
+                                                                                            const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                            const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                            return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                        })()}.`}
 
                                                                         </p>
 

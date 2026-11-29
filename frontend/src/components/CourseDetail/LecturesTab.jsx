@@ -16,6 +16,82 @@ const formatScoreValue = (val) => {
     return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1');
 };
 
+/**
+ * Menghitung skor maksimal kuis:
+ * - Jika weighted mode: total dari bobot pilihan jawaban tertinggi di setiap soal
+ * - Jika ada max_possible_points dari backend: gunakan nilai tersebut
+ * - Default: 100
+ */
+export const getQuizMaxScore = (quiz) => {
+    if (!quiz) return 100;
+
+    // Hitung jumlah soal riil yang disajikan ke peserta (jika ada bank soal)
+    let displayCount = 0;
+    if (quiz.display_question_count !== undefined && quiz.display_question_count !== null && Number(quiz.display_question_count) > 0) {
+        displayCount = Number(quiz.display_question_count);
+    } else if (quiz.question_display_count !== undefined && quiz.question_display_count !== null && Number(quiz.question_display_count) > 0) {
+        displayCount = Number(quiz.question_display_count);
+    } else if (Array.isArray(quiz.blueprint_rules) && quiz.blueprint_rules.length > 0) {
+        displayCount = quiz.blueprint_rules.reduce((acc, r) => {
+            if (!r || typeof r !== 'object') return acc;
+            const count = Number(r.question_count) || (Number(r.end_num) - Number(r.start_num) + 1) || 0;
+            return acc + (count > 0 ? count : 0);
+        }, 0);
+    }
+
+    // 1. Jika ada max_possible_points dari backend atau attempt, gunakan nilai tersebut secara langsung
+    if (quiz.max_possible_points !== undefined && quiz.max_possible_points !== null && Number(quiz.max_possible_points) > 0) {
+        return Number(quiz.max_possible_points);
+    }
+
+    // 2. Hitung dari array questions jika ada
+    const questions = quiz.questions || [];
+    if (questions.length > 0) {
+        const weights = [];
+        let hasCustomWeights = false;
+        questions.forEach(q => {
+            const choices = q.choices || [];
+            if (choices.length > 0) {
+                const cWeights = choices.map(c => Number(c.point_weight || 0));
+                const maxWeight = Math.max(...cWeights);
+                if (maxWeight > 0) hasCustomWeights = true;
+                weights.push(maxWeight > 0 ? maxWeight : 1);
+            } else {
+                weights.push(1);
+            }
+        });
+        if (quiz.scoring_mode === 'weighted' || hasCustomWeights) {
+            const effectiveCount = (displayCount > 0 && displayCount < questions.length) ? displayCount : questions.length;
+            const avgWeight = weights.reduce((a, b) => a + b, 0) / questions.length;
+            return Math.round(avgWeight * effectiveCount);
+        }
+    }
+    return 100;
+};
+
+/**
+ * Format tampilan skor sebagai (skor)/(maksimal skor), misal "3/30", "27/30", atau "30/30"
+ */
+export const formatQuizScoreWithMax = (score, maxScore, pointsEarned = null, scoringMode = 'standard') => {
+    const effectiveMax = Number(maxScore) || 100;
+    let earned;
+    if (pointsEarned !== null && pointsEarned !== undefined && !isNaN(Number(pointsEarned))) {
+        earned = Number(pointsEarned);
+    } else if (score !== null && score !== undefined && !isNaN(Number(score))) {
+        const numScore = Number(score);
+        if (scoringMode === 'weighted' && effectiveMax !== 100 && numScore > effectiveMax) {
+            earned = (numScore / 100) * effectiveMax;
+        } else {
+            earned = numScore;
+        }
+    } else {
+        earned = 0;
+    }
+    const formattedEarned = formatScoreValue(earned);
+    const formattedMax = formatScoreValue(effectiveMax);
+    return `${formattedEarned}/${formattedMax}`;
+};
+
 const LecturesTab = ({
     course,
     enrollmentId,
@@ -1769,7 +1845,7 @@ const LecturesTab = ({
                                                 <div className="lesson-actions ms-auto flex-shrink-0 text-end">
                                                     {hasCompletedPretest ? (
                                                         <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
-                                                            <i className="fas fa-check me-1"></i>Selesai (Skor: {Number(prePostQuiz?.pre_test_score || 0).toFixed(1).replace(/\.0$/, '')})
+                                                            <i className="fas fa-check me-1"></i>Selesai (Skor: {formatQuizScoreWithMax(prePostQuiz?.pre_test_score || 0, getQuizMaxScore(prePostQuiz), prePostQuiz?.pre_test_points_earned, prePostQuiz?.scoring_mode)})
                                                         </span>
                                                     ) : lessonLockStatus.locked ? (
                                                         <span className="badge bg-light text-muted border px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
@@ -1824,14 +1900,22 @@ const LecturesTab = ({
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
                                                         <span>{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Evaluasi</span>
                                                         <span>&bull;</span>
-                                                        <span>Skor Minimal: {prePostQuiz?.passing_score !== undefined ? formatScoreValue(prePostQuiz.passing_score) : 70}</span>
+                                                        <span>
+                                                            Skor Minimal: {(() => {
+                                                                const qMax = getQuizMaxScore(prePostQuiz);
+                                                                const pScore = prePostQuiz?.passing_score !== undefined ? prePostQuiz.passing_score : 70;
+                                                                return qMax !== 100 
+                                                                    ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` 
+                                                                    : formatScoreValue(pScore);
+                                                            })()}
+                                                        </span>
                                                     </div>
                                                 </div>
 
                                                 <div className="lesson-actions ms-auto flex-shrink-0 text-end">
                                                     {hasCompletedPosttest ? (
                                                         <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
-                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {Number(prePostQuiz?.post_test_score || 0).toFixed(1).replace(/\.0$/, '')})
+                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {formatQuizScoreWithMax(prePostQuiz?.post_test_score || 0, getQuizMaxScore(prePostQuiz), prePostQuiz?.post_test_points_earned, prePostQuiz?.scoring_mode)})
                                                         </span>
                                                     ) : lessonLockStatus.locked ? (
                                                         <span className="badge bg-light text-muted border px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
@@ -1886,14 +1970,45 @@ const LecturesTab = ({
                                                     <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
                                                         <span>{getQuizDisplayQuestionCount(matchedQuiz || l.quiz_detail || l.quiz)} Pertanyaan</span>
                                                         <span>&bull;</span>
-                                                        <span>Skor Minimal: {matchedQuiz?.passing_score !== undefined ? formatScoreValue(matchedQuiz.passing_score) : 70}</span>
+                                                        <span>
+                                                            Skor Minimal: {(() => {
+                                                                const qObj = matchedQuiz || l.quiz_detail || l.quiz;
+                                                                const qMax = getQuizMaxScore(qObj);
+                                                                const pScore = qObj?.passing_score !== undefined ? qObj.passing_score : 70;
+                                                                return qMax !== 100 
+                                                                    ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` 
+                                                                    : formatScoreValue(pScore);
+                                                            })()}
+                                                        </span>
                                                     </div>
                                                 </div>
 
                                                 <div className="lesson-actions ms-auto flex-shrink-0 text-end">
                                                     {isQuizPassed ? (
                                                         <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
-                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {formatScoreValue(matchedQuiz?.best_score || 0)})
+                                                            <i className="fas fa-check me-1"></i>Lulus (Skor: {(() => {
+                                                                const qObj = matchedQuiz || l.quiz_detail || l.quiz;
+                                                                const qMax = getQuizMaxScore(qObj);
+                                                                return formatQuizScoreWithMax(
+                                                                    qObj?.best_score || 0,
+                                                                    qMax,
+                                                                    qObj?.points_earned !== undefined ? qObj.points_earned : qObj?.best_points_earned,
+                                                                    qObj?.scoring_mode
+                                                                );
+                                                            })()})
+                                                        </span>
+                                                    ) : (matchedQuiz?.today_attempts > 0 || matchedQuiz?.best_score > 0) && !isQuizPassed ? (
+                                                        <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
+                                                            <i className="fas fa-times me-1"></i>Belum Lulus (Skor: {(() => {
+                                                                const qObj = matchedQuiz || l.quiz_detail || l.quiz;
+                                                                const qMax = getQuizMaxScore(qObj);
+                                                                return formatQuizScoreWithMax(
+                                                                    qObj?.best_score || 0,
+                                                                    qMax,
+                                                                    qObj?.points_earned !== undefined ? qObj.points_earned : qObj?.best_points_earned,
+                                                                    qObj?.scoring_mode
+                                                                );
+                                                            })()})
                                                         </span>
                                                     ) : lessonLockStatus.locked ? (
                                                         <span className="badge bg-light text-muted border px-2 py-1 text-nowrap" style={{ fontSize: '11px' }}>
