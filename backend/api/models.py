@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import zipfile
 import datetime
@@ -3307,6 +3308,7 @@ class SearchAnalytics(models.Model):
     """
     Track search queries to identify trending/popular searches.
     Helps understand what courses/content users are looking for.
+    Includes anti-gibberish validation and quality filtering.
     """
     query = models.CharField(max_length=255, unique=True, db_index=True)
     search_count = models.IntegerField(default=1)
@@ -3323,14 +3325,86 @@ class SearchAnalytics(models.Model):
     
     def __str__(self):
         return f"{self.query} ({self.search_count} searches)"
+
+    @classmethod
+    def is_valid_query(cls, query):
+        """
+        Validates whether a search query is meaningful and suitable for trending searches.
+        Filters out gibberish, keyboard mash, spam keystrokes, and playful test inputs.
+        """
+        if not query or not isinstance(query, str):
+            return False
+        
+        q = query.strip()
+        
+        # 1. Allowed known government / LMS acronyms (valid even if short or without vowels)
+        ALLOWED_ACRONYMS = {
+            'asn', 'dpd', 'dpr', 'mpr', 'sdm', 'pns', 'bpk', 'kpk', 
+            'lms', 'ppk', 'bkn', 'tik', 'it', 'hrd', 'ai', 'kpu', 'ri',
+            'lan', 'menpan', 'bappenas', 'uu', 'pp', 'perpres', 'perban'
+        }
+        
+        lower_q = q.lower()
+        if lower_q in ALLOWED_ACRONYMS:
+            return True
+            
+        # 2. Length check: between 3 and 50 characters
+        if len(q) < 3 or len(q) > 50:
+            return False
+            
+        # 3. Must contain alphabetical characters (reject purely numbers/symbols like '12345' or '???')
+        if not re.search(r'[a-zA-Z]', q):
+            return False
+            
+        # 4. Only allow letters, numbers, spaces, hyphens, ampersands, and apostrophes
+        if not re.match(r"^[a-zA-Z0-9\s\-&']+$", q):
+            return False
+            
+        # 5. Reject 3 or more consecutive identical characters (e.g., 'aaaa', 'wwww', 'teeeesss')
+        if re.search(r'(.)\1{2,}', lower_q):
+            return False
+            
+        # 6. Reject repetitive patterns like 'wkwk', 'haha', 'adawdadw'
+        if re.search(r'^(?:(.{2,4})\1{2,})$', lower_q):
+            return False
+            
+        # 7. Common keyboard mash strings (e.g. 'asdf', 'qwerty', 'adawd', 'wadw', 'zxcv', 'hjkl')
+        MASH_PATTERNS = ['asdf', 'qwerty', 'qwert', 'zxcv', 'hjkl', 'adaw', 'wadw', 'dadw', 'jklm', 'poiuy']
+        if any(mash in lower_q for mash in MASH_PATTERNS):
+            return False
+            
+        # 8. Vowel check for words: Natural Indonesian/English words must contain vowels.
+        # Split into words. Every word >= 4 characters must contain at least one vowel (a, e, i, o, u)
+        words = re.findall(r'[a-zA-Z]+', lower_q)
+        for word in words:
+            if word in ALLOWED_ACRONYMS:
+                continue
+            if len(word) >= 4 and not re.search(r'[aeiou]', word):
+                return False
+                
+        # 9. Excessively high consonant-to-vowel ratio in a long string (gibberish detector)
+        letters_only = re.sub(r'[^a-zA-Z]', '', lower_q)
+        if len(letters_only) >= 5:
+            vowels = len(re.findall(r'[aeiou]', letters_only))
+            # If less than 15% vowels in a word of 5+ letters, it's almost certainly gibberish
+            if vowels / len(letters_only) < 0.15:
+                return False
+                
+        return True
     
     @classmethod
-    def track_search(cls, query):
+    def track_search(cls, query, results_count=1):
         """
         Track a search query. If it already exists, increment the count.
         Otherwise, create a new entry.
+        Only tracks valid queries that yielded at least 1 course result.
         """
-        if not query or len(query.strip()) < 2:
+        # 1. Enforce results_count > 0
+        if not results_count or results_count <= 0:
+            return None
+
+        # 2. Enforce query quality validation
+        if not cls.is_valid_query(query):
             return None
         
         query = query.strip()
@@ -3347,8 +3421,36 @@ class SearchAnalytics(models.Model):
     
     @classmethod
     def get_trending(cls, limit=10):
-        """Get the top trending searches."""
-        return cls.objects.all()[:limit]
+        """
+        Get the top trending searches.
+        If database entries are fewer than limit, complements with active categories/curated defaults
+        so trending pills are always clean, relevant, and professional.
+        """
+        trending = list(cls.objects.all()[:limit])
+        
+        # If fewer than 4 trending searches, complement with active categories / curated tags
+        if len(trending) < 4:
+            existing_queries = {item.query.lower() for item in trending}
+            try:
+                from api.models import Category
+                categories = list(Category.objects.values_list('title', flat=True)[:5])
+            except Exception:
+                categories = []
+                
+            curated_defaults = [
+                "BerAKHLAK", "Design Thinking", "Integritas & Antikorupsi", 
+                "Etika Publik & Tata Kelola", "Inovasi", "Manajemen ASN"
+            ]
+            
+            for candidate in (curated_defaults + categories):
+                if candidate.lower() not in existing_queries:
+                    # Create pseudo-object with query attribute for serializer/view
+                    trending.append(type('TrendingFallback', (), {'query': candidate})())
+                    existing_queries.add(candidate.lower())
+                if len(trending) >= limit:
+                    break
+                    
+        return trending[:limit]
 
 
 # ✨ PHASE 4: Manager for SearchLog analytics queries
@@ -3363,7 +3465,8 @@ class SearchLogManager(models.Manager):
         
         cutoff_date = now() - timedelta(days=days)
         return self.filter(
-            created_at__gte=cutoff_date
+            created_at__gte=cutoff_date,
+            results_count__gt=0
         ).values('query').annotate(
             count=Count('id'),
             unique_users=Count('user', distinct=True),

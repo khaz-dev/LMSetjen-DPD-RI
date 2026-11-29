@@ -92,14 +92,15 @@ class SearchCourseAPIView(generics.ListAPIView):
         from django.db.models import Q, Case, When, IntegerField, Value
         
         results = api_models.Course.objects.filter(
-            (Q(title__icontains=query) | Q(description__icontains=query)),
+            (Q(title__icontains=query) | Q(description__icontains=query) | Q(category__title__icontains=query)),
             platform_status="Published", 
             teacher_course_status="Published",
             is_published_version=True  # [*] PHASE 4.77: Show only published copies in search
         ).annotate(
-            # Ranking: title matches = 2, description matches = 1
+            # Ranking: title matches = 3, category matches = 2, description matches = 1
             search_rank=Case(
-                When(title__icontains=query, then=Value(2)),
+                When(title__icontains=query, then=Value(3)),
+                When(category__title__icontains=query, then=Value(2)),
                 default=Value(1),
                 output_field=IntegerField()
             )
@@ -132,7 +133,8 @@ class SearchCourseAPIView(generics.ListAPIView):
         # Cache the result (PHASE 4.9 optimization)
         if search_query and len(search_query.strip()) >= 2:
             SearchCacheManager.cache_search(search_query.strip(), result, timeout=300)
-            api_models.SearchAnalytics.track_search(search_query)
+            if result.get('count', 0) > 0:
+                api_models.SearchAnalytics.track_search(search_query, results_count=result['count'])
         
         return Response(result)
     
@@ -214,16 +216,18 @@ class FullTextSearchAPIView(generics.ListAPIView):
             is_published_version=True  # [*] PHASE 4.77: Show only published copies in FTS search
         ).order_by('-rank', '-id').distinct()
         
+        results_count = queryset.count()
         # Track search in analytics
         api_models.SearchLog.log_search(
             query=query,
-            results_count=queryset.count(),
+            results_count=results_count,
             user=self.request.user if self.request.user.is_authenticated else None,
             session_id=self.request.session.session_key or ''
         )
         
-        # Also track in SearchAnalytics for trending
-        api_models.SearchAnalytics.track_search(query)
+        # Also track in SearchAnalytics for trending (only when courses found)
+        if results_count > 0:
+            api_models.SearchAnalytics.track_search(query, results_count=results_count)
         
         return queryset[:50]  # Limit to 50 results
 

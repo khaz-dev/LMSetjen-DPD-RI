@@ -205,10 +205,15 @@ class SearchCacheManager:
             cache.delete(cache_key)
         else:
             # Invalidate all search results (pattern delete)
-            # Note: Redis KEYS pattern matching is used here
-            cache.delete_many([
-                key for key in cache.keys(f"{CacheConfig.SEARCH_PREFIX}*")
-            ])
+            try:
+                if hasattr(cache, 'keys'):
+                    cache.delete_many([
+                        key for key in cache.keys(f"{CacheConfig.SEARCH_PREFIX}*")
+                    ])
+                else:
+                    cache.clear()
+            except Exception:
+                pass
 
 
 class TrendingCacheManager:
@@ -240,9 +245,15 @@ class TrendingCacheManager:
     @staticmethod
     def invalidate_trending():
         """Clear all trending cache"""
-        cache.delete_many([
-            key for key in cache.keys(f"{CacheConfig.TRENDING_PREFIX}*")
-        ])
+        try:
+            if hasattr(cache, 'keys'):
+                cache.delete_many([
+                    key for key in cache.keys(f"{CacheConfig.TRENDING_PREFIX}*")
+                ])
+            else:
+                cache.clear()
+        except Exception:
+            pass
 
 
 class DashboardCacheManager:
@@ -274,9 +285,15 @@ class DashboardCacheManager:
     @staticmethod
     def invalidate_dashboard():
         """Clear all dashboard cache"""
-        cache.delete_many([
-            key for key in cache.keys(f"{CacheConfig.DASHBOARD_PREFIX}*")
-        ])
+        try:
+            if hasattr(cache, 'keys'):
+                cache.delete_many([
+                    key for key in cache.keys(f"{CacheConfig.DASHBOARD_PREFIX}*")
+                ])
+            else:
+                cache.clear()
+        except Exception:
+            pass
 
 
 class FilterCacheManager:
@@ -315,9 +332,15 @@ class FilterCacheManager:
     @staticmethod
     def invalidate_filters():
         """Clear all filter cache"""
-        cache.delete_many([
-            key for key in cache.keys(f"{CacheConfig.FILTER_PREFIX}*")
-        ])
+        try:
+            if hasattr(cache, 'keys'):
+                cache.delete_many([
+                    key for key in cache.keys(f"{CacheConfig.FILTER_PREFIX}*")
+                ])
+            else:
+                cache.clear()
+        except Exception:
+            pass
 
 
 # Cache invalidation signals
