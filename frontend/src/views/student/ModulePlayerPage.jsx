@@ -42,10 +42,10 @@ const ModulePlayerPage = () => {
             h = h5pIframe.offsetHeight;
           } else if (h5pContainer && h5pContainer.offsetHeight > 50) {
             h = h5pContainer.offsetHeight;
-          } else if (doc.body) {
+          } else if (doc.body && module?.module_type === 'h5p') {
             h = doc.body.scrollHeight;
           }
-          if (h > 50) {
+          if (h > 100) {
             setContentHeight(h);
             if (isEmbedded && typeof window !== "undefined" && window.parent && window.parent !== window) {
               window.parent.postMessage({ type: "SCORM_RESIZE", height: h }, "*");
@@ -56,13 +56,78 @@ const ModulePlayerPage = () => {
     } catch (e) {
       // Cross-origin: Mengandalkan event postMessage H5P_RESIZE
     }
+  }, [isEmbedded, module]);
+
+  // ✨ Helper untuk mengukur tinggi presisi modul SCORM Articulate Storyline tanpa celah
+  const measureActualScormHeight = useCallback(() => {
+    try {
+      if (iframeRef.current && iframeRef.current.contentDocument) {
+        const doc = iframeRef.current.contentDocument;
+        const playerEl = doc.querySelector(".cs-base") ||
+          doc.getElementById("preso") ||
+          doc.getElementById("app") ||
+          doc.body;
+        if (playerEl) {
+          const rect = playerEl.getBoundingClientRect();
+          if (rect.height > 150) {
+            const h = Math.round(rect.height);
+            if (isEmbedded && typeof window !== "undefined" && window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: "SCORM_EXACT_HEIGHT", height: h }, "*");
+            }
+          }
+        }
+      }
+    } catch (e) {}
   }, [isEmbedded]);
+
+  // ✨ Memaksa player Articulate Storyline menggunakan native Scaled mode (100% width & height seperti saat Fullscreen)
+  const enforceStorylineScaledMode = useCallback(() => {
+    try {
+      if (iframeRef.current && iframeRef.current.contentWindow) {
+        const win = iframeRef.current.contentWindow;
+        if (win.globals) {
+          win.globals.scale = "Scaled";
+        }
+        if (win.DS?.frameWindow) {
+          // Paksa mode Scaled milik Storyline
+          win.DS.frameWindow.forcePlayerScaled();
+
+          // Kunci agar tidak dikembalikan ke LockedFit oleh event internal Storyline
+          win.DS.frameWindow.setScaleMode = function() {
+            this.isLockedFit = false;
+            this.isLocked = false;
+            this.isScaled = true;
+            this.playerScaleIsForced = true;
+            try {
+              win.DS.pubSub?.trigger("frame:reflow");
+              win.DS.pubSub?.trigger("frame:scale");
+            } catch (e) {}
+          };
+
+          try {
+            win.DS.pubSub?.trigger("frame:reflow");
+            win.DS.pubSub?.trigger("frame:scale");
+          } catch (e) {}
+        }
+        win.dispatchEvent(new Event("resize"));
+      }
+    } catch (e) {}
+  }, []);
 
   // ✨ Fullscreen Sync: Sinkronkan status fullscreen baik dari window parent (embedded) maupun browser native
   useEffect(() => {
     const handleMessage = (event) => {
       if (event.data?.type === "SCORM_FULLSCREEN_CHANGE") {
         setIsFullscreen(Boolean(event.data.isFullscreen));
+        setTimeout(enforceStorylineScaledMode, 60);
+      } else if (event.data?.type === "SCORM_VIEWPORT_RESIZE") {
+        try {
+          enforceStorylineScaledMode();
+          if (iframeRef.current?.contentWindow) {
+            iframeRef.current.contentWindow.dispatchEvent(new Event("resize"));
+            setTimeout(measureActualScormHeight, 100);
+          }
+        } catch (e) {}
       } else if (event.data?.type === "H5P_RESIZE" && event.data.height) {
         const h = Math.ceil(Number(event.data.height));
         if (h > 50) {
@@ -99,6 +164,7 @@ const ModulePlayerPage = () => {
     const handleNativeFsChange = () => {
       if (!isEmbedded) {
         setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+        setTimeout(enforceStorylineScaledMode, 60);
       }
     };
     document.addEventListener("fullscreenchange", handleNativeFsChange);
@@ -189,25 +255,41 @@ const ModulePlayerPage = () => {
   // Remove global 60px navbar padding & reset min-height on #root inside embedded player window
   useEffect(() => {
     document.body.classList.add("module-player-active");
-    document.body.style.setProperty("padding-top", "0px", "important");
+    document.body.style.setProperty("padding", "0px", "important");
     document.body.style.setProperty("margin", "0px", "important");
+    document.body.style.setProperty("overflow", "hidden", "important");
     if (isEmbedded) {
-      document.body.style.setProperty("min-height", "0px", "important");
-      document.body.style.setProperty("height", "auto", "important");
+      const isScorm = module?.module_type !== "h5p";
+      document.documentElement.style.setProperty("height", "100%", "important");
+      document.documentElement.style.setProperty("min-height", "100%", "important");
+      document.documentElement.style.setProperty("margin", "0px", "important");
+      document.documentElement.style.setProperty("padding", "0px", "important");
+      document.documentElement.style.setProperty("overflow", "hidden", "important");
+      document.body.style.setProperty("min-height", isScorm ? "100%" : "0px", "important");
+      document.body.style.setProperty("height", isScorm ? "100%" : "auto", "important");
       document.body.style.setProperty("background", "transparent", "important");
       const rootEl = document.getElementById("root");
       if (rootEl) {
-        rootEl.style.setProperty("min-height", "0px", "important");
-        rootEl.style.setProperty("height", "auto", "important");
+        rootEl.style.setProperty("min-height", isScorm ? "100%" : "0px", "important");
+        rootEl.style.setProperty("height", isScorm ? "100%" : "auto", "important");
+        rootEl.style.setProperty("padding", "0px", "important");
+        rootEl.style.setProperty("margin", "0px", "important");
+        rootEl.style.setProperty("overflow", "hidden", "important");
         rootEl.style.setProperty("background", "transparent", "important");
       }
     }
 
     return () => {
       document.body.classList.remove("module-player-active");
-      document.body.style.removeProperty("padding-top");
+      document.body.style.removeProperty("padding");
       document.body.style.removeProperty("margin");
+      document.body.style.removeProperty("overflow");
       if (isEmbedded) {
+        document.documentElement.style.removeProperty("height");
+        document.documentElement.style.removeProperty("min-height");
+        document.documentElement.style.removeProperty("margin");
+        document.documentElement.style.removeProperty("padding");
+        document.documentElement.style.removeProperty("overflow");
         document.body.style.removeProperty("min-height");
         document.body.style.removeProperty("height");
         document.body.style.removeProperty("background");
@@ -215,11 +297,14 @@ const ModulePlayerPage = () => {
         if (rootEl) {
           rootEl.style.removeProperty("min-height");
           rootEl.style.removeProperty("height");
+          rootEl.style.removeProperty("padding");
+          rootEl.style.removeProperty("margin");
+          rootEl.style.removeProperty("overflow");
           rootEl.style.removeProperty("background");
         }
       }
     };
-  }, [isEmbedded]);
+  }, [isEmbedded, module]);
 
   useEffect(() => {
     fetchModuleData();
@@ -641,11 +726,12 @@ const ModulePlayerPage = () => {
     <div
       ref={containerRef}
       className={`module-player-page-container position-relative d-flex flex-column ${
-        isFullscreen ? "vh-100" : isEmbedded ? "h-auto" : "vh-100"
+        isFullscreen ? "vh-100" : (isEmbedded && module?.module_type === 'h5p' ? "h-auto" : "h-100")
       } bg-white text-dark overflow-hidden`}
       style={{
-        height: isFullscreen ? "100vh" : (isEmbedded ? "auto" : "100vh"),
-        minHeight: isFullscreen ? "100vh" : (isEmbedded ? "auto" : "100vh")
+        width: "100%",
+        height: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "100vh"),
+        minHeight: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "100vh")
       }}
     >
       {/* Top Navbar: Hanya ditampilkan saat dibuka di halaman mandiri (standalone), disembunyikan saat tersemat dalam CourseDetail */}
@@ -780,16 +866,14 @@ const ModulePlayerPage = () => {
         className="position-relative bg-white"
         style={{
           width: "100%",
-          flexGrow: isFullscreen || !isEmbedded ? 1 : 0,
-          height: isFullscreen ? "100vh" : (isEmbedded && contentHeight ? `${contentHeight}px` : (isEmbedded ? "auto" : "calc(100vh - 52px)")),
-          minHeight: isFullscreen ? "100vh" : (isEmbedded && contentHeight ? `${contentHeight}px` : "auto"),
-          display: isFullscreen ? "flex" : "block",
-          flexDirection: isFullscreen ? "column" : undefined,
-          justifyContent: isFullscreen ? "center" : undefined,
-          alignItems: isFullscreen ? "center" : undefined,
+          flexGrow: 1,
+          height: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
+          minHeight: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
+          display: "block",
           overflow: "hidden",
           margin: 0,
-          padding: 0
+          padding: 0,
+          lineHeight: 0
         }}
       >
         {loading ? (
@@ -807,12 +891,13 @@ const ModulePlayerPage = () => {
             style={{
               display: "block",
               width: "100%",
-              height: isFullscreen ? "100%" : (isEmbedded && contentHeight ? `${contentHeight}px` : "100%"),
-              minHeight: isFullscreen ? "100%" : (isEmbedded && contentHeight ? `${contentHeight}px` : "auto"),
+              height: isFullscreen ? "100%" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "100%"),
+              minHeight: isFullscreen ? "100%" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "100%"),
               overflow: "hidden",
               border: 0,
               margin: 0,
-              padding: 0
+              padding: 0,
+              verticalAlign: "bottom"
             }}
             scrolling="no"
             allow="fullscreen; autoplay; unload"
@@ -829,11 +914,56 @@ const ModulePlayerPage = () => {
                       doc.documentElement.classList.remove("is-fullscreen");
                       doc.body.classList.remove("is-fullscreen");
                     }
+
+                    // Injeksi stylesheet responsif agar viewport Storyline bersih tanpa margin/scrollbar
+                    if (module?.module_type !== "h5p") {
+                      const styleId = "scorm-fullwidth-scaler-style";
+                      let styleEl = doc.getElementById(styleId);
+                      if (!styleEl) {
+                        styleEl = doc.createElement("style");
+                        styleEl.id = styleId;
+                        styleEl.innerHTML = `
+                          html, body {
+                            width: 100% !important;
+                            height: 100% !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            overflow: hidden !important;
+                            background: #ffffff !important;
+                          }
+                          #app, #preso {
+                            width: 100% !important;
+                            height: 100% !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            overflow: hidden !important;
+                          }
+                        `;
+                        doc.head.appendChild(styleEl);
+                      }
+                    }
                   }
                   iframeRef.current.contentWindow?.postMessage({
                     type: "SCORM_FULLSCREEN_CHANGE",
                     isFullscreen: Boolean(isFullscreen)
                   }, "*");
+
+                  // ✨ Terapkan mode Scaled asli Storyline agar .cs-base selalu mengisi 100% lebar & tinggi
+                  enforceStorylineScaledMode();
+                  setTimeout(enforceStorylineScaledMode, 80);
+                  setTimeout(enforceStorylineScaledMode, 250);
+                  setTimeout(enforceStorylineScaledMode, 500);
+                  setTimeout(enforceStorylineScaledMode, 1000);
+
+                  // Picu resize event & pengukuran aktual agar engine scaler SCORM segera pas mengisi 100% lebar & tinggi
+                  setTimeout(() => {
+                    try {
+                      iframeRef.current?.contentWindow?.dispatchEvent(new Event("resize"));
+                      measureActualScormHeight();
+                    } catch (e) {}
+                  }, 120);
+                  setTimeout(measureActualScormHeight, 350);
+                  setTimeout(measureActualScormHeight, 800);
                 }
               } catch (e) {
                 // ignore

@@ -19,6 +19,8 @@ const ScormPlayer = ({
   const [lessonStatus, setLessonStatus] = useState(variantItem?.is_completed ? "completed" : "incomplete");
   const [score, setScore] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(900);
+  const [exactScormHeight, setExactScormHeight] = useState(null);
   const containerRef = useRef(null);
   const iframeRef = useRef(null);
 
@@ -33,6 +35,36 @@ const ScormPlayer = ({
 
   const initialLessonCompletedRef = useRef(false);
   const hasTriggeredAutoNextRef = useRef(false);
+
+  // ✨ Pantau lebar kontainer viewport agar SCORM 1.2 (Articulate Storyline 16:9) selalu mengisi 100% lebar
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const updateWidth = () => {
+      if (containerRef.current) {
+        const w = containerRef.current.clientWidth || 900;
+        setContainerWidth(w);
+      }
+    };
+    updateWidth();
+
+    let resizeObserver;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.contentRect?.width) {
+            setContainerWidth(Math.round(entry.contentRect.width));
+          }
+        }
+      });
+      resizeObserver.observe(containerRef.current);
+    }
+    window.addEventListener("resize", updateWidth);
+
+    return () => {
+      window.removeEventListener("resize", updateWidth);
+      if (resizeObserver) resizeObserver.disconnect();
+    };
+  }, []);
 
   // ✨ Sinkronkan status fullscreen dengan browser API & teruskan ke iframe child
   useEffect(() => {
@@ -389,8 +421,14 @@ const ScormPlayer = ({
         }
       } else if (event.data?.type === 'SCORM_RESIZE' && event.data.height) {
         const h = Math.ceil(Number(event.data.height));
-        if (h > 100) {
+        // Hanya terima resize dinamis jika tinggi di atas 200px (mencegah terkunci pada default 150px iframe)
+        if (h > 200) {
           setContentHeight(h);
+        }
+      } else if (event.data?.type === 'SCORM_EXACT_HEIGHT' && event.data.height) {
+        const h = Math.ceil(Number(event.data.height));
+        if (h > 150) {
+          setExactScormHeight(h);
         }
       } else if (event.data?.type === 'SCORM_TOGGLE_FULLSCREEN') {
         toggleFullscreen();
@@ -411,11 +449,27 @@ const ScormPlayer = ({
   // Reset contentHeight when variant item changes
   useEffect(() => {
     setContentHeight(null);
+    setExactScormHeight(null);
   }, [targetVariantItemId]);
 
   const isH5p = variantItem?.file_type === 'h5p' ||
     variantItem?.learning_module_info?.module_type === 'h5p' ||
     (variantItem?.file && variantItem?.file.toLowerCase().endsWith('.h5p'));
+
+  // Modul SCORM standar Articulate Storyline (rasio display player lengkap 1020:658 / rasio ~1.55:1 proporsional penuh):
+  // Hitung tinggi proporsional presisi sesuai rasio display player Storyline agar konten tampil maksimal & proporsional
+  const calculatedScormHeight = Math.round(containerWidth * (658 / 1020));
+
+  // Teruskan dimensi kontainer ke child iframe setiap kali kontainer mengalami perubahan ukuran
+  useEffect(() => {
+    if (!isH5p && iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.postMessage({
+        type: "SCORM_VIEWPORT_RESIZE",
+        width: containerWidth,
+        height: calculatedScormHeight
+      }, "*");
+    }
+  }, [containerWidth, calculatedScormHeight, isH5p]);
 
   const moduleTypeBadge = isH5p
     ? { icon: 'fas fa-puzzle-piece', label: 'Modul H5P Interaktif', color: '#0f766e' }
@@ -543,16 +597,24 @@ const ScormPlayer = ({
         className="iframe-viewport position-relative w-100 bg-white"
         style={{
           flex: fullscreen ? 1 : '0 0 auto',
-          height: fullscreen ? 'calc(100vh - 100px)' : (contentHeight ? `${contentHeight}px` : 'auto'),
-          minHeight: fullscreen ? 'calc(100vh - 100px)' : (contentHeight ? `${contentHeight}px` : 'auto'),
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: fullscreen ? 'center' : 'flex-start',
-          alignItems: 'center',
+          width: '100%',
+          aspectRatio: (!fullscreen && !isH5p) ? '1020 / 658' : undefined,
+          height: fullscreen
+            ? 'calc(100vh - 96px)'
+            : (isH5p
+                ? (contentHeight ? `${contentHeight}px` : 'auto')
+                : `${calculatedScormHeight}px`),
+          minHeight: fullscreen
+            ? 'calc(100vh - 96px)'
+            : (isH5p
+                ? (contentHeight ? `${contentHeight}px` : '500px')
+                : `${calculatedScormHeight}px`),
+          display: 'block',
           padding: 0,
           margin: 0,
-          overflow: fullscreen ? 'auto' : 'hidden',
-          transition: 'height 0.2s ease'
+          overflow: 'hidden',
+          lineHeight: 0,
+          transition: 'height 0.15s ease'
         }}
       >
         {loading && (
@@ -572,7 +634,15 @@ const ScormPlayer = ({
             src={playerSrc}
             title={variantItem?.title || "E-Learning Player"}
             className="w-100 h-100 border-0"
-            style={{ display: "block", width: "100%", height: "100%", border: 0, margin: 0, padding: 0 }}
+            style={{
+              display: "block",
+              width: "100%",
+              height: "100%",
+              border: 0,
+              margin: 0,
+              padding: 0,
+              verticalAlign: "bottom"
+            }}
             allow="fullscreen; autoplay; unload"
             onLoad={() => {
               setLoading(false);
@@ -581,6 +651,13 @@ const ScormPlayer = ({
                 type: "SCORM_FULLSCREEN_CHANGE",
                 isFullscreen: isFs
               }, "*");
+              if (!isH5p) {
+                iframeRef.current?.contentWindow?.postMessage({
+                  type: "SCORM_VIEWPORT_RESIZE",
+                  width: containerWidth,
+                  height: calculatedScormHeight
+                }, "*");
+              }
             }}
           />
         ) : (

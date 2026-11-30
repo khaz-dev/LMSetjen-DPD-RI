@@ -25,6 +25,11 @@ const formatScoreValue = (val) => {
 export const getQuizMaxScore = (quiz) => {
     if (!quiz) return 100;
 
+    // ✨ Kuis standar (non-weighted) selalu memiliki nilai maksimal 100
+    if (quiz.scoring_mode && quiz.scoring_mode !== 'weighted') {
+        return 100;
+    }
+
     // Hitung jumlah soal riil yang disajikan ke peserta (jika ada bank soal)
     let displayCount = 0;
     if (quiz.display_question_count !== undefined && quiz.display_question_count !== null && Number(quiz.display_question_count) > 0) {
@@ -73,13 +78,17 @@ export const getQuizMaxScore = (quiz) => {
  * Format tampilan skor sebagai (skor)/(maksimal skor), misal "3/30", "27/30", atau "30/30"
  */
 export const formatQuizScoreWithMax = (score, maxScore, pointsEarned = null, scoringMode = 'standard') => {
+    if (scoringMode !== 'weighted') {
+        const numScore = Number(score) || 0;
+        return `${formatScoreValue(numScore)}/100`;
+    }
     const effectiveMax = Number(maxScore) || 100;
     let earned;
     if (pointsEarned !== null && pointsEarned !== undefined && !isNaN(Number(pointsEarned))) {
         earned = Number(pointsEarned);
     } else if (score !== null && score !== undefined && !isNaN(Number(score))) {
         const numScore = Number(score);
-        if (scoringMode === 'weighted' && effectiveMax !== 100 && numScore > effectiveMax) {
+        if (effectiveMax !== 100 && numScore > effectiveMax) {
             earned = (numScore / 100) * effectiveMax;
         } else {
             earned = numScore;
@@ -1904,9 +1913,9 @@ const LecturesTab = ({
                                                             Skor Minimal: {(() => {
                                                                 const qMax = getQuizMaxScore(prePostQuiz);
                                                                 const pScore = prePostQuiz?.passing_score !== undefined ? prePostQuiz.passing_score : 70;
-                                                                return qMax !== 100 
+                                                                return prePostQuiz?.scoring_mode === 'weighted' && qMax !== 100 
                                                                     ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` 
-                                                                    : formatScoreValue(pScore);
+                                                                    : `${formatScoreValue(pScore)}/100`;
                                                             })()}
                                                         </span>
                                                     </div>
@@ -1975,9 +1984,9 @@ const LecturesTab = ({
                                                                 const qObj = matchedQuiz || l.quiz_detail || l.quiz;
                                                                 const qMax = getQuizMaxScore(qObj);
                                                                 const pScore = qObj?.passing_score !== undefined ? qObj.passing_score : 70;
-                                                                return qMax !== 100 
+                                                                return prePostQuiz?.scoring_mode === 'weighted' && qMax !== 100 
                                                                     ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` 
-                                                                    : formatScoreValue(pScore);
+                                                                    : `${formatScoreValue(pScore)}/100`;
                                                             })()}
                                                         </span>
                                                     </div>

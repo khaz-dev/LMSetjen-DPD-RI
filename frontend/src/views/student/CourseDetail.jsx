@@ -187,6 +187,11 @@ const formatScoreValue = (val) => {
 export const getQuizMaxScore = (quiz) => {
     if (!quiz) return 100;
 
+    // ✨ Kuis standar (non-weighted) selalu memiliki nilai maksimal 100
+    if (quiz.scoring_mode && quiz.scoring_mode !== 'weighted') {
+        return 100;
+    }
+
     // Hitung jumlah soal riil yang disajikan ke peserta (jika ada bank soal)
     let displayCount = 0;
     if (quiz.display_question_count !== undefined && quiz.display_question_count !== null && Number(quiz.display_question_count) > 0) {
@@ -235,13 +240,17 @@ export const getQuizMaxScore = (quiz) => {
  * Format tampilan skor sebagai (skor)/(maksimal skor), misal "3/30", "27/30", atau "30/30"
  */
 export const formatQuizScoreWithMax = (score, maxScore, pointsEarned = null, scoringMode = 'standard') => {
+    if (scoringMode !== 'weighted') {
+        const numScore = Number(score) || 0;
+        return `${formatScoreValue(numScore)}/100`;
+    }
     const effectiveMax = Number(maxScore) || 100;
     let earned;
     if (pointsEarned !== null && pointsEarned !== undefined && !isNaN(Number(pointsEarned))) {
         earned = Number(pointsEarned);
     } else if (score !== null && score !== undefined && !isNaN(Number(score))) {
         const numScore = Number(score);
-        if (scoringMode === 'weighted' && effectiveMax !== 100 && numScore > effectiveMax) {
+        if (effectiveMax !== 100 && numScore > effectiveMax) {
             earned = (numScore / 100) * effectiveMax;
         } else {
             earned = numScore;
@@ -9992,9 +10001,9 @@ function CourseDetail() {
                                                                                 {isPreTest ? "Bebas" : (() => {
                                                                                     const qMax = getQuizMaxScore(selectedQuiz);
                                                                                     const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                    return qMax !== 100
+                                                                                    return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100
                                                                                         ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}`
-                                                                                        : formatScoreValue(pScore);
+                                                                                        : `${formatScoreValue(pScore)}/100`;
                                                                                 })()}
                                                                             </span>
                                                                             <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "Skor Minimal Lulus"}</span>
@@ -10080,7 +10089,7 @@ function CourseDetail() {
                                                                                     <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{(() => {
                                                                                         const qMax = getQuizMaxScore(selectedQuiz);
                                                                                         const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                        return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                        return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
                                                                                     })()}</strong>).</li>
                                                                                 </>
                                                                             ) : (
@@ -10088,7 +10097,7 @@ function CourseDetail() {
                                                                                     <li>Anda memerlukan skor minimal <strong>{(() => {
                                                                                         const qMax = getQuizMaxScore(selectedQuiz);
                                                                                         const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                        return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                        return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
                                                                                     })()}</strong> untuk lulus kuis ini</li>
 
                                                                                     <li>Anda dapat mencoba kuis ini maksimal 3 kali per hari</li>
@@ -10730,7 +10739,7 @@ function CourseDetail() {
                                                                                         : `Anda membutuhkan skor minimal ${(() => {
                                                                                             const qMax = getQuizMaxScore(selectedQuiz);
                                                                                             const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                            return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                            return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
                                                                                         })()} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
                                                                         </p>
                                                                     </div>
@@ -10956,7 +10965,7 @@ function CourseDetail() {
                                                                                         )}. Coba lagi untuk mencapai skor lulus minimal ${(() => {
                                                                                             const qMax = getQuizMaxScore(selectedQuiz);
                                                                                             const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                            return qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : formatScoreValue(pScore);
+                                                                                            return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
                                                                                         })()}.`}
 
                                                                         </p>

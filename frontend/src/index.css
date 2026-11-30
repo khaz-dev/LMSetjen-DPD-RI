@@ -1235,7 +1235,9 @@ body.is-instructor-portal .base-footer {
   z-index: 10;
 }
 
-/* 6. Ensure ModulePlayerPage and AdminCourseEdit direct editor has NO padding-top on body */
+/* 6. Ensure ModulePlayerPage and AdminCourseEdit direct editor has NO padding-top on body and fills 100% height */
+html:has(body.module-player-active),
+html:has(body:has(.module-player-page-container)),
 body:has(.module-player-page-container),
 body:has(.admin-course-edit-wrapper),
 body.module-player-active,
@@ -1245,10 +1247,25 @@ body.admin-course-edit-active {
   margin: 0 !important;
 }
 
+html:has(body.module-player-active),
+html:has(body:has(.module-player-page-container)),
+body:has(.module-player-page-container),
+body.module-player-active {
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+
 body:has(.module-player-page-container) #root,
 body.module-player-active #root {
-  min-height: 0 !important;
-  height: auto !important;
+  min-height: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
   background: transparent !important;
 }
 
