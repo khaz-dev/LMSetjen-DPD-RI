@@ -2226,41 +2226,45 @@ function CourseDetail() {
         }
         setAutoNextPrompt(null);
 
-        // Jika sedang dalam mode fullscreen, aktifkan continuous restoration & bridge ke documentElement agar browser tidak keluar fullscreen saat unmount
+        const proceedPlay = () => {
+            ensurePlayerVisible();
+            setVariantItem(lesson);
+
+            // ✨ PHASE 16: FIX - Set autoplay sesuai parameter (true jika dari auto-next)
+            setAutoplayVideo(shouldAutoplay);
+
+            localStorage.setItem("lms_current_lesson", JSON.stringify({
+                courseId: course?.course?.id,
+                lessonId: lesson.variant_item_id,
+                lessonData: lesson,
+                savedAt: new Date().toISOString()
+            }));
+        };
+
+        // Jika sedang dalam mode fullscreen, aktifkan continuous restoration & bridge ke documentElement SEBELUM unmount agar browser tidak keluar fullscreen
         const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
         if (wasInFullscreen) {
             shouldRestoreFullscreenRef.current = true;
-            try {
-                if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
-                    if (document.documentElement.requestFullscreen) {
-                        document.documentElement.requestFullscreen().catch(() => {});
-                    } else if (document.documentElement.webkitRequestFullscreen) {
-                        document.documentElement.webkitRequestFullscreen();
+            if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
+                try {
+                    const reqFs = document.documentElement.requestFullscreen
+                        ? document.documentElement.requestFullscreen()
+                        : (document.documentElement.webkitRequestFullscreen ? document.documentElement.webkitRequestFullscreen() : null);
+                    if (reqFs && typeof reqFs.then === 'function') {
+                        reqFs.then(() => {
+                            proceedPlay();
+                        }).catch(() => {
+                            proceedPlay();
+                        });
+                        return;
                     }
+                } catch (e) {
+                    console.warn('Fullscreen bridge error in handlePlayLessonWithAutoplay:', e);
                 }
-            } catch (e) {
-                console.warn('Fullscreen bridge error:', e);
             }
         }
 
-        ensurePlayerVisible();
-        setVariantItem(lesson);
-
-        // ✨ PHASE 16: FIX - Set autoplay sesuai parameter (true jika dari auto-next)
-        setAutoplayVideo(shouldAutoplay);
-
-        localStorage.setItem("lms_current_lesson", JSON.stringify({
-
-            courseId: course?.course?.id,
-
-            lessonId: lesson.variant_item_id,
-
-            lessonData: lesson,
-
-            savedAt: new Date().toISOString()
-
-        }));
-
+        proceedPlay();
     };
 
     // ✨ Fullscreen Continuity: Pertahankan mode fullscreen saat berpindah antar materi pembelajaran atau kuis
@@ -4416,18 +4420,69 @@ function CourseDetail() {
             inlineQuizContainerRef.current.contains(document.fullscreenElement)
         ));
 
+        const executeTransition = () => {
+            // 1. Jika lanjut ke Kuis Reguler Kurikulum
+            if (itemToPlay.isQuiz || itemToPlay.quiz_id) {
+                const targetQuizId = String(itemToPlay.quiz_id || '');
+                const matchedQuiz = (quizzes || []).find(q =>
+                    String(q.quiz_id || q.id) === targetQuizId
+                ) || { quiz_id: itemToPlay.quiz_id, title: itemToPlay.title };
+
+                handleQuizShow(matchedQuiz);
+                return;
+            }
+
+            // 2. Jika lanjut ke Post-Test
+            if (itemToPlay.isPostTest) {
+                handleStartPosttest();
+                return;
+            }
+
+            // 3. Jika lanjut ke Sertifikat Kelulusan
+            if (itemToPlay.isCertificate) {
+                setActiveTab('certificate');
+                return;
+            }
+
+            // 4. Jika lanjut ke Gamifikasi
+            if (itemToPlay.isGamification) {
+                setActiveTab('gamification');
+                const gamificationTabBtn = document.querySelector('#gamification-tab');
+                if (gamificationTabBtn && window.bootstrap?.Tab) {
+                    window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
+                }
+                if (itemToPlay.game) {
+                    handleSelectGame(itemToPlay.game);
+                }
+                return;
+            }
+
+            // 5. Jika lanjut ke Pelajaran Biasa (Video / SCORM / File)
+            ensurePlayerVisible();
+            if (activeTab === 'quiz') {
+                setActiveTab('lectures');
+                setShowQuizResult(false);
+                setSelectedQuiz(null);
+            }
+            handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, true);
+        };
+
         if (wasInFullscreen) {
             shouldRestoreFullscreenRef.current = true;
-            // Hanya bridge ke documentElement jika target berganti container
-            // (jangan bridge jika dari kuis ke kuis karena kontainer sudah inlineQuizContainerRef)
-            if (!(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)) {
+            // Jika saat ini di dalam quiz fullscreen dan akan berpindah kontainer (misal ke lesson biasa),
+            // bridge terlebih dahulu ke documentElement SEBELUM quiz di-unmount agar browser tidak keluar fullscreen!
+            if (document.fullscreenElement && document.fullscreenElement !== document.documentElement && !(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)) {
                 try {
-                    if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
-                        if (document.documentElement.requestFullscreen) {
-                            document.documentElement.requestFullscreen().catch(() => {});
-                        } else if (document.documentElement.webkitRequestFullscreen) {
-                            document.documentElement.webkitRequestFullscreen();
-                        }
+                    const reqFs = document.documentElement.requestFullscreen
+                        ? document.documentElement.requestFullscreen()
+                        : (document.documentElement.webkitRequestFullscreen ? document.documentElement.webkitRequestFullscreen() : null);
+                    if (reqFs && typeof reqFs.then === 'function') {
+                        reqFs.then(() => {
+                            executeTransition();
+                        }).catch(() => {
+                            executeTransition();
+                        });
+                        return;
                     }
                 } catch (e) {
                     console.warn('Fullscreen bridge error in confirmAutoNext:', e);
@@ -4435,50 +4490,7 @@ function CourseDetail() {
             }
         }
 
-        // 1. Jika lanjut ke Kuis Reguler Kurikulum
-        if (itemToPlay.isQuiz || itemToPlay.quiz_id) {
-            const targetQuizId = String(itemToPlay.quiz_id || '');
-            const matchedQuiz = (quizzes || []).find(q =>
-                String(q.quiz_id || q.id) === targetQuizId
-            ) || { quiz_id: itemToPlay.quiz_id, title: itemToPlay.title };
-
-            handleQuizShow(matchedQuiz);
-            return;
-        }
-
-        // 2. Jika lanjut ke Post-Test
-        if (itemToPlay.isPostTest) {
-            handleStartPosttest();
-            return;
-        }
-
-        // 3. Jika lanjut ke Sertifikat Kelulusan
-        if (itemToPlay.isCertificate) {
-            setActiveTab('certificate');
-            return;
-        }
-
-        // 4. Jika lanjut ke Gamifikasi
-        if (itemToPlay.isGamification) {
-            setActiveTab('gamification');
-            const gamificationTabBtn = document.querySelector('#gamification-tab');
-            if (gamificationTabBtn && window.bootstrap?.Tab) {
-                window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
-            }
-            if (itemToPlay.game) {
-                handleSelectGame(itemToPlay.game);
-            }
-            return;
-        }
-
-        // 5. Jika lanjut ke Pelajaran Biasa (Video / SCORM / File)
-        ensurePlayerVisible();
-        if (activeTab === 'quiz') {
-            setActiveTab('lectures');
-            setShowQuizResult(false);
-            setSelectedQuiz(null);
-        }
-        handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, true);
+        executeTransition();
     }, [autoNextPrompt, ensurePlayerVisible, quizzes, activeTab, handleQuizShow, handleStartPosttest]);
 
     // Memulai hitungan mundur jeda auto-next

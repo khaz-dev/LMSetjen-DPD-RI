@@ -329,35 +329,57 @@ const LecturesTab = ({
         if (modInfo) {
             const modStatus = (modInfo.lesson_status || "").toLowerCase();
             if (modStatus === "completed" || modStatus === "passed") {
-                return { status: "completed", percentage: 100 };
+                return { status: "completed", percentage: 100, hasGranularPercentage: true };
             }
             if (modStatus === "incomplete" || (modInfo.suspend_data && modInfo.suspend_data !== "{}" && modInfo.suspend_data !== "null") || modInfo.percentage > 0) {
                 let pct = modInfo.percentage || 0;
+                let hasGranularPercentage = Boolean(pct && pct > 1);
                 if (!pct && modInfo.suspend_data) {
                     try {
                         const parsed = typeof modInfo.suspend_data === "string" ? JSON.parse(modInfo.suspend_data) : modInfo.suspend_data;
                         if (parsed?.percentage !== undefined && parsed.percentage > 0) {
                             pct = parsed.percentage;
+                            hasGranularPercentage = true;
                         } else if (parsed?.progress && parsed?.duration && parsed.duration > 0) {
                             pct = Math.round((parsed.progress / parsed.duration) * 100);
+                            hasGranularPercentage = true;
                         }
                     } catch (e) {}
                 }
-                if (!pct) {
-                    const modId = variantItem.learning_module?.id || modInfo.id;
-                    if (modId && typeof localStorage !== "undefined") {
+                const modId = variantItem.learning_module?.id || modInfo.id;
+                if (!pct && modId && typeof localStorage !== "undefined") {
+                    try {
+                        const localState = localStorage.getItem(`h5p_state_${modId}`);
+                        if (localState) {
+                            const parsed = JSON.parse(localState);
+                            if (parsed?.percentage) {
+                                pct = parsed.percentage;
+                                hasGranularPercentage = true;
+                            } else if (parsed?.progress && parsed?.duration) {
+                                pct = Math.round((parsed.progress / parsed.duration) * 100);
+                                hasGranularPercentage = true;
+                            }
+                        }
+                    } catch (e) {}
+                    if (!pct) {
                         try {
-                            const localState = localStorage.getItem(`h5p_state_${modId}`);
-                            if (localState) {
-                                const parsed = JSON.parse(localState);
-                                if (parsed?.percentage) pct = parsed.percentage;
-                                else if (parsed?.progress && parsed?.duration) pct = Math.round((parsed.progress / parsed.duration) * 100);
+                            const scormState = localStorage.getItem(`scorm_progress_${modId}`);
+                            if (scormState) {
+                                const parsed = JSON.parse(scormState);
+                                if (parsed?.percentage) {
+                                    pct = parsed.percentage;
+                                    hasGranularPercentage = true;
+                                }
                             }
                         } catch (e) {}
                     }
                 }
                 const finalPercentage = Math.min(99, Math.max(1, Math.round(Number(pct) || 1)));
-                return { status: "in-progress", percentage: finalPercentage };
+                return { 
+                    status: "in-progress", 
+                    percentage: finalPercentage,
+                    hasGranularPercentage: Boolean(hasGranularPercentage && finalPercentage > 1)
+                };
             }
         }
 
@@ -368,13 +390,23 @@ const LecturesTab = ({
                 const localState = localStorage.getItem(`h5p_state_${modId}`);
                 if (localState && localState.trim() && localState !== "{}" && localState !== "null") {
                     let pct = 0;
+                    let hasGranularPercentage = false;
                     try {
                         const parsed = JSON.parse(localState);
-                        if (parsed?.percentage) pct = parsed.percentage;
-                        else if (parsed?.progress && parsed?.duration) pct = Math.round((parsed.progress / parsed.duration) * 100);
+                        if (parsed?.percentage) {
+                            pct = parsed.percentage;
+                            hasGranularPercentage = true;
+                        } else if (parsed?.progress && parsed?.duration) {
+                            pct = Math.round((parsed.progress / parsed.duration) * 100);
+                            hasGranularPercentage = true;
+                        }
                     } catch (e) {}
                     const finalPercentage = Math.min(99, Math.max(1, Math.round(Number(pct) || 1)));
-                    return { status: "in-progress", percentage: finalPercentage };
+                    return { 
+                        status: "in-progress", 
+                        percentage: finalPercentage,
+                        hasGranularPercentage: Boolean(hasGranularPercentage && finalPercentage > 1)
+                    };
                 }
             } catch (e) {}
         }
@@ -1838,16 +1870,16 @@ const LecturesTab = ({
                                                 <div className={`lesson-progress-indicator ${lessonLockStatus.locked ? "locked" : hasCompletedPretest ? "completed" : ""}`}></div>
 
                                                 <div className="lesson-info d-flex flex-column flex-grow-1 min-w-0 me-2">
-                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                        <span className="badge bg-success-subtle text-success border border-success-subtle px-1 py-0" style={{ fontSize: '10px' }}>
+                                                    <div className="d-flex align-items-center gap-2 mb-1 min-w-0 w-100">
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle px-1 py-0 flex-shrink-0" style={{ fontSize: '10px' }}>
                                                             <i className="fas fa-clipboard-check me-1"></i>Pre-Test
                                                         </span>
-                                                        <span className="lesson-title text-truncate fw-semibold" title={l.title || "Pre-Test Diagnostik"}>
+                                                        <span className="lesson-title text-truncate fw-semibold flex-grow-1 min-w-0" title={l.title || "Pre-Test Diagnostik"}>
                                                             {l.title || "Pre-Test Diagnostik"}
                                                         </span>
                                                     </div>
-                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Diagnostik</span>
+                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small min-w-0" style={{ fontSize: '0.75rem' }}>
+                                                        <span className="text-truncate">{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Diagnostik</span>
                                                     </div>
                                                 </div>
 
@@ -1898,18 +1930,18 @@ const LecturesTab = ({
                                                 <div className={`lesson-progress-indicator ${lessonLockStatus.locked ? "locked" : hasCompletedPosttest ? "completed" : ""}`}></div>
 
                                                 <div className="lesson-info d-flex flex-column flex-grow-1 min-w-0 me-2">
-                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                        <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-1 py-0" style={{ fontSize: '10px' }}>
+                                                    <div className="d-flex align-items-center gap-2 mb-1 min-w-0 w-100">
+                                                        <span className="badge bg-danger-subtle text-danger border border-danger-subtle px-1 py-0 flex-shrink-0" style={{ fontSize: '10px' }}>
                                                             <i className="fas fa-award me-1"></i>Post-Test
                                                         </span>
-                                                        <span className="lesson-title text-truncate fw-semibold" title={l.title || "Post-Test Evaluasi Akhir"}>
+                                                        <span className="lesson-title text-truncate fw-semibold flex-grow-1 min-w-0" title={l.title || "Post-Test Evaluasi Akhir"}>
                                                             {l.title || "Post-Test Evaluasi Akhir"}
                                                         </span>
                                                     </div>
-                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Evaluasi</span>
+                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small min-w-0" style={{ fontSize: '0.75rem' }}>
+                                                        <span className="text-truncate">{getQuizDisplayQuestionCount(prePostQuiz)} Pertanyaan Evaluasi</span>
                                                         <span>&bull;</span>
-                                                        <span>
+                                                        <span className="text-truncate">
                                                             Skor Minimal: {(() => {
                                                                 const qMax = getQuizMaxScore(prePostQuiz);
                                                                 const pScore = prePostQuiz?.passing_score !== undefined ? prePostQuiz.passing_score : 70;
@@ -1968,18 +2000,18 @@ const LecturesTab = ({
                                                 <div className={`lesson-progress-indicator ${lessonLockStatus.locked ? "locked" : isQuizPassed ? "completed" : ""}`}></div>
 
                                                 <div className="lesson-info d-flex flex-column flex-grow-1 min-w-0 me-2">
-                                                    <div className="d-flex align-items-center gap-2 mb-1">
-                                                        <span className="badge bg-warning-subtle text-dark border border-warning-subtle px-1 py-0" style={{ fontSize: '10px' }}>
+                                                    <div className="d-flex align-items-center gap-2 mb-1 min-w-0 w-100">
+                                                        <span className="badge bg-warning-subtle text-dark border border-warning-subtle px-1 py-0 flex-shrink-0" style={{ fontSize: '10px' }}>
                                                             <i className="fas fa-clipboard-check text-warning me-1"></i>Kuis
                                                         </span>
-                                                        <span className="lesson-title text-truncate fw-semibold" title={l.title || matchedQuiz?.title}>
+                                                        <span className="lesson-title text-truncate fw-semibold flex-grow-1 min-w-0" title={l.title || matchedQuiz?.title}>
                                                             {l.title || matchedQuiz?.title || "Kuis Pembelajaran"}
                                                         </span>
                                                     </div>
-                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small" style={{ fontSize: '0.75rem' }}>
-                                                        <span>{getQuizDisplayQuestionCount(matchedQuiz || l.quiz_detail || l.quiz)} Pertanyaan</span>
+                                                    <div className="lesson-meta-wrapper d-flex align-items-center gap-2 text-muted small min-w-0" style={{ fontSize: '0.75rem' }}>
+                                                        <span className="text-truncate">{getQuizDisplayQuestionCount(matchedQuiz || l.quiz_detail || l.quiz)} Pertanyaan</span>
                                                         <span>&bull;</span>
-                                                        <span>
+                                                        <span className="text-truncate">
                                                             Skor Minimal: {(() => {
                                                                 const qObj = matchedQuiz || l.quiz_detail || l.quiz;
                                                                 const qMax = getQuizMaxScore(qObj);
@@ -2064,13 +2096,13 @@ const LecturesTab = ({
                                                 {isInProgress && !lessonLockStatus.locked && (
                                                     <div 
                                                         className="progress-fill" 
-                                                        style={{ width: `${progressStatus.percentage}%` }}
+                                                        style={{ width: `${progressStatus.hasGranularPercentage !== false ? progressStatus.percentage : 40}%` }}
                                                     />
                                                 )}
                                             </div>
                                             
                                             <div className="d-flex align-items-center justify-content-between">
-                                                <div className="d-flex align-items-center gap-3 flex-grow-1">
+                                                <div className="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
                                                     {(() => {
                                                         const isSameLesson = variantItem?.variant_item_id === l.variant_item_id;
                                                         
@@ -2144,11 +2176,11 @@ const LecturesTab = ({
                                                             </button>
                                                         );
                                                     })()}
-                                                    <div className="flex-grow-1">
+                                                    <div className="flex-grow-1 min-w-0">
                                                         <h6 className="mb-1 lesson-title">
                                                             {l.title}
                                                         </h6>
-                                                        <div className="d-flex align-items-center gap-3 flex-wrap">
+                                                        <div className="d-flex align-items-center gap-2 flex-wrap w-100">
                                                             <small className="lesson-meta">
                                                                 <i className={`${getFileTypeIcon(l.file, l)} me-1`}></i>
                                                                 {getFileTypeLabel(l.file, l)}
@@ -2162,12 +2194,12 @@ const LecturesTab = ({
                                                             
                                                             {/* Enhanced progress status badges */}
                                                             {lessonLockStatus.locked ? (
-                                                                <small className="lesson-status-badge locked" title={lessonLockStatus.reason}>
+                                                                <small className="lesson-status-badge locked ms-auto" title={lessonLockStatus.reason}>
                                                                     <i className="fas fa-lock me-1"></i>
                                                                     Terkunci
                                                                 </small>
                                                             ) : progressStatus.status === "completed" ? (
-                                                                <>
+                                                                <div className="ms-auto d-inline-flex align-items-center gap-1">
                                                                     <small className="lesson-status-badge completed">
                                                                         <i className="fas fa-check-circle me-1"></i>
                                                                         Diselesaikan
@@ -2196,16 +2228,18 @@ const LecturesTab = ({
                                                                         }
                                                                         return null;
                                                                     })()}
-                                                                </>
+                                                                </div>
                                                             ) : progressStatus.status === "in-progress" ? (
-                                                                <small className="lesson-status-badge in-progress">
+                                                                <small className="lesson-status-badge in-progress ms-auto">
                                                                     <i className="fas fa-play-circle me-1"></i>
                                                                     {l.learning_module_info || l.learning_module
-                                                                        ? `${Math.round(progressStatus.percentage)}% dipelajari`
+                                                                        ? (progressStatus.hasGranularPercentage
+                                                                            ? `${Math.round(progressStatus.percentage)}% dipelajari`
+                                                                            : "Sedang dipelajari")
                                                                         : `${Math.round(progressStatus.percentage)}% ditonton`}
                                                                 </small>
                                                             ) : isVideoLesson && progressStatus.status === "not-started" ? (
-                                                                <small className="lesson-status-badge not-started">
+                                                                <small className="lesson-status-badge not-started ms-auto">
                                                                     <i className="fas fa-play me-1"></i>
                                                                     Siap ditonton
                                                                 </small>

@@ -1037,7 +1037,9 @@ class VariantItemSerializer(serializers.ModelSerializer):
                     ).first()
             suspend_data_val = user_progress.suspend_data if user_progress else ''
             percentage_val = 0
-            if suspend_data_val:
+            if user_progress and user_progress.lesson_status in ['passed', 'completed']:
+                percentage_val = 100
+            elif suspend_data_val:
                 try:
                     import json
                     sd_obj = json.loads(suspend_data_val)

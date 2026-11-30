@@ -357,6 +357,25 @@
     display: inline-flex !important;
     align-items: center !important;
     white-space: nowrap !important;
+    margin-left: auto !important;
+}
+
+.lesson-item .lesson-status-badge {
+    margin-left: auto !important;
+}
+
+.lesson-info {
+    min-width: 0 !important;
+}
+
+.lesson-info > .d-flex {
+    min-width: 0 !important;
+}
+
+.lesson-actions {
+    flex-shrink: 0 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
 }
 
 .lesson-status-badge.completed {

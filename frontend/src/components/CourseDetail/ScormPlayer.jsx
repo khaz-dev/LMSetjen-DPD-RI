@@ -226,6 +226,23 @@ const ScormPlayer = ({
             if (moduleId) localStorage.setItem(`h5p_state_${moduleId}`, String(value));
           } catch (e) {}
         }
+        if (element === "cmi.core.lesson_location" || element === "cmi.suspend_data") {
+          try {
+            const win = iframeRef.current?.contentWindow;
+            let detectedPercentage = 0;
+            if (win?.GetPlayer) {
+              const player = win.GetPlayer();
+              const p = player?.GetVar?.("projectProgress") || player?.GetVar?.("menuProgress");
+              if (p && Number(p) > 0) detectedPercentage = Math.round(Number(p));
+            }
+            if (detectedPercentage > 1 && moduleId) {
+              localStorage.setItem(`scorm_progress_${moduleId}`, JSON.stringify({
+                percentage: detectedPercentage,
+                updatedAt: Date.now()
+              }));
+            }
+          } catch (e) {}
+        }
         return "true";
       },
       LMSCommit: (param) => {
