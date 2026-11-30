@@ -1771,6 +1771,19 @@ class CertificateTemplateConfig(models.Model):
                     return template
             except Exception:
                 pass
+
+            # Smart Resolution: Cek apakah ada kursus dengan judul dan instruktur yang sama yang memiliki template custom aktif
+            try:
+                sibling_template = cls.objects.filter(
+                    course__title=course.title,
+                    course__teacher=course.teacher,
+                    use_system_default=False,
+                    is_active=True
+                ).exclude(course=course).first()
+                if sibling_template:
+                    return sibling_template
+            except Exception:
+                pass
                 
         return cls.get_active_config()
 

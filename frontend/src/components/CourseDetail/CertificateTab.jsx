@@ -25,7 +25,8 @@ function CertificateTab({
     postTestLockReason = null,
     allGamesCompleted = true,
     hasGames = false,
-    regenerateTrigger = 0
+    regenerateTrigger = 0,
+    onTemplateConfigLoaded = null
 }) {
     const [certificate, setCertificate] = useState(null);
     const [isEligible, setIsEligible] = useState(false);
@@ -49,13 +50,16 @@ function CertificateTab({
                 const res = await apiInstance.get(endpoint);
                 if (res.data) {
                     setTemplateConfig(res.data);
+                    if (onTemplateConfigLoaded) {
+                        onTemplateConfigLoaded(res.data);
+                    }
                 }
             } catch (e) {
                 console.error('Failed to load certificate template config:', e);
             }
         };
         fetchTemplateConfig();
-    }, [course]);
+    }, [course, onTemplateConfigLoaded]);
 
     // Use WebP with PNG fallback for better performance
     const certificateBackground = certificateBackgroundWebP || certificateBackgroundPNG;
@@ -242,6 +246,7 @@ function CertificateTab({
 
         await promptCertificateDownload({
             imageUrl: certificate.image_file_url,
+            pageCount: templateConfig?.page_count || 1,
             courseId,
             userId,
             certificateId: certificate.formatted_certificate_id || certificate.certificate_id,

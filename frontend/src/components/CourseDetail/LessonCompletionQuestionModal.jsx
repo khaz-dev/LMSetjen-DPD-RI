@@ -28,14 +28,22 @@ const LessonCompletionQuestionModal = ({
     const [hasAnsweredWrong, setHasAnsweredWrong] = useState(false); // ✨ PHASE 11.171: Track if user answered wrong to show back button
 
     // ✨ Deteksi dan pantau elemen fullscreen aktif (video / audio / pptx / pdf / content container)
-    const [fullscreenTarget, setFullscreenTarget] = useState(
-        () => document.fullscreenElement || document.webkitFullscreenElement || null
-    );
+    // CRITICAL: Jangan pernah menargetkan document.documentElement (<html>) untuk React Portal,
+    // karena <div> tidak boleh menjadi child langsung dari <html> (Warning validateDOMNesting)
+    const [fullscreenTarget, setFullscreenTarget] = useState(() => {
+        if (typeof document === 'undefined') return null;
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+        return (fsEl && fsEl !== document.documentElement && document.body?.contains(fsEl)) ? fsEl : null;
+    });
 
     useEffect(() => {
         const handleFullscreenChange = () => {
             const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
-            setFullscreenTarget(fsEl);
+            if (fsEl && fsEl !== document.documentElement && document.body?.contains(fsEl)) {
+                setFullscreenTarget(fsEl);
+            } else {
+                setFullscreenTarget(null);
+            }
         };
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
@@ -53,7 +61,9 @@ const LessonCompletionQuestionModal = ({
     const handleSubmitAnswer = async () => {
         if (!question) return;
 
-        const targetElement = document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.video-player-container') || 'body';
+        const targetElement = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+            ? document.fullscreenElement
+            : (document.querySelector('.video-player-container') || document.body || 'body');
 
         let answer = null;
         let answerChoiceId = null;
@@ -371,8 +381,12 @@ const LessonCompletionQuestionModal = ({
         </div>
     );
 
-    if (fullscreenTarget) {
+    if (fullscreenTarget && fullscreenTarget !== document.documentElement && document.body?.contains(fullscreenTarget)) {
         return createPortal(modalContent, fullscreenTarget);
+    }
+
+    if (typeof document !== 'undefined' && document.fullscreenElement === document.documentElement && document.body) {
+        return createPortal(modalContent, document.body);
     }
 
     return modalContent;

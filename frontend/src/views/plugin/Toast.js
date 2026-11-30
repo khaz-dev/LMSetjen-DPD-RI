@@ -1,8 +1,29 @@
 import Swal from "sweetalert2";
 import "./toast-mobile.css";
 
+// Helper to safely get the target element for SweetAlert2.
+// CRITICAL: SweetAlert2 MUST NEVER target `document.documentElement` (`<html>`),
+// because SweetAlert2 appends <div> elements which violates DOM nesting rules on <html>,
+// and causes "TypeError: Cannot set properties of null (setting 'onclick')" inside sweetalert2,
+// which leaves an unclosable backdrop overlay that permanently freezes the webpage!
+export const getSweetAlertTarget = () => {
+    if (typeof document === 'undefined') return 'body';
+    
+    // Safety cleanup: remove any orphan stuck swal containers attached directly to documentElement
+    try {
+        const orphanContainers = document.querySelectorAll('html > .swal2-container');
+        orphanContainers.forEach(el => el.remove());
+    } catch (_) {}
+
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl && fsEl !== document.documentElement && fsEl !== document.body && document.body && document.body.contains(fsEl)) {
+        return fsEl;
+    }
+    return document.body || 'body';
+};
+
 function Toast(iconOrConfig, maybeTitle){
-    const currentFullscreenTarget = (typeof document !== 'undefined' && (document.fullscreenElement || document.webkitFullscreenElement)) || 'body';
+    const currentFullscreenTarget = getSweetAlertTarget();
     const toastInstance = Swal.mixin({
         target: currentFullscreenTarget,
         toast: true,
@@ -82,7 +103,13 @@ function Toast(iconOrConfig, maybeTitle){
     }
 
     if (typeof iconOrConfig === 'object' && iconOrConfig !== null) {
-        return toastInstance.fire(iconOrConfig);
+        const safeConfig = { ...iconOrConfig };
+        if (safeConfig.target === document.documentElement || !safeConfig.target) {
+            safeConfig.target = currentFullscreenTarget;
+        } else if (typeof safeConfig.target !== 'string' && safeConfig.target !== document.body && document.body && !document.body.contains(safeConfig.target)) {
+            safeConfig.target = currentFullscreenTarget;
+        }
+        return toastInstance.fire(safeConfig);
     }
 
     return toastInstance;
@@ -90,7 +117,7 @@ function Toast(iconOrConfig, maybeTitle){
 
 // Enhanced logout confirmation dialog with compact styling
 function LogoutConfirmation() {
-    const currentFullscreenTarget = (typeof document !== 'undefined' && (document.fullscreenElement || document.webkitFullscreenElement)) || 'body';
+    const currentFullscreenTarget = getSweetAlertTarget();
     return Swal.fire({
         target: currentFullscreenTarget,
         title: 'Konfirmasi Logout',
@@ -118,7 +145,7 @@ function LogoutConfirmation() {
 
 // Delete confirmation dialog with compact styling
 function DeleteConfirmation({ title = "Konfirmasi Penghapusan", text = "Apakah Anda yakin ingin menghapus item ini? Tindakan ini tidak dapat dibatalkan." }) {
-    const currentFullscreenTarget = (typeof document !== 'undefined' && (document.fullscreenElement || document.webkitFullscreenElement)) || 'body';
+    const currentFullscreenTarget = getSweetAlertTarget();
     return Swal.fire({
         target: currentFullscreenTarget,
         title: title,

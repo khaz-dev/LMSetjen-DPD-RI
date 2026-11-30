@@ -38,7 +38,11 @@ const ModernCertificateDocument = React.forwardRef(({
     const showQrCode = cfg.show_qr_code !== false;
     const showPredicate = cfg.show_predicate !== false;
     const showStamp = cfg.show_stamp !== false;
-    const customBg = cfg.custom_background_url || null;
+    const customBg = cfg.custom_background_url 
+        ? cfg.custom_background_url 
+        : (cfg.custom_background 
+            ? (String(cfg.custom_background).startsWith('http') ? cfg.custom_background : (String(cfg.custom_background).startsWith('/media/') ? cfg.custom_background : `/media/${cfg.custom_background}`)) 
+            : null);
     const customLogoLeft = cfg.logo_left_url || null;
     const customLogoRight = cfg.logo_right_url || null;
     const customSignatorySignature = cfg.signatory_signature_url || cfg.signature_image_url || null;

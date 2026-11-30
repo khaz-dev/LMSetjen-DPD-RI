@@ -2214,7 +2214,10 @@ const LecturesTab = ({
                                                                             ? variantItem.learning_module_info.score_raw
                                                                             : l.learning_module_info?.score_raw;
 
-                                                                        if (hasScorm && scormScore !== undefined && scormScore !== null && Number(scormScore) >= 0) {
+                                                                        // ✨ Tampilkan badge skor hanya jika materi SCORM memiliki nilai/skor riil (skor > 0).
+                                                                        // Jika materi SCORM berupa paparan/interaktif tanpa evaluasi skor (skor 0 atau tidak ada skor),
+                                                                        // cukup tampilkan status 'Diselesaikan' tanpa memunculkan 'Skor: 0'.
+                                                                        if (hasScorm && scormScore !== undefined && scormScore !== null && Number(scormScore) > 0) {
                                                                             return (
                                                                                 <span 
                                                                                     className="badge px-3 py-1.5 rounded-pill fw-bold border shadow-xs d-inline-flex align-items-center gap-1.5 ms-1"

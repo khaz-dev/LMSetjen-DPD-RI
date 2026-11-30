@@ -142,7 +142,7 @@ const ScormPlayer = ({
               fetchCourseDetail(true);
             }
             Toast().fire({
-              target: document.fullscreenElement || containerRef.current || 'body',
+              target: (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement)) ? document.fullscreenElement : (containerRef.current || document.body || 'body'),
               icon: "success",
               title: "Modul Berhasil Diselesaikan!",
               text: "Progress belajar dan sertifikat Anda telah diperbarui secara otomatis.",

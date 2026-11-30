@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import apiInstance from '../../utils/axios';
 import Toast from '../../views/plugin/Toast';
 import './KirkpatrickEvaluationModal.css';
@@ -8,7 +9,7 @@ const DEFAULT_QUESTIONS = [
         id: "dim1",
         dimension: "Materi Kursus & Relevansi",
         icon: "fas fa-book-open text-primary",
-        description: "Penilaian terhadap kesesuaian dan kualitas konten kurikulum pembelajaran dengan tupoksi DPD RI.",
+        description: "Kesesuaian dan kualitas konten kurikulum pembelajaran dengan tupoksi DPD RI.",
         questions: [
             {
                 key: "q1_material_relevance",
@@ -31,7 +32,7 @@ const DEFAULT_QUESTIONS = [
         id: "dim2",
         dimension: "Kualitas Pengajar / Widyaiswara / Instruktur",
         icon: "fas fa-chalkboard-teacher text-success",
-        description: "Penilaian terhadap kompetensi, artikulasi, dan daya tanggap interaksi fasilitator.",
+        description: "Kompetensi, artikulasi, dan daya tanggap interaksi fasilitator.",
         questions: [
             {
                 key: "q4_instructor_mastery",
@@ -54,7 +55,7 @@ const DEFAULT_QUESTIONS = [
         id: "dim3",
         dimension: "Sarana & Platform LMSetjen DPD RI",
         icon: "fas fa-laptop-code text-info",
-        description: "Penilaian terhadap kenyamanan akses sistem digital dan kualitas media ajar asinkron.",
+        description: "Kenyamanan akses sistem digital dan kualitas media ajar asinkron.",
         questions: [
             {
                 key: "q7_platform_usability",
@@ -72,7 +73,7 @@ const DEFAULT_QUESTIONS = [
         id: "dim4",
         dimension: "Kemanfaatan & Dampak Awal Pelatihan",
         icon: "fas fa-chart-line text-warning",
-        description: "Penilaian terhadap peningkatan kompetensi pribadi dan rekomendasi kursus.",
+        description: "Peningkatan kompetensi pribadi dan rekomendasi kursus.",
         questions: [
             {
                 key: "q9_learning_impact",
@@ -89,11 +90,11 @@ const DEFAULT_QUESTIONS = [
 ];
 
 const LIKERT_OPTIONS = [
-    { value: 1, label: "Sangat Tidak Setuju", short: "STS" },
-    { value: 2, label: "Tidak Setuju", short: "TS" },
-    { value: 3, label: "Cukup / Netral", short: "N" },
-    { value: 4, label: "Setuju", short: "S" },
-    { value: 5, label: "Sangat Setuju", short: "SS" }
+    { value: 1, label: "Sangat Tidak Setuju", short: "STS", colorClass: "sts" },
+    { value: 2, label: "Tidak Setuju", short: "TS", colorClass: "ts" },
+    { value: 3, label: "Cukup / Netral", short: "N", colorClass: "n" },
+    { value: 4, label: "Setuju", short: "S", colorClass: "s" },
+    { value: 5, label: "Sangat Tepat / Sangat Setuju", short: "ST", altShort: "SS", colorClass: "st" }
 ];
 
 function KirkpatrickEvaluationModal({
@@ -125,6 +126,26 @@ function KirkpatrickEvaluationModal({
     });
     const [positiveFeedback, setPositiveFeedback] = useState("");
     const [improvementFeedback, setImprovementFeedback] = useState("");
+
+    // ✨ Lock body scroll when modal is active to ignore background scrolling
+    useEffect(() => {
+        if (!show) return;
+
+        const originalOverflow = document.body.style.overflow;
+        const originalPaddingRight = document.body.style.paddingRight;
+
+        // Prevent layout shift from scrollbar disappearing
+        const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
+        if (scrollBarWidth > 0) {
+            document.body.style.paddingRight = `${scrollBarWidth}px`;
+        }
+        document.body.style.overflow = 'hidden';
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+            document.body.style.paddingRight = originalPaddingRight;
+        };
+    }, [show]);
 
     // Fetch existing status or standard questions
     useEffect(() => {
@@ -225,22 +246,22 @@ function KirkpatrickEvaluationModal({
     const scores = Object.values(ratings);
     const liveAverage = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2);
 
-    return (
+    const modalContent = (
         <div className="kirkpatrick-modal-overlay">
             <div className="kirkpatrick-modal-dialog">
                 <div className="kirkpatrick-modal-content">
-                    {/* Header */}
+                    {/* Header Eksekutif Setjen DPD RI */}
                     <div className="kirkpatrick-modal-header">
                         <div className="kirkpatrick-header-meta">
                             <span className="kirkpatrick-badge-instansi">
                                 <i className="fas fa-building-columns me-1"></i>
-                                Bagian Pengembangan SDM Setjen DPD RI
+                                Bagian Pengembangan SDM &bull; Setjen DPD RI
                             </span>
-                            <h5 className="kirkpatrick-title mb-1">
-                                <i className="fas fa-clipboard-check text-amber me-2"></i>
-                                Evaluasi Pelatihan (Kirkpatrick Level 1 - Reaction)
+                            <h5 className="kirkpatrick-title mb-0">
+                                <i className="fas fa-clipboard-check text-warning me-2"></i>
+                                Evaluasi Reaksi Pelatihan (Kirkpatrick Level 1)
                             </h5>
-                            <p className="kirkpatrick-subtitle mb-0">
+                            <p className="kirkpatrick-subtitle mb-0 text-truncate" title={courseTitle || "Pelatihan Kompetensi"}>
                                 Kursus: <strong>{courseTitle || "Pelatihan Kompetensi"}</strong>
                             </p>
                         </div>
@@ -249,15 +270,51 @@ function KirkpatrickEvaluationModal({
                             className="btn-close kirkpatrick-close-btn"
                             onClick={onClose}
                             disabled={submitting}
+                            aria-label="Tutup formulir evaluasi"
                         ></button>
+                    </div>
+
+                    {/* Scale Legend Bar - Keterangan Makna Singkatan Skala Likert */}
+                    <div className="kirkpatrick-scale-legend-bar">
+                        <div className="legend-bar-title">
+                            <i className="fas fa-sliders text-teal me-1"></i>
+                            <span>Panduan Skala Penilaian:</span>
+                        </div>
+                        <div className="legend-chips-container">
+                            <div className="legend-chip chip-sts" title="Nilai 1: Sangat Tidak Setuju">
+                                <span className="chip-score">1</span>
+                                <span className="chip-code">STS</span>
+                                <span className="chip-desc">Sangat Tidak Setuju</span>
+                            </div>
+                            <div className="legend-chip chip-ts" title="Nilai 2: Tidak Setuju">
+                                <span className="chip-score">2</span>
+                                <span className="chip-code">TS</span>
+                                <span className="chip-desc">Tidak Setuju</span>
+                            </div>
+                            <div className="legend-chip chip-n" title="Nilai 3: Netral / Ragu-ragu / Cukup">
+                                <span className="chip-score">3</span>
+                                <span className="chip-code">N</span>
+                                <span className="chip-desc">Netral / Cukup</span>
+                            </div>
+                            <div className="legend-chip chip-s" title="Nilai 4: Setuju">
+                                <span className="chip-score">4</span>
+                                <span className="chip-code">S</span>
+                                <span className="chip-desc">Setuju</span>
+                            </div>
+                            <div className="legend-chip chip-st" title="Nilai 5: Sangat Tepat / Sangat Setuju">
+                                <span className="chip-score">5</span>
+                                <span className="chip-code">ST</span>
+                                <span className="chip-desc">Sangat Tepat / Sangat Setuju (SS)</span>
+                            </div>
+                        </div>
                     </div>
 
                     {/* Body */}
                     <div className="kirkpatrick-modal-body">
                         {loading ? (
                             <div className="text-center py-5">
-                                <div className="spinner-border text-primary mb-3"></div>
-                                <p className="text-muted">Memuat instrumen evaluasi pelatihan...</p>
+                                <div className="spinner-border text-teal mb-3" role="status"></div>
+                                <p className="text-muted small">Memuat instrumen evaluasi pelatihan...</p>
                             </div>
                         ) : hasSubmitted ? (
                             /* Already Submitted View */
@@ -279,27 +336,27 @@ function KirkpatrickEvaluationModal({
                                                 <small>/ 5.00</small>
                                             </div>
                                             <span className="score-box-status badge bg-success-subtle text-success border border-success-subtle">
-                                                {parseFloat(evaluationData?.average_score || liveAverage) >= 4.5 ? 'Sangat Memuaskan' :
-                                                 parseFloat(evaluationData?.average_score || liveAverage) >= 3.5 ? 'Memuaskan' : 'Cukup'}
+                                                {parseFloat(evaluationData?.average_score || liveAverage) >= 4 ? 'Sangat Memuaskan' :
+                                                    parseFloat(evaluationData?.average_score || liveAverage) >= 3 ? 'Memuaskan' : 'Cukup'}
                                             </span>
                                         </div>
 
                                         <div className="score-breakdown-card">
                                             <h6 className="breakdown-title mb-2">Nilai Rata-rata per Dimensi:</h6>
                                             <div className="dimension-row">
-                                                <span>Materi & Relevansi</span>
+                                                <span>1. Materi & Relevansi</span>
                                                 <strong>{evaluationData?.material_score || '5.00'} / 5.00</strong>
                                             </div>
                                             <div className="dimension-row">
-                                                <span>Kualitas Pengajar</span>
+                                                <span>2. Kualitas Pengajar</span>
                                                 <strong>{evaluationData?.instructor_score || '5.00'} / 5.00</strong>
                                             </div>
                                             <div className="dimension-row">
-                                                <span>Sarana & LMS DPD RI</span>
+                                                <span>3. Sarana & LMS DPD RI</span>
                                                 <strong>{evaluationData?.platform_score || '5.00'} / 5.00</strong>
                                             </div>
                                             <div className="dimension-row">
-                                                <span>Dampak & Manfaat</span>
+                                                <span>4. Dampak & Manfaat</span>
                                                 <strong>{evaluationData?.impact_score || '5.00'} / 5.00</strong>
                                             </div>
                                         </div>
@@ -338,107 +395,118 @@ function KirkpatrickEvaluationModal({
                                     <i className="fas fa-lock fa-3x"></i>
                                 </div>
                                 <h5 className="fw-bold text-dark mb-2">Formulir Evaluasi Masih Terkunci</h5>
-                                <p className="text-muted small px-4 mb-4">
-                                    {lockReason || "Untuk dapat memberikan evaluasi pelatihan yang komprehensif, silakan tuntaskan 100% modul pelajaran dan seluruh evaluasi kuis / post-test terlebih dahulu."}
+                                <p className="text-muted small px-4 mb-4" style={{ maxWidth: '480px', margin: '0 auto' }}>
+                                    {lockReason || "Untuk dapat memberikan evaluasi pelatihan yang komprehensif, silakan selesaikan seluruh materi pelajaran dan seluruh evaluasi kuis / post-test terlebih dahulu."}
                                 </p>
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
                                     Tutup & Lanjutkan Pembelajaran
                                 </button>
                             </div>
                         ) : (
-                            /* Active Questionnaire Form */
+                            /* Active Compact Questionnaire Form */
                             <form onSubmit={handleSubmit} id="kirkpatrick-eval-form">
-                                <div className="kirkpatrick-intro-alert alert alert-primary d-flex align-items-start gap-2 py-2 px-3 mb-3">
-                                    <i className="fas fa-circle-info text-primary mt-1"></i>
-                                    <div className="small">
-                                        Silakan berikan penilaian objektif Anda pada 4 dimensi di bawah menggunakan skala 1 (Sangat Tidak Setuju) hingga 5 (Sangat Setuju).
-                                        Hasil evaluasi ini menjadi syarat mutlak penerbitan sertifikat resmi kelulusan Anda.
-                                    </div>
-                                </div>
+                                <div className="kirkpatrick-dimensions-container">
+                                    {DEFAULT_QUESTIONS.map((dim, dimIdx) => (
+                                        <div key={dim.id} className="kirkpatrick-dimension-card">
+                                            <div className="dimension-header-compact">
+                                                <div className="d-flex align-items-center gap-2">
+                                                    <div className="dimension-icon-badge">
+                                                        <i className={dim.icon}></i>
+                                                    </div>
+                                                    <div>
+                                                        <h6 className="dimension-heading-text mb-0">{dimIdx + 1}. {dim.dimension}</h6>
+                                                        <small className="dimension-subtext text-muted">{dim.description}</small>
+                                                    </div>
+                                                </div>
+                                            </div>
 
-                                {DEFAULT_QUESTIONS.map((dim, dimIdx) => (
-                                    <div key={dim.id} className="kirkpatrick-dimension-card mb-3">
-                                        <div className="dimension-header">
+                                            <div className="dimension-questions-list">
+                                                {dim.questions.map((q, qIdx) => {
+                                                    const curVal = ratings[q.key];
+                                                    const curOpt = LIKERT_OPTIONS.find(o => o.value === curVal);
+                                                    return (
+                                                        <div key={q.key} className="kirkpatrick-question-row">
+                                                            <div className="question-content-left">
+                                                                <span className="question-number-pill">{dimIdx + 1}.{qIdx + 1}</span>
+                                                                <div className="question-text-wrapper">
+                                                                    <span className="question-text-title">{q.label}</span>
+                                                                    {curOpt && (
+                                                                        <span className={`question-selected-badge rating-badge-${curVal}`}>
+                                                                            {curVal} - {curOpt.label}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="question-likert-control">
+                                                                <div className="likert-segmented-group" role="group" aria-label={`Pilihan nilai untuk ${dimIdx + 1}.${qIdx + 1}`}>
+                                                                    {LIKERT_OPTIONS.map((opt) => {
+                                                                        const isSelected = curVal === opt.value;
+                                                                        return (
+                                                                            <button
+                                                                                key={opt.value}
+                                                                                type="button"
+                                                                                className={`likert-seg-btn seg-val-${opt.value} ${isSelected ? 'active' : ''}`}
+                                                                                onClick={() => handleRatingChange(q.key, opt.value)}
+                                                                                title={`${opt.value} - ${opt.label}`}
+                                                                                aria-pressed={isSelected}
+                                                                            >
+                                                                                <span className="seg-val">{opt.value}</span>
+                                                                                <span className="seg-code">{opt.short}</span>
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
+
+                                    {/* Qualitative Feedback Section in Compact 2-Column Grid */}
+                                    <div className="kirkpatrick-dimension-card kirkpatrick-qualitative-card">
+                                        <div className="dimension-header-compact">
                                             <div className="d-flex align-items-center gap-2">
-                                                <i className={`${dim.icon} fs-5`}></i>
+                                                <div className="dimension-icon-badge text-primary">
+                                                    <i className="fas fa-comment-dots"></i>
+                                                </div>
                                                 <div>
-                                                    <h6 className="dimension-heading mb-0">{dimIdx + 1}. {dim.dimension}</h6>
-                                                    <small className="text-muted">{dim.description}</small>
+                                                    <h6 className="dimension-heading-text mb-0">5. Umpan Balik Kualitatif (Saran & Masukan Konstruktif)</h6>
+                                                    <small className="dimension-subtext text-muted">Apresiasi dan saran peningkatan mutu diklat bagi aparatur Setjen DPD RI</small>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div className="dimension-questions-list">
-                                            {dim.questions.map((q, qIdx) => (
-                                                <div key={q.key} className="question-item py-2">
-                                                    <div className="question-label-row d-flex justify-content-between align-items-start gap-2 mb-2">
-                                                        <span className="question-text">
-                                                            {dimIdx + 1}.{qIdx + 1} {q.label}
-                                                        </span>
-                                                        <span className="question-current-value badge bg-light text-primary border">
-                                                            Skor: <strong>{ratings[q.key]}</strong>/5
-                                                        </span>
-                                                    </div>
-
-                                                    <div className="likert-button-group">
-                                                        {LIKERT_OPTIONS.map((opt) => (
-                                                            <button
-                                                                key={opt.value}
-                                                                type="button"
-                                                                className={`likert-pill-btn ${ratings[q.key] === opt.value ? 'active' : ''}`}
-                                                                onClick={() => handleRatingChange(q.key, opt.value)}
-                                                                title={`${opt.value} - ${opt.label}`}
-                                                            >
-                                                                <span className="likert-num">{opt.value}</span>
-                                                                <span className="likert-label-text">{opt.short}</span>
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-
-                                {/* Qualitative Feedback Section */}
-                                <div className="kirkpatrick-dimension-card mb-3">
-                                    <div className="dimension-header">
-                                        <div className="d-flex align-items-center gap-2">
-                                            <i className="fas fa-comments text-primary fs-5"></i>
-                                            <div>
-                                                <h6 className="dimension-heading mb-0">5. Umpan Balik Kualitatif (Saran & Kritik)</h6>
-                                                <small className="text-muted">Masukan konstruktif untuk peningkatan kualitas kurikulum dan kediklatan DPD RI</small>
+                                        <div className="qualitative-grid-container p-2">
+                                            <div className="qualitative-input-col">
+                                                <label className="form-label small fw-semibold text-dark mb-1">
+                                                    <i className="fas fa-thumbs-up text-primary me-1"></i>
+                                                    Aspek Paling Bermanfaat:
+                                                </label>
+                                                <textarea
+                                                    className="form-control form-control-sm kirkpatrick-textarea"
+                                                    rows="2"
+                                                    placeholder="Tuliskan materi/aspek pembelajaran yang paling aplikatif bagi tupoksi Anda..."
+                                                    value={positiveFeedback}
+                                                    onChange={(e) => setPositiveFeedback(e.target.value)}
+                                                ></textarea>
                                             </div>
-                                        </div>
-                                    </div>
 
-                                    <div className="p-3">
-                                        <div className="mb-3">
-                                            <label className="form-label small fw-semibold">
-                                                <i className="fas fa-thumbs-up text-primary me-1"></i>
-                                                Aspek materi atau kegiatan pembelajaran apa yang paling bermanfaat bagi Anda?
-                                            </label>
-                                            <textarea
-                                                className="form-control form-control-sm"
-                                                rows="2"
-                                                placeholder="Contoh: Pembahasan studi kasus sangat relevan dengan penyusunan naskah dinas di unit saya..."
-                                                value={positiveFeedback}
-                                                onChange={(e) => setPositiveFeedback(e.target.value)}
-                                            ></textarea>
-                                        </div>
-
-                                        <div>
-                                            <label className="form-label small fw-semibold">
-                                                <i className="fas fa-lightbulb text-warning me-1"></i>
-                                                Saran perbaikan untuk peningkatan penyelenggaraan kursus berikutnya:
-                                            </label>
-                                            <textarea
-                                                className="form-control form-control-sm"
-                                                rows="2"
-                                                placeholder="Contoh: Tambahkan lebih banyak simulasi interaktif atau durasi sesi tanya jawab diperpanjang..."
-                                                value={improvementFeedback}
-                                                onChange={(e) => setImprovementFeedback(e.target.value)}
-                                            ></textarea>
+                                            <div className="qualitative-input-col">
+                                                <label className="form-label small fw-semibold text-dark mb-1">
+                                                    <i className="fas fa-lightbulb text-warning me-1"></i>
+                                                    Saran & Rekomendasi Perbaikan:
+                                                </label>
+                                                <textarea
+                                                    className="form-control form-control-sm kirkpatrick-textarea"
+                                                    rows="2"
+                                                    placeholder="Tuliskan saran untuk penyempurnaan penyelenggaraan pelatihan berikutnya..."
+                                                    value={improvementFeedback}
+                                                    onChange={(e) => setImprovementFeedback(e.target.value)}
+                                                ></textarea>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -453,18 +521,22 @@ function KirkpatrickEvaluationModal({
                                 <i className="fas fa-times me-1"></i> Tutup
                             </button>
                         ) : canSubmit ? (
-                            <div className="d-flex justify-content-between align-items-center w-100">
+                            <div className="d-flex justify-content-between align-items-center w-100 flex-wrap gap-2">
                                 <div className="d-flex align-items-center gap-2">
-                                    <span className="small text-muted">Perkiraan Skor:</span>
-                                    <span className="badge bg-primary px-2 py-1 fs-6">
-                                        <i className="fas fa-star text-amber me-1"></i>
+                                    <span className="small text-muted fw-semibold">Rata-rata Skor:</span>
+                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fs-6 fw-bold shadow-xs">
+                                        <i className="fas fa-star text-warning me-1"></i>
                                         {liveAverage} / 5.00
+                                    </span>
+                                    <span className="badge bg-light text-muted border small d-none d-sm-inline">
+                                        {parseFloat(liveAverage) >= 4 ? 'Sangat Memuaskan' :
+                                            parseFloat(liveAverage) >= 3 ? 'Memuaskan' : 'Cukup'}
                                     </span>
                                 </div>
                                 <div className="d-flex gap-2">
                                     <button
                                         type="button"
-                                        className="btn btn-secondary btn-sm"
+                                        className="btn btn-light border btn-sm px-3"
                                         onClick={onClose}
                                         disabled={submitting}
                                     >
@@ -473,12 +545,12 @@ function KirkpatrickEvaluationModal({
                                     <button
                                         type="submit"
                                         form="kirkpatrick-eval-form"
-                                        className="btn btn-primary btn-sm px-3 fw-bold"
+                                        className="btn btn-teal btn-sm px-3 fw-bold text-white shadow-sm"
                                         disabled={submitting}
                                     >
                                         {submitting ? (
                                             <>
-                                                <span className="spinner-border spinner-border-sm me-1"></span>
+                                                <span className="spinner-border spinner-border-sm me-1" role="status"></span>
                                                 Menyimpan...
                                             </>
                                         ) : (
@@ -491,7 +563,7 @@ function KirkpatrickEvaluationModal({
                                 </div>
                             </div>
                         ) : (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                            <button type="button" className="btn btn-secondary btn-sm px-4" onClick={onClose}>
                                 Tutup
                             </button>
                         )}
@@ -500,6 +572,8 @@ function KirkpatrickEvaluationModal({
             </div>
         </div>
     );
+
+    return createPortal(modalContent, document.body);
 }
 
 export default KirkpatrickEvaluationModal;

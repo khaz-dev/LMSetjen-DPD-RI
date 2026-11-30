@@ -26,8 +26,9 @@ import LecturesTab from "../../components/CourseDetail/LecturesTab";
 import VideoPlayer from "../../components/CourseDetail/VideoPlayer"; // ✨ PHASE 4.86: Inline video player (not modal)
 
 import ScormPlayer from "../../components/CourseDetail/ScormPlayer"; // E-Learning SCORM 1.2 & H5P Player
-
 import CertificateTab from "../../components/CourseDetail/CertificateTab";
+import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
+import html2canvas from "html2canvas";
 
 import useAxios from "../../utils/useAxios";
 
@@ -388,16 +389,19 @@ function CourseDetail() {
 
 
     // ✨ PHASE 4.146: Certificate state to hide video player when certificate exists
-
     const [existingCertificate, setExistingCertificate] = useState(null);
-
     const [certificateCheckLoading, setCertificateCheckLoading] = useState(false);
-
     const [certImageVersion, setCertImageVersion] = useState(Date.now());
-
     const [certRegenerateTrigger, setCertRegenerateTrigger] = useState(0);
-
     const [isCertFullscreen, setIsCertFullscreen] = useState(false);
+    const [certTemplateConfig, setCertTemplateConfig] = useState(null);
+    const [certActivePage, setCertActivePage] = useState(1);
+    const [certPreviewScale, setCertPreviewScale] = useState(0.42);
+    const [certLightboxScale, setCertLightboxScale] = useState(0.65);
+    const certDisplayStageRef = useRef(null);
+    const certLightboxStageRef = useRef(null);
+    const certPage1StagingRef = useRef(null);
+    const certPage2StagingRef = useRef(null);
 
 
 
@@ -693,6 +697,10 @@ function CourseDetail() {
                 (fsEl === document.documentElement && (activeTab === 'quiz' || selectedQuiz))
             )));
         };
+
+        // ✨ Sinkronisasi langsung saat activeTab atau selectedQuiz berubah
+        handleFullscreenChange();
+
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
         return () => {
@@ -1451,7 +1459,9 @@ function CourseDetail() {
                 const vCount = quizViolationsRef.current;
                 setQuizViolations(vCount);
 
-                const fsTarget = document.fullscreenElement || document.webkitFullscreenElement || 'body';
+                const fsTarget = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+                    ? document.fullscreenElement
+                    : (document.body || 'body');
 
                 if (vCount === 1) {
                     Swal.fire({
@@ -2276,8 +2286,14 @@ function CourseDetail() {
             let attempts = 0;
             const interval = setInterval(() => {
                 attempts++;
-                const target = inlineQuizContainerRef.current;
                 const currentFs = document.fullscreenElement || document.webkitFullscreenElement;
+                if (!currentFs && attempts > 5) {
+                    // Beri toleransi beberapa tick saat transisi elemen, batalkan jika memang sudah keluar fullscreen
+                    shouldRestoreFullscreenRef.current = false;
+                    clearInterval(interval);
+                    return;
+                }
+                const target = inlineQuizContainerRef.current;
                 if (target && shouldRestoreFullscreenRef.current) {
                     if (currentFs === target) {
                         shouldRestoreFullscreenRef.current = false;
@@ -2303,6 +2319,13 @@ function CourseDetail() {
             let attempts = 0;
             const interval = setInterval(() => {
                 attempts++;
+                const currentFs = document.fullscreenElement || document.webkitFullscreenElement;
+                if (!currentFs && attempts > 5) {
+                    // Beri toleransi beberapa tick saat transisi elemen, batalkan jika memang sudah keluar fullscreen
+                    shouldRestoreFullscreenRef.current = false;
+                    clearInterval(interval);
+                    return;
+                }
                 const playerEl = videoPlayerContainerRef.current?.querySelector('.video-player-video-container') ||
                                  videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
                                  videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
@@ -2310,6 +2333,11 @@ function CourseDetail() {
                                  videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
                                  videoPlayerContainerRef.current;
                 if (playerEl && shouldRestoreFullscreenRef.current) {
+                    if (currentFs === playerEl) {
+                        shouldRestoreFullscreenRef.current = false;
+                        clearInterval(interval);
+                        return;
+                    }
                     shouldRestoreFullscreenRef.current = false;
                     clearInterval(interval);
                     if (playerEl.requestFullscreen) {
@@ -2930,25 +2958,98 @@ function CourseDetail() {
 
 
 
-    // ✨ PHASE 4.146: Check for existing certificate when course loads
+    // Fetch active certificate template config (cascading course vs system default)
+    const fetchCertificateTemplateConfig = useCallback(async () => {
+        try {
+            const targetCourseId = course?.course?.course_id || course?.course_id;
+            if (!targetCourseId) return;
+            const endpoint = `/certificate/template-config/?course_id=${targetCourseId}`;
+            const res = await apiInstance.get(endpoint);
+            if (res.data) {
+                setCertTemplateConfig(res.data);
+            }
+        } catch (e) {
+            console.error("Failed to load course certificate template config:", e);
+        }
+    }, [course]);
+
+    // ✨ PHASE 4.146: Check for existing certificate and template config when course loads
+    useEffect(() => {
+        if (course?.course?.course_id || course?.course_id) {
+            checkCertificateExists();
+            fetchCertificateTemplateConfig();
+        }
+    }, [course?.course?.course_id, course?.course_id, fetchCertificateTemplateConfig]);
+
+    // Dynamic scale calculation for responsive certificate easel
+    const updateCertDisplayScale = useCallback(() => {
+        if (certDisplayStageRef.current) {
+            const availableW = certDisplayStageRef.current.clientWidth - 32;
+            const scale = Math.max(0.2, Math.min(0.95, +(availableW / 1414).toFixed(3)));
+            setCertPreviewScale(scale);
+        }
+        if (certLightboxStageRef.current) {
+            const availableW = certLightboxStageRef.current.clientWidth - 40;
+            const availableH = certLightboxStageRef.current.clientHeight - 40;
+            const scaleX = availableW / 1414;
+            const scaleY = availableH / 1000;
+            const scale = Math.max(0.25, Math.min(1.15, +Math.min(scaleX, scaleY).toFixed(3)));
+            setCertLightboxScale(scale);
+        }
+    }, []);
 
     useEffect(() => {
-
-        if (course?.course?.course_id) {
-
-            checkCertificateExists();
-
-        }
-
-    }, [course?.course?.course_id]);
+        updateCertDisplayScale();
+        const handleResize = () => updateCertDisplayScale();
+        window.addEventListener('resize', handleResize);
+        const timer = setTimeout(updateCertDisplayScale, 200);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            clearTimeout(timer);
+        };
+    }, [updateCertDisplayScale, activeTab, existingCertificate, isCertFullscreen, certActivePage]);
 
     const handleDownloadCertFromDisplay = async () => {
         if (!existingCertificate || !course?.course?.course_id) return;
         const courseId = course?.course?.course_id;
         const userId = UserData()?.user_id;
+        const isMultiPage = certTemplateConfig?.page_count === 2;
+
+        let page1Url = existingCertificate.image_file_url;
+        let page2Url = null;
+
+        // If multi-page or if staging refs are available, generate crisp canvas captures
+        if (isMultiPage && certPage1StagingRef.current && certPage2StagingRef.current) {
+            Toast().fire({
+                icon: 'info',
+                title: 'Menyiapkan Berkas Sertifikat...',
+                text: 'Memproses dokumen 2 halaman (Sertifikat & Transkrip Materi)...'
+            });
+
+            try {
+                const canvas1 = await html2canvas(certPage1StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    backgroundColor: '#ffffff',
+                    logging: false
+                });
+                const canvas2 = await html2canvas(certPage2StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    backgroundColor: '#ffffff',
+                    logging: false
+                });
+                page1Url = canvas1.toDataURL('image/png');
+                page2Url = canvas2.toDataURL('image/png');
+            } catch (err) {
+                console.error("Error capturing certificate pages:", err);
+            }
+        }
 
         await promptCertificateDownload({
-            imageUrl: existingCertificate.image_file_url,
+            imageUrl: page1Url,
+            imageUrls: page2Url ? [page1Url, page2Url] : (page1Url ? [page1Url] : null),
+            pageCount: isMultiPage ? 2 : 1,
             courseId,
             userId,
             certificateId: existingCertificate.formatted_certificate_id || existingCertificate.certificate_id,
@@ -4212,12 +4313,25 @@ function CourseDetail() {
             }
         }
 
+        // ✨ Segera aktifkan tab kuis dan pasang state kuis sementara secara sinkron
+        // agar React langsung me-mount kontainer kuis (inlineQuizContainerRef)
+        // selagi gestur klik pengguna (User Activation) masih aktif dan segar!
+        setSelectedQuiz(prev => ({
+            ...quiz,
+            ...(prev && String(prev.quiz_id) === String(quiz.quiz_id) ? prev : {}),
+            isLoadingQuestions: true
+        }));
+        setQuizShow(true);
+        setActiveTab('quiz');
+        setShowQuizResult(false);
+        setQuizResult(null);
+        setIsQuizActive(false);
+        setCurrentQuestionIndex(0);
+        setQuizAnswers({});
+
         try {
-
             // Fetch full quiz details with questions and choices
-
             const response = await apiInstance.get(`student/quiz-detail/${UserData()?.user_id}/${quiz.quiz_id}/`);
-
             const fullQuizData = response.data;
 
 
@@ -4234,7 +4348,8 @@ function CourseDetail() {
                 best_points_earned: fullQuizData.best_points_earned !== undefined ? fullQuizData.best_points_earned : (quiz.best_points_earned !== undefined ? quiz.best_points_earned : quiz.points_earned),
                 max_possible_points: fullQuizData.max_possible_points !== undefined ? fullQuizData.max_possible_points : quiz.max_possible_points,
                 scoring_mode: fullQuizData.scoring_mode || quiz.scoring_mode || 'standard',
-                is_passed: fullQuizData.is_passed !== undefined ? fullQuizData.is_passed : Boolean(quiz.is_passed)
+                is_passed: fullQuizData.is_passed !== undefined ? fullQuizData.is_passed : Boolean(quiz.is_passed),
+                isLoadingQuestions: false
             };
 
 
@@ -4393,7 +4508,9 @@ function CourseDetail() {
         }
         setAutoNextPrompt(null);
         Toast().fire({
-            target: document.fullscreenElement || document.body,
+            target: (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+                ? document.fullscreenElement
+                : (document.body || 'body'),
             icon: "info",
             title: "Auto-Next Dibatalkan",
             text: "Anda tetap berada di materi saat ini.",
@@ -4804,7 +4921,9 @@ function CourseDetail() {
     const renderAutoNextCard = () => {
         if (!autoNextPrompt || !autoNextPrompt.nextItem) return null;
 
-        const portalTarget = document.fullscreenElement || document.body;
+        const portalTarget = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+            ? document.fullscreenElement
+            : (document.body || 'body');
 
         const modalContent = (
             <div className="course-auto-next-modal-backdrop">
@@ -4909,6 +5028,15 @@ function CourseDetail() {
 
 
     const startQuiz = () => {
+        if (selectedQuiz?.isLoadingQuestions || !selectedQuiz?.questions) {
+            Toast().fire({
+                icon: 'info',
+                title: 'Menyiapkan Soal Kuis...',
+                text: 'Detail soal kuis sedang dimuat, mohon tunggu sebentar.'
+            });
+            return;
+        }
+
         if (selectedQuiz?.quiz_type === 'pre_post_test') {
             const isPostTest = Boolean(selectedQuiz.has_pre_test || selectedQuiz.current_mode === 'post_test');
             if (isPostTest && !canTakePostTest) {
@@ -9432,7 +9560,7 @@ function CourseDetail() {
                                     {(activeTab === 'certificate' || activeTab === 'review') && (
                                         <div className="certificate-display-column">
 
-                                            {existingCertificate && existingCertificate.image_file_url ? (
+                                            {existingCertificate ? (
 
                                                 <>
 
@@ -9458,6 +9586,30 @@ function CourseDetail() {
 
                                                             </div>
 
+                                                            {/* Page Switcher Tabs if template has 2 pages */}
+                                                            {certTemplateConfig?.page_count === 2 && (
+                                                                <div className="cert-page-selector-pills" role="tablist">
+                                                                    <button
+                                                                        type="button"
+                                                                        className={`cert-page-pill-btn ${certActivePage === 1 ? 'active' : ''}`}
+                                                                        onClick={() => setCertActivePage(1)}
+                                                                        title="Tampilkan Halaman Depan: Sertifikat Kelulusan Utama"
+                                                                    >
+                                                                        <i className="fas fa-certificate me-1"></i>
+                                                                        <span>Halaman 1: Sertifikat</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className={`cert-page-pill-btn ${certActivePage === 2 ? 'active' : ''}`}
+                                                                        onClick={() => setCertActivePage(2)}
+                                                                        title="Tampilkan Halaman Belakang: Transkrip Materi Pokok & Beban Belajar JP"
+                                                                    >
+                                                                        <i className="fas fa-list-check me-1"></i>
+                                                                        <span>Halaman 2: Transkrip JP</span>
+                                                                    </button>
+                                                                </div>
+                                                            )}
+
                                                             <div className="d-flex align-items-center gap-2 flex-wrap">
 
                                                                 <span className="badge-cert-verified">
@@ -9465,6 +9617,12 @@ function CourseDetail() {
                                                                     <i className="fas fa-check-circle me-1"></i>Resmi & Terverifikasi
 
                                                                 </span>
+
+                                                                {certTemplateConfig?.page_count === 2 && (
+                                                                    <span className="badge bg-light text-muted border small d-none d-sm-inline">
+                                                                        Hal. {certActivePage} dari 2
+                                                                    </span>
+                                                                )}
 
                                                                 <button
 
@@ -9492,7 +9650,7 @@ function CourseDetail() {
 
                                                                     onClick={handleDownloadCertFromDisplay}
 
-                                                                    title="Unduh berkas sertifikat gambar resolusi tinggi"
+                                                                    title="Unduh berkas sertifikat gambar resolusi tinggi atau PDF resmi"
 
                                                                 >
 
@@ -9524,29 +9682,39 @@ function CourseDetail() {
 
                                                         </div>
 
-                                                        <div className="certificate-image-wrapper">
+                                                        <div className="certificate-image-wrapper cert-display-stage" ref={certDisplayStageRef}>
 
-                                                            <div className="cert-gallery-easel" onClick={() => setIsCertFullscreen(true)}>
+                                                            <div
+                                                                className="cert-gallery-easel cert-dynamic-easel"
+                                                                onClick={() => setIsCertFullscreen(true)}
+                                                                style={{
+                                                                    width: `${Math.round(1414 * certPreviewScale)}px`,
+                                                                    height: `${Math.round(1000 * certPreviewScale)}px`,
+                                                                    position: 'relative'
+                                                                }}
+                                                            >
 
-                                                                <img
-
-                                                                    src={existingCertificate.image_file_url.includes('?') ? existingCertificate.image_file_url : `${existingCertificate.image_file_url}?v=${certImageVersion}`}
-
-                                                                    alt="Sertifikat Kursus Resmi DPD RI"
-
-                                                                    className="certificate-image"
-
-                                                                    onError={(e) => {
-
-                                                                        console.error('❌ Certificate image failed to load:', e);
-
+                                                                <div
+                                                                    className="cert-scale-transformer"
+                                                                    style={{
+                                                                        transform: `scale(${certPreviewScale})`,
+                                                                        transformOrigin: "top left",
+                                                                        width: "1414px",
+                                                                        height: "1000px"
                                                                     }}
-
-                                                                />
+                                                                >
+                                                                    <ModernCertificateDocument
+                                                                        certificate={existingCertificate}
+                                                                        course={course}
+                                                                        userData={UserData()}
+                                                                        templateConfig={certTemplateConfig}
+                                                                        activePage={certActivePage}
+                                                                    />
+                                                                </div>
 
                                                                 <div className="cert-hover-zoom-hint">
 
-                                                                    <i className="fas fa-magnifying-glass-plus me-1"></i> Klik untuk memperbesar
+                                                                    <i className="fas fa-magnifying-glass-plus me-1"></i> Klik untuk memperbesar layar penuh
 
                                                                 </div>
 
@@ -9585,6 +9753,16 @@ function CourseDetail() {
                                                                 <span className="cert-meta-label">Beban Belajar:</span>
 
                                                                 <span className="cert-meta-val">{calculateCourseJP(course?.course || course)} Jam Pelatihan (JP)</span>
+
+                                                            </div>
+
+                                                            <div className="cert-footer-meta-item">
+
+                                                                <span className="cert-meta-label">Format Dokumen:</span>
+
+                                                                <span className="badge bg-light text-dark border">
+                                                                    {certTemplateConfig?.page_count === 2 ? '2 Halaman (Sertifikat & Transkrip)' : '1 Halaman (Sertifikat Utama)'}
+                                                                </span>
 
                                                             </div>
 
@@ -9638,9 +9816,32 @@ function CourseDetail() {
 
                                                                         <i className="fas fa-award text-amber fs-5"></i>
 
-                                                                        <span className="text-white fw-bold">Sertifikat Kelulusan Resmi Setjen DPD RI</span>
+                                                                        <span className="text-white fw-bold">
+                                                                            {certTemplateConfig?.page_count === 2
+                                                                                ? (certActivePage === 1 ? 'Sertifikat Kelulusan Resmi (Halaman 1 dari 2)' : 'Transkrip Materi & JP (Halaman 2 dari 2)')
+                                                                                : 'Sertifikat Kelulusan Resmi Setjen DPD RI'}
+                                                                        </span>
 
                                                                     </div>
+
+                                                                    {certTemplateConfig?.page_count === 2 && (
+                                                                        <div className="d-flex align-items-center gap-1.5 p-1 bg-black bg-opacity-50 rounded-pill border border-secondary">
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-xs ${certActivePage === 1 ? 'btn-teal fw-bold text-white' : 'btn-outline-light'}`}
+                                                                                onClick={() => setCertActivePage(1)}
+                                                                            >
+                                                                                <i className="fas fa-certificate me-1"></i> Halaman 1
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-xs ${certActivePage === 2 ? 'btn-teal fw-bold text-white' : 'btn-outline-light'}`}
+                                                                                onClick={() => setCertActivePage(2)}
+                                                                            >
+                                                                                <i className="fas fa-list-check me-1"></i> Halaman 2 (Transkrip)
+                                                                            </button>
+                                                                        </div>
+                                                                    )}
 
                                                                     <div className="d-flex align-items-center gap-2">
 
@@ -9680,17 +9881,34 @@ function CourseDetail() {
 
                                                                 </div>
 
-                                                                <div className="cert-lightbox-body">
+                                                                <div className="cert-lightbox-body cert-lightbox-stage" ref={certLightboxStageRef}>
 
-                                                                    <img
-
-                                                                        src={existingCertificate.image_file_url.includes('?') ? existingCertificate.image_file_url : `${existingCertificate.image_file_url}?v=${certImageVersion}`}
-
-                                                                        alt="Sertifikat Kursus Resmi"
-
-                                                                        className="cert-lightbox-img"
-
-                                                                    />
+                                                                    <div
+                                                                        className="cert-lightbox-easel"
+                                                                        style={{
+                                                                            width: `${Math.round(1414 * certLightboxScale)}px`,
+                                                                            height: `${Math.round(1000 * certLightboxScale)}px`,
+                                                                            position: 'relative'
+                                                                        }}
+                                                                    >
+                                                                        <div
+                                                                            className="cert-lightbox-scale-wrapper"
+                                                                            style={{
+                                                                                transform: `scale(${certLightboxScale})`,
+                                                                                transformOrigin: "top left",
+                                                                                width: "1414px",
+                                                                                height: "1000px"
+                                                                            }}
+                                                                        >
+                                                                            <ModernCertificateDocument
+                                                                                certificate={existingCertificate}
+                                                                                course={course}
+                                                                                userData={UserData()}
+                                                                                templateConfig={certTemplateConfig}
+                                                                                activePage={certActivePage}
+                                                                            />
+                                                                        </div>
+                                                                    </div>
 
                                                                 </div>
 
@@ -9699,6 +9917,42 @@ function CourseDetail() {
                                                         </div>
 
                                                     )}
+
+                                                    {/* Offscreen Staging Container for Ultra-HD Canvas & Multi-page PDF Downloads */}
+                                                    <div
+                                                        className="cert-render-offscreen-staging"
+                                                        style={{
+                                                            position: 'fixed',
+                                                            left: '-9999px',
+                                                            top: 0,
+                                                            width: '1414px',
+                                                            height: '1000px',
+                                                            zIndex: -9999,
+                                                            overflow: 'hidden',
+                                                            pointerEvents: 'none',
+                                                            background: '#ffffff'
+                                                        }}
+                                                        aria-hidden="true"
+                                                    >
+                                                        <ModernCertificateDocument
+                                                            ref={certPage1StagingRef}
+                                                            certificate={existingCertificate}
+                                                            course={course}
+                                                            userData={UserData()}
+                                                            templateConfig={certTemplateConfig}
+                                                            activePage={1}
+                                                        />
+                                                        {certTemplateConfig?.page_count === 2 && (
+                                                            <ModernCertificateDocument
+                                                                ref={certPage2StagingRef}
+                                                                certificate={existingCertificate}
+                                                                course={course}
+                                                                userData={UserData()}
+                                                                templateConfig={certTemplateConfig}
+                                                                activePage={2}
+                                                            />
+                                                        )}
+                                                    </div>
 
                                                 </>
 
@@ -11766,7 +12020,7 @@ function CourseDetail() {
                                                                 allGamesCompleted={allGamesCompleted}
                                                                 hasGames={hasCourseGames}
                                                                 regenerateTrigger={certRegenerateTrigger}
-
+                                                                onTemplateConfigLoaded={setCertTemplateConfig}
                                                             />
 
                                                         </div>

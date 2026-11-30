@@ -394,7 +394,7 @@ const NonVideoMediaViewer = forwardRef(({
                 const currentVId = String(variantItem.variant_item_id || variantItem.id || "");
                 setJustCompletedId(currentVId);
                 if (handleMarkLessonAsCompleted) {
-                    handleMarkLessonAsCompleted(variantItem.variant_item_id, false, courseId || course?.course?.id);
+                    handleMarkLessonAsCompleted(variantItem.variant_item_id, true, courseId || course?.course?.id);
                 }
                 Toast().fire({
                     icon: 'success',
@@ -407,7 +407,7 @@ const NonVideoMediaViewer = forwardRef(({
             setIsCheckingQuestion(false);
             console.error('[NonVideoMediaViewer] Error checking completion question:', error);
             if (handleMarkLessonAsCompleted) {
-                handleMarkLessonAsCompleted(variantItem.variant_item_id, false, courseId || course?.course?.id);
+                handleMarkLessonAsCompleted(variantItem.variant_item_id, true, courseId || course?.course?.id);
             }
         }
     };

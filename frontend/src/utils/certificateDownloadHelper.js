@@ -125,8 +125,11 @@ export const downloadCertificateAsPNG = (blobOrUrl, fileName = 'Sertifikat.png')
 
 /**
  * Interactive prompt modal giving user choice to download as PDF (A4 Landscape) or PNG (Ultra-HD)
+ * Supports single-page and multi-page (2 pages: Certificate + Curriculum Transcript)
  * @param {Object} options
- * @param {string} options.imageUrl - Direct URL to certificate image
+ * @param {string} options.imageUrl - Direct URL or Data URL to certificate image
+ * @param {Array<string>} options.imageUrls - Array of image URLs / Data URLs for multi-page certificates
+ * @param {number} options.pageCount - Number of pages (1 or 2)
  * @param {string} options.courseId - Course ID
  * @param {string} options.userId - User ID
  * @param {string} options.certificateId - Certificate ID
@@ -135,12 +138,15 @@ export const downloadCertificateAsPNG = (blobOrUrl, fileName = 'Sertifikat.png')
  */
 export const promptCertificateDownload = async ({
     imageUrl = null,
+    imageUrls = null,
+    pageCount = 1,
     courseId = null,
     userId = null,
     certificateId = '',
     courseTitle = 'Kursus',
     targetElement = null
 }) => {
+    const isMultiPage = (Array.isArray(imageUrls) && imageUrls.length > 1) || pageCount > 1;
     const safeTitle = (courseTitle || 'Kursus')
         .replace(/[^\w\s-]/gi, '')
         .trim()
@@ -150,11 +156,13 @@ export const promptCertificateDownload = async ({
     const portalTarget = targetElement || document.fullscreenElement || document.body;
 
     const result = await Swal.fire({
-        title: 'Unduh Sertifikat Kelulusan',
+        title: isMultiPage ? 'Unduh Sertifikat Kelulusan (2 Halaman)' : 'Unduh Sertifikat Kelulusan',
         html: `
             <div class="cert-download-choice-box" style="text-align: left; padding: 4px 0;">
                 <p class="text-muted mb-3" style="font-size: 0.88rem; line-height: 1.5;">
-                    Silakan pilih format berkas sertifikat yang ingin Anda simpan ke perangkat:
+                    ${isMultiPage 
+                        ? 'Sertifikat ini terdiri dari <strong>2 Halaman</strong> (Sertifikat Utama & Transkrip Materi Pelatihan). Silakan pilih format berkas yang ingin disimpan:' 
+                        : 'Silakan pilih format berkas sertifikat yang ingin Anda simpan ke perangkat:'}
                 </p>
                 <div class="d-flex flex-column gap-2.5">
                     <button type="button" id="cert-opt-pdf" class="btn btn-outline-teal d-flex align-items-center justify-content-between p-3 rounded-3 text-start w-100" style="border: 2px solid #0f766e; background: #f0fdfa; transition: all 0.2s ease;">
@@ -163,8 +171,14 @@ export const promptCertificateDownload = async ({
                                 <i class="fas fa-file-pdf fs-4"></i>
                             </div>
                             <div>
-                                <div class="fw-bold text-dark" style="font-size: 0.95rem;">Dokumen PDF (A4 Landscape)</div>
-                                <div class="text-muted small" style="font-size: 0.78rem;">Standar ukuran cetak resmi & verifikasi (297 &times; 210 mm)</div>
+                                <div class="fw-bold text-dark" style="font-size: 0.95rem;">
+                                    Dokumen PDF ${isMultiPage ? '(2 Halaman A4 Landscape)' : '(A4 Landscape)'}
+                                </div>
+                                <div class="text-muted small" style="font-size: 0.78rem;">
+                                    ${isMultiPage 
+                                        ? 'Standar cetak resmi lengkap: Halaman 1 Sertifikat & Halaman 2 Transkrip JP' 
+                                        : 'Standar ukuran cetak resmi & verifikasi (297 &times; 210 mm)'}
+                                </div>
                             </div>
                         </div>
                         <i class="fas fa-download text-teal ms-2 fs-5"></i>
@@ -176,8 +190,14 @@ export const promptCertificateDownload = async ({
                                 <i class="fas fa-file-image fs-4"></i>
                             </div>
                             <div>
-                                <div class="fw-bold text-dark" style="font-size: 0.95rem;">Gambar PNG (Ultra-HD)</div>
-                                <div class="text-muted small" style="font-size: 0.78rem;">Format gambar beresolusi tinggi (asli 1414 &times; 1000 px)</div>
+                                <div class="fw-bold text-dark" style="font-size: 0.95rem;">
+                                    Gambar PNG (Ultra-HD) ${isMultiPage ? '— Semua Halaman' : ''}
+                                </div>
+                                <div class="text-muted small" style="font-size: 0.78rem;">
+                                    ${isMultiPage 
+                                        ? 'Berkas gambar resolusi tinggi tajam untuk tiap halaman (1414 &times; 1000 px)' 
+                                        : 'Format gambar beresolusi tinggi (asli 1414 &times; 1000 px)'}
+                                </div>
                             </div>
                         </div>
                         <i class="fas fa-download text-secondary ms-2 fs-5"></i>
@@ -220,12 +240,41 @@ export const promptCertificateDownload = async ({
     Toast().fire({
         icon: 'info',
         title: selectedFormat === 'pdf' ? 'Menyiapkan PDF...' : 'Menyiapkan PNG...',
-        text: selectedFormat === 'pdf' ? 'Membuat dokumen PDF A4 Landscape...' : 'Mengunduh berkas gambar...'
+        text: selectedFormat === 'pdf' 
+            ? (isMultiPage ? 'Membuat dokumen PDF 2 Halaman A4 Landscape...' : 'Membuat dokumen PDF A4 Landscape...') 
+            : 'Mengunduh berkas gambar...'
     });
 
     try {
-        // Resolve valid image source
-        let validImageSrc = imageUrl;
+        // Multi-page handling
+        if (Array.isArray(imageUrls) && imageUrls.length > 1) {
+            if (selectedFormat === 'pdf') {
+                await downloadMultiPageCertificateAsPDF(imageUrls, `${baseName}.pdf`);
+            } else {
+                // Download each page as PNG
+                for (let i = 0; i < imageUrls.length; i++) {
+                    const pageSuffix = i === 0 ? '_Hal1_Sertifikat' : '_Hal2_Transkrip';
+                    const src = imageUrls[i];
+                    if (src.startsWith('data:')) {
+                        downloadCertificateAsPNG(src, `${baseName}${pageSuffix}.png`);
+                    } else {
+                        const res = await fetch(src);
+                        const blob = await res.blob();
+                        downloadCertificateAsPNG(blob, `${baseName}${pageSuffix}.png`);
+                    }
+                }
+            }
+
+            Toast().fire({
+                icon: 'success',
+                title: 'Unduhan Berhasil!',
+                text: `Sertifikat ${selectedFormat.toUpperCase()} (2 Halaman) berhasil disimpan.`
+            });
+            return;
+        }
+
+        // Single-page handling
+        let validImageSrc = imageUrl || (Array.isArray(imageUrls) && imageUrls[0]);
 
         // If direct image URL not provided, fetch from backend API
         if (!validImageSrc && courseId && userId) {
@@ -246,14 +295,16 @@ export const promptCertificateDownload = async ({
             return;
         }
 
-        // If we have an image URL:
         if (selectedFormat === 'pdf') {
             await downloadCertificateAsPDF(validImageSrc, `${baseName}.pdf`);
         } else {
-            // Download as PNG blob
-            const res = await fetch(validImageSrc);
-            const blob = await res.blob();
-            downloadCertificateAsPNG(blob, `${baseName}.png`);
+            if (validImageSrc.startsWith('data:')) {
+                downloadCertificateAsPNG(validImageSrc, `${baseName}.png`);
+            } else {
+                const res = await fetch(validImageSrc);
+                const blob = await res.blob();
+                downloadCertificateAsPNG(blob, `${baseName}.png`);
+            }
         }
 
         Toast().fire({

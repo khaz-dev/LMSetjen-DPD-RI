@@ -355,7 +355,9 @@ const ModulePlayerPage = () => {
         // Only show celebratory toast if newly completed during this session
         if ((updatedStatus === "passed" || updatedStatus === "completed") && !wasAlreadyCompleted) {
           initialStatusRef.current = updatedStatus;
-          const targetEl = document.fullscreenElement || containerRef.current || 'body';
+          const targetEl = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+            ? document.fullscreenElement
+            : (containerRef.current || document.body || 'body');
           Toast().fire({
             target: targetEl,
             icon: "success",
@@ -579,7 +581,9 @@ const ModulePlayerPage = () => {
   const handleResetModule = async () => {
     // Cek batas reset di sisi client sebelum lanjut
     if (resetLimitReached) {
-      const targetElement = document.fullscreenElement || containerRef.current || 'body';
+      const targetElement = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+        ? document.fullscreenElement
+        : (containerRef.current || document.body || 'body');
       await Swal.fire({
         target: targetElement,
         title: "Batas Reset Tercapai",
@@ -593,7 +597,9 @@ const ModulePlayerPage = () => {
 
     // When in fullscreen mode, target must be inside the fullscreen element (containerRef.current)
     // so that SweetAlert2 renders within the browser's top-layer fullscreen container.
-    const targetElement = document.fullscreenElement || containerRef.current || 'body';
+    const targetElement = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+      ? document.fullscreenElement
+      : (containerRef.current || document.body || 'body');
 
     const result = await Swal.fire({
       target: targetElement,
