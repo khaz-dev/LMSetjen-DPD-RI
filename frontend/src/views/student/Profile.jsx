@@ -8,12 +8,12 @@ import Header from "./Partials/Header";
 import ProfilePictureCropModal from "../../components/ProfilePictureCropModal/ProfilePictureCropModal";
 import CountrySelector from "../../components/CountrySelector/CountrySelector";
 import OptionSelector from "../../components/OptionSelector/OptionSelector";
-import { 
-    ASN_POSITIONS, 
-    ASN_INSTITUTIONS_GROUPS, 
-    PROFESSIONS_LIST, 
-    COUNTRIES_LIST, 
-    INDONESIA_PROVINCES_AND_CITIES 
+import {
+    ASN_POSITIONS,
+    ASN_INSTITUTIONS_GROUPS,
+    PROFESSIONS_LIST,
+    COUNTRIES_LIST,
+    INDONESIA_PROVINCES_AND_CITIES
 } from "../../data/onboardingData";
 
 import useAxios from "../../utils/useAxios";
@@ -170,7 +170,7 @@ function Profile() {
     const navigate = useNavigate();
     // Contexts & Hooks
     const profileContext = useContext(ProfileContext);
-    const [profile, setProfile] = profileContext || [null, () => {}];
+    const [profile, setProfile] = profileContext || [null, () => { }];
     const { isCollapsed } = useSidebarCollapse();
     const { availableRoles, currentRole } = useRoles();
     const currentUser = UserData();
@@ -768,9 +768,8 @@ function Profile() {
                         <div className="row">
                             <Sidebar />
                             <div
-                                className={`col-lg-9 col-md-8 col-12 ${
-                                    isCollapsed ? "sidebar-collapsed-adapted" : ""
-                                }`}
+                                className={`col-lg-9 col-md-8 col-12 ${isCollapsed ? "sidebar-collapsed-adapted" : ""
+                                    }`}
                                 style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "50vh" }}
                             >
                                 <div className="text-center">
@@ -800,7 +799,7 @@ function Profile() {
                         <Sidebar />
 
                         <div className={`col-lg-9 col-md-8 col-12 ${isCollapsed ? "sidebar-collapsed-adapted" : ""}`}>
-                            
+
                             {/* ========================================================
                                 COMPACT EXECUTIVE IDENTITY HERO
                                 ======================================================== */}
@@ -825,7 +824,7 @@ function Profile() {
                                                     <i className="fas fa-graduation-cap"></i>
                                                 </div>
                                             )}
-                                            
+
                                             <label htmlFor="profileImage" className="avatar-edit-badge" title="Ubah Foto Profil">
                                                 <i className="fas fa-camera"></i>
                                                 <input
@@ -922,8 +921,8 @@ function Profile() {
                                             </span>
 
                                             {hasInstructorRole && (
-                                                <Link 
-                                                    to="/instructor/profile/" 
+                                                <Link
+                                                    to="/instructor/profile/"
                                                     className="role-tag-pill role-instructor-link"
                                                     title="Terhubung dengan Peran Instruktur. Klik untuk beralih ke profil instruktur"
                                                 >
@@ -1093,9 +1092,9 @@ function Profile() {
                                     <i className="fas fa-trophy text-warning"></i>
                                     <span>Prestasi & Lencana Manta</span>
                                     {profileData.gamification && (
-                                        <span 
-                                            className="badge rounded-pill text-white ms-1" 
-                                            style={{ 
+                                        <span
+                                            className="badge rounded-pill text-white ms-1"
+                                            style={{
                                                 backgroundColor: profileData.gamification.level_color || '#10b981',
                                                 fontSize: '0.66rem',
                                                 padding: '2px 7px'
@@ -1112,7 +1111,7 @@ function Profile() {
                                 ======================================================== */}
                             <div className="profile-tab-content-card">
                                 <form onSubmit={handleSubmitManual}>
-                                    
+
                                     {/* TAB 1: DATA UTAMA & AKUN */}
                                     {activeTab === "general" && (
                                         <div className="tab-pane-content fade-in">
@@ -1204,8 +1203,8 @@ function Profile() {
                                                                 (profileData.user_type === 'INTERNAL' || profileData.is_internal)
                                                                     ? "Internal Setjen DPD RI (SSO Nusa)"
                                                                     : profileData.user_type === 'ASN'
-                                                                    ? "Aparatur Sipil Negara (ASN Luar)"
-                                                                    : "Masyarakat Umum"
+                                                                        ? "Aparatur Sipil Negara (ASN Luar)"
+                                                                        : "Masyarakat Umum"
                                                             }
                                                             readOnly
                                                             disabled
@@ -1698,7 +1697,7 @@ function Profile() {
                                             </div>
 
                                             <div className="roles-dual-grid">
-                                                
+
                                                 {/* Role Card: Siswa / Peserta Pelatihan */}
                                                 <div className="role-subcard student-card">
                                                     <div className="role-subcard-header">
@@ -1782,9 +1781,9 @@ function Profile() {
                                                                     Jika Anda mengajar kursus, data profil dan biografi kepakaran otomatis terhubung dengan kartu instruktur publik tanpa perlu mengisi ulang data dasar.
                                                                 </p>
                                                                 {hasInstructorRole ? (
-                                                                    <button 
-                                                                        type="button" 
-                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/profile/', navigate)} 
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/profile/', navigate)}
                                                                         className="btn-switch-role-view"
                                                                         title="Beralih peran ke Instruktur dan buka pengaturan profil"
                                                                     >
@@ -1800,25 +1799,25 @@ function Profile() {
                                                             <div className="role-quick-shortcuts">
                                                                 <span className="shortcuts-label">Akses Cepat Instruktur:</span>
                                                                 <div className="shortcuts-links-row">
-                                                                    <button 
-                                                                        type="button" 
-                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/courses/', navigate)} 
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/courses/', navigate)}
                                                                         className="shortcut-chip"
                                                                         title="Beralih peran ke Instruktur dan buka kursus diajar"
                                                                     >
                                                                         <i className="fas fa-book-open"></i> Kursus Diajar
                                                                     </button>
-                                                                    <button 
-                                                                        type="button" 
-                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/reviews/', navigate)} 
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/reviews/', navigate)}
                                                                         className="shortcut-chip"
                                                                         title="Beralih peran ke Instruktur dan buka ulasan"
                                                                     >
                                                                         <i className="fas fa-star text-warning"></i> Ulasan
                                                                     </button>
-                                                                    <button 
-                                                                        type="button" 
-                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/dashboard/', navigate)} 
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => switchRoleAndNavigate('instructor', '/instructor/dashboard/', navigate)}
                                                                         className="shortcut-chip"
                                                                         title="Beralih peran ke Instruktur dan buka dasbor"
                                                                     >
@@ -2057,7 +2056,7 @@ function Profile() {
                                                             <div className="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3 mb-3">
                                                                 <div>
                                                                     <div className="d-flex align-items-center gap-2 mb-2">
-                                                                        <span 
+                                                                        <span
                                                                             className="gamification-level-pill"
                                                                             style={{ backgroundColor: g.level_color || '#10b981' }}
                                                                         >
@@ -2077,8 +2076,8 @@ function Profile() {
                                                                 </div>
 
                                                                 <div className="flex-shrink-0">
-                                                                    <Link 
-                                                                        to="/rankings/" 
+                                                                    <Link
+                                                                        to="/rankings/"
                                                                         className="btn btn-light btn-sm px-3 py-2 rounded-pill fw-bold text-teal shadow-sm d-inline-flex align-items-center justify-content-center"
                                                                     >
                                                                         <i className="fas fa-ranking-star me-2"></i>
@@ -2104,9 +2103,9 @@ function Profile() {
                                                                     )}
                                                                 </div>
                                                                 <div className="progress" style={{ height: '8px', borderRadius: '4px', backgroundColor: 'rgba(255, 255, 255, 0.2)' }}>
-                                                                    <div 
+                                                                    <div
                                                                         className="progress-bar progress-bar-striped progress-bar-animated bg-warning"
-                                                                        role="progressbar" 
+                                                                        role="progressbar"
                                                                         style={{ width: `${g.xp_progress_pct}%` }}
                                                                     ></div>
                                                                 </div>
@@ -2129,7 +2128,7 @@ function Profile() {
                                                                         </div>
                                                                     </div>
                                                                     <small className="text-muted d-block mt-2" style={{ fontSize: '0.74rem' }}>
-                                                                        {g.streak_days > 0 
+                                                                        {g.streak_days > 0
                                                                             ? "🔥 Ritme belajar aktif terjaga! Terus pertahankan."
                                                                             : "Selesaikan 1 modul hari ini untuk mulai mencetak rekor!"}
                                                                     </small>
@@ -2150,8 +2149,8 @@ function Profile() {
                                                                         </div>
                                                                     </div>
                                                                     <div className="progress mt-2" style={{ height: '5px' }}>
-                                                                        <div 
-                                                                            className="progress-bar bg-info" 
+                                                                        <div
+                                                                            className="progress-bar bg-info"
                                                                             style={{ width: `${g.jp_progress_pct}%` }}
                                                                         ></div>
                                                                     </div>
@@ -2197,28 +2196,28 @@ function Profile() {
                                                         {/* Badges Grid */}
                                                         <div className="milestones-grid mb-4">
                                                             {(g.badges || []).map((b) => (
-                                                                <div 
-                                                                    key={b.id} 
+                                                                <div
+                                                                    key={b.id}
                                                                     className={`milestone-badge-card ${b.is_unlocked ? 'unlocked' : 'locked'}`}
                                                                 >
                                                                     <div className="d-flex align-items-start gap-3 mb-2">
-                                                                        <div 
+                                                                        <div
                                                                             className="badge-icon-box"
-                                                                            style={{ 
+                                                                            style={{
                                                                                 background: b.is_unlocked ? `${b.color}15` : '#f1f5f9',
-                                                                                color: b.is_unlocked ? b.color : '#94a3b8' 
+                                                                                color: b.is_unlocked ? b.color : '#94a3b8'
                                                                             }}
                                                                         >
                                                                             <i className={b.icon}></i>
                                                                         </div>
                                                                         <div className="flex-grow-1 min-w-0">
                                                                             <div className="d-flex align-items-center justify-content-between gap-1">
-                                                                                <span 
-                                                                                    className="badge px-2 py-0" 
-                                                                                    style={{ 
-                                                                                        fontSize: '0.65rem', 
-                                                                                        backgroundColor: b.is_unlocked ? `${b.color}20` : '#e2e8f0', 
-                                                                                        color: b.is_unlocked ? b.color : '#64748b' 
+                                                                                <span
+                                                                                    className="badge px-2 py-0"
+                                                                                    style={{
+                                                                                        fontSize: '0.65rem',
+                                                                                        backgroundColor: b.is_unlocked ? `${b.color}20` : '#e2e8f0',
+                                                                                        color: b.is_unlocked ? b.color : '#64748b'
                                                                                     }}
                                                                                 >
                                                                                     {b.category}
@@ -2248,7 +2247,7 @@ function Profile() {
                                                                             <strong className={b.is_unlocked ? "text-success" : "text-dark"}>{b.progress}</strong>
                                                                         </div>
                                                                         <div className="progress mt-1" style={{ height: '4px' }}>
-                                                                            <div 
+                                                                            <div
                                                                                 className={`progress-bar ${b.is_unlocked ? 'bg-success' : 'bg-primary'}`}
                                                                                 style={{ width: `${b.progress_pct}%` }}
                                                                             ></div>
@@ -2261,17 +2260,17 @@ function Profile() {
                                                         {/* Manta AI Consult Card */}
                                                         <div className="manta-consult-card d-flex flex-column flex-md-row align-items-center justify-content-between gap-3">
                                                             <div className="d-flex align-items-center gap-3">
-                                                                <div 
+                                                                <div
                                                                     className="rounded-circle border border-teal d-flex align-items-center justify-content-center overflow-hidden flex-shrink-0 shadow-xs"
-                                                                    style={{ 
-                                                                        width: '54px', 
-                                                                        height: '54px', 
+                                                                    style={{
+                                                                        width: '54px',
+                                                                        height: '54px',
                                                                         background: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)',
                                                                         padding: '2px'
                                                                     }}
                                                                 >
-                                                                    <img 
-                                                                        src={mantaHappyWebp} 
+                                                                    <img
+                                                                        src={mantaHappyWebp}
                                                                         alt="Manta AI"
                                                                         width="48"
                                                                         height="48"
@@ -2307,8 +2306,8 @@ function Profile() {
                                                                     <i className="fas fa-comment-dots me-1"></i>
                                                                     <span>Tanya Manta AI</span>
                                                                 </button>
-                                                                <Link 
-                                                                    to="/search/" 
+                                                                <Link
+                                                                    to="/search/"
                                                                     className="btn btn-outline-teal btn-sm rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center justify-content-center"
                                                                 >
                                                                     <i className="fas fa-book-open me-1"></i>

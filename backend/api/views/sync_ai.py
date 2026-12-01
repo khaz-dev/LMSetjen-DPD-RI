@@ -104,8 +104,57 @@ def compare_users_data(external_user, existing_user):
         # Compare values
         if str(external_value or '').strip() != str(existing_value or '').strip():
             return True
+
+    # Compare synced Profile fields (avatar, jabatan, unit_organisasi, SIASN unorNama/unorIndukNama)
+    profile = getattr(existing_user, 'profile', None)
+    if not profile:
+        return True
+
+    ext_org_name = (external_user.get('unit_organisasi') or {}).get('name') if isinstance(external_user.get('unit_organisasi'), dict) else None
+    ext_pos_name = (external_user.get('jabatan') or {}).get('name') if isinstance(external_user.get('jabatan'), dict) else None
+    existing_org_name = profile.organization_unit.name if profile.organization_unit_id and profile.organization_unit else None
+    existing_pos_name = profile.position.name if profile.position_id and profile.position else None
+
+    profile_comparisons = [
+        (external_user.get('avatar'), getattr(profile, 'external_avatar', None)),
+        (ext_org_name, existing_org_name),
+        (ext_pos_name, existing_pos_name),
+        (external_user.get('unor_id'), getattr(profile, 'unor_id', None)),
+        (external_user.get('unor_nama'), getattr(profile, 'unor_nama', None)),
+        (external_user.get('unor_induk_id'), getattr(profile, 'unor_induk_id', None)),
+        (external_user.get('unor_induk_nama'), getattr(profile, 'unor_induk_nama', None)),
+    ]
+    for ext_val, db_val in profile_comparisons:
+        if str(ext_val or '').strip() != str(db_val or '').strip():
+            return True
     
     return False
+
+
+def _find_existing_user_for_sync(external_id=None, nip=None, email=None):
+    """Find an existing User by external_id, then NIP, then email (case-insensitive)."""
+    qs = User.objects.select_related(
+        'profile', 'profile__organization_unit', 'profile__position'
+    )
+    ext_id_clean = str(external_id or '').strip()
+    if ext_id_clean:
+        user = qs.filter(external_id=ext_id_clean).first()
+        if user:
+            return user
+
+    nip_clean = str(nip or '').strip()
+    if nip_clean:
+        user = qs.filter(nip=nip_clean).order_by('-last_sync_date', '-id').first()
+        if user:
+            return user
+
+    email_clean = str(email or '').strip()
+    if email_clean:
+        user = qs.filter(email__iexact=email_clean).first()
+        if user:
+            return user
+
+    return None
 
 
 def categorize_users_for_sync(users_data):
@@ -125,15 +174,11 @@ def categorize_users_for_sync(users_data):
     }
     
     for user_data in users_data:
-        external_id = user_data.get('id')
-        email = user_data.get('email')
-        
-        existing_user = None
-        if external_id is not None and str(external_id).strip() != '':
-            existing_user = User.objects.filter(external_id=str(external_id).strip()).first()
-        
-        if not existing_user and email is not None and str(email).strip() != '':
-            existing_user = User.objects.filter(email__iexact=str(email).strip()).first()
+        existing_user = _find_existing_user_for_sync(
+            external_id=user_data.get('id'),
+            nip=user_data.get('nip'),
+            email=user_data.get('email'),
+        )
         
         if not existing_user:
             categorized['new'].append(user_data)
@@ -365,7 +410,8 @@ class SyncExternalUsersAPIView(APIView):
         token_value = self._normalize_external_api_token(token_value)
 
         headers = {'Accept': 'application/json'}
-        headers['origin'] = getattr(settings, 'BACKEND_SITE_URL', 'https://example.com')
+        origin_override = str(getattr(settings, 'EXTERNAL_API_ORIGIN', '') or '').strip()
+        headers['origin'] = origin_override or getattr(settings, 'BACKEND_SITE_URL', 'https://example.com')
         if token_value:
             headers[token_header] = token_value
             # Send legacy casing as compatibility fallback.
@@ -394,7 +440,7 @@ class SyncExternalUsersAPIView(APIView):
         query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
         query_map = {k: v for k, v in query_pairs}
 
-        include_json = getattr(settings, 'EXTERNAL_API_INCLUDE_JSON', False)
+        include_json = getattr(settings, 'EXTERNAL_API_INCLUDE_JSON', True)
         with_pagination = getattr(settings, 'EXTERNAL_API_WITH_PAGINATION', False)
         query_all = getattr(settings, 'EXTERNAL_API_QUERY_ALL', False)
 
@@ -502,7 +548,14 @@ class SyncExternalUsersAPIView(APIView):
         all_users = list(first_batch)
         pagination_errors = []
 
-        # If pagination is disabled by query and upstream honors it, there is nothing else to fetch.
+        # If pagination is disabled by query and upstream already returned all records, stop here.
+        if not getattr(settings, 'EXTERNAL_API_WITH_PAGINATION', False):
+            meta_obj = self._get_nested(initial_data, 'meta') or {}
+            total_meta = meta_obj.get('total') if isinstance(meta_obj, dict) else None
+            if total_meta is None or len(first_batch) >= int(total_meta):
+                update_sync_state(current_page=1, total_pages=1)
+                return True, message, all_users, pagination_errors
+
         next_page_url = self._extract_next_page_url(initial_data)
         current_page, last_page = self._extract_page_numbers(initial_data)
 
@@ -529,6 +582,10 @@ class SyncExternalUsersAPIView(APIView):
                 else:
                     ids.append(f'idx-{idx}:{type(item).__name__}')
             return '|'.join(ids)
+
+        first_sig = signature_for_users(first_batch)
+        if first_sig:
+            seen_signatures.add(first_sig)
 
         while page_fetch_count < max_pages:
             if next_page_url:
@@ -604,6 +661,56 @@ class SyncExternalUsersAPIView(APIView):
 
     def _normalize_external_user(self, raw_user, idx):
         """Normalize external API user payload to serializer-compatible shape."""
+        raw_json = raw_user.get('json') if isinstance(raw_user.get('json'), dict) else {}
+
+        # Support both nested ('unit_organisasi': {...}) and flat ('unit_organisasi_id' / 'unit_organisasi_name') shapes
+        raw_org = self._pick_first_value(raw_user, ['unit_organisasi', 'unit_kerja', 'organisasi', 'unit'])
+        if raw_org is not None:
+            normalized_org = self._normalize_nested_entity(raw_org)
+        else:
+            org_id = self._pick_first_value(raw_user, ['unit_organisasi_id'])
+            org_name = self._pick_first_value(raw_user, ['unit_organisasi_name'])
+            if org_id is not None or org_name is not None:
+                normalized_org = {
+                    'id': str(org_id if org_id is not None else org_name).strip(),
+                    'name': str(org_name if org_name is not None else org_id).strip(),
+                    'description': ''
+                }
+            else:
+                normalized_org = None
+
+        # Support both nested ('jabatan': {...}) and flat ('jabatan_id' / 'jabatan_name') shapes
+        raw_pos = self._pick_first_value(raw_user, ['jabatan', 'position', 'posisi'])
+        if raw_pos is not None:
+            normalized_pos = self._normalize_nested_entity(raw_pos)
+        else:
+            pos_id = self._pick_first_value(raw_user, ['jabatan_id'])
+            pos_name = self._pick_first_value(raw_user, ['jabatan_name'])
+            if pos_id is not None or pos_name is not None:
+                normalized_pos = {
+                    'id': str(pos_id if pos_id is not None else pos_name).strip(),
+                    'name': str(pos_name if pos_name is not None else pos_id).strip(),
+                    'description': ''
+                }
+            else:
+                normalized_pos = None
+
+        # Extract SIASN organization hierarchy (unorId, unorNama, unorIndukId, unorIndukNama) from json sub-object
+        unor_id = self._pick_first_value(raw_json, ['unorId', 'unor_id'])
+        unor_nama = self._pick_first_value(raw_json, ['unorNama', 'unor_nama'])
+        if not unor_nama and normalized_org:
+            unor_nama = normalized_org.get('name')
+        unor_induk_id = self._pick_first_value(raw_json, ['unorIndukId', 'unor_induk_id'])
+        unor_induk_nama = self._pick_first_value(raw_json, ['unorIndukNama', 'unor_induk_nama'])
+
+        # Extract top-level CMB avatar URL
+        raw_avatar = self._pick_first_value(raw_user, ['avatar'])
+        avatar_url = str(raw_avatar).strip() if raw_avatar is not None else None
+
+        kelas_jabatan = self._pick_first_value(raw_user, ['kelas_jabatan', 'kelasjabatan'])
+        if not kelas_jabatan and raw_json:
+            kelas_jabatan = self._pick_first_value(raw_json, ['kelas_jabatan', 'kelasJabatan'])
+
         normalized = {
             'id': self._pick_first_value(raw_user, ['id', 'external_id', 'pegawai_id', 'id_pegawai', 'nip']),
             'name': self._pick_first_value(raw_user, ['name', 'nama', 'full_name', 'nama_pegawai'], default='Unknown User'),
@@ -614,14 +721,15 @@ class SyncExternalUsersAPIView(APIView):
             'timezone': self._pick_first_value(raw_user, ['timezone', 'tz'], default='Asia/Jakarta'),
             'nip': self._pick_first_value(raw_user, ['nip', 'no_induk_pegawai', 'nomor_induk']),
             'golongan': self._pick_first_value(raw_user, ['golongan', 'gol']),
-            'kelas_jabatan': self._pick_first_value(raw_user, ['kelas_jabatan', 'kelasjabatan']),
+            'kelas_jabatan': kelas_jabatan,
             'jenis_jabatan': self._pick_first_value(raw_user, ['jenis_jabatan', 'jenisjabatan']),
-            'unit_organisasi': self._normalize_nested_entity(
-                self._pick_first_value(raw_user, ['unit_organisasi', 'unit_kerja', 'organisasi', 'unit'])
-            ),
-            'jabatan': self._normalize_nested_entity(
-                self._pick_first_value(raw_user, ['jabatan', 'position', 'posisi'])
-            )
+            'avatar': avatar_url,
+            'unit_organisasi': normalized_org,
+            'jabatan': normalized_pos,
+            'unor_id': str(unor_id).strip() if unor_id is not None else None,
+            'unor_nama': str(unor_nama).strip() if unor_nama is not None else None,
+            'unor_induk_id': str(unor_induk_id).strip() if unor_induk_id is not None else None,
+            'unor_induk_nama': str(unor_induk_nama).strip() if unor_induk_nama is not None else None,
         }
 
         if not normalized['id']:
@@ -885,68 +993,74 @@ class SyncExternalUsersAPIView(APIView):
                     org_unit = None
                     if validated_data.get('unit_organisasi'):
                         org_unit_data = validated_data['unit_organisasi']
-                        org_unit, _ = OrganizationUnit.objects.get_or_create(
-                            external_id=org_unit_data.get('id'),
-                            defaults={
-                                'name': org_unit_data.get('name', 'Unknown'),
-                                'description': org_unit_data.get('description', '')
-                            }
-                        )
+                        org_ext_id = str(org_unit_data.get('id') or '').strip()
+                        if org_ext_id:
+                            org_unit, _ = OrganizationUnit.objects.update_or_create(
+                                external_id=org_ext_id[:50],
+                                defaults={
+                                    'name': str(org_unit_data.get('name') or 'Unknown')[:200],
+                                    'description': org_unit_data.get('description', '')
+                                }
+                            )
 
                     position = None
                     if validated_data.get('jabatan'):
                         position_data = validated_data['jabatan']
-                        position, _ = Position.objects.get_or_create(
-                            external_id=position_data.get('id'),
-                            defaults={
-                                'name': position_data.get('name', 'Unknown'),
-                                'description': position_data.get('description', '')
-                            }
-                        )
+                        pos_ext_id = str(position_data.get('id') or '').strip()
+                        if pos_ext_id:
+                            position, _ = Position.objects.update_or_create(
+                                external_id=pos_ext_id[:50],
+                                defaults={
+                                    'name': str(position_data.get('name') or 'Unknown')[:200],
+                                    'description': position_data.get('description', '')
+                                }
+                            )
 
-                    user = None
+                    user = _find_existing_user_for_sync(
+                        external_id=validated_data.get('id'),
+                        nip=validated_data.get('nip'),
+                        email=validated_data.get('email'),
+                    )
                     user_created = False
 
-                    try:
-                        user = User.objects.get(external_id=validated_data['id'])
-                        print(f"Found user by external_id: {user.email}")
-
-                    except User.DoesNotExist:
-                        try:
-                            user = User.objects.get(email=validated_data['email'])
-                            print(f"Found user by email: {user.email}, updating with external_id: {validated_data['id']}")
+                    if user:
+                        if user.external_id != validated_data['id']:
+                            print(f"Matched existing user ({user.email}) by NIP/email, updating external_id to {validated_data['id']}")
                             user.external_id = validated_data['id']
+                        else:
+                            print(f"Found user by external_id: {user.email}")
+                    else:
+                        print(f"Creating new user: {validated_data['email']}")
 
-                        except User.DoesNotExist:
-                            print(f"Creating new user: {validated_data['email']}")
+                        email_username = validated_data['email'].split('@')[0]
+                        username = email_username
+                        counter = 1
+                        while User.objects.filter(username=username).exists():
+                            username = f"{email_username}_{counter}"
+                            counter += 1
 
-                            email_username = validated_data['email'].split('@')[0]
-                            username = email_username
-                            counter = 1
-                            while User.objects.filter(username=username).exists():
-                                username = f"{email_username}_{counter}"
-                                counter += 1
-
-                            user = User.objects.create(
-                                username=username,
-                                email=validated_data['email'],
-                                full_name=validated_data['name'],
-                                external_id=validated_data['id'],
-                                nip=validated_data.get('nip'),
-                                golongan=validated_data.get('golongan'),
-                                kelas_jabatan=validated_data.get('kelas_jabatan'),
-                                jenis_jabatan=validated_data.get('jenis_jabatan'),
-                                timezone=validated_data.get('timezone', 'Asia/Jakarta'),
-                                external_status=validated_data.get('status'),
-                                external_created_at=self.parse_datetime_safe(validated_data.get('created_at')),
-                                external_updated_at=self.parse_datetime_safe(validated_data.get('updated_at')),
-                                last_sync_date=timezone.now(),
-                                is_active=self._is_active_external_status(validated_data.get('status')),
-                                role='student'
-                            )
-                            user_created = True
-                            sync_results['created'] += 1
-                            update_sync_state(created=sync_results['created'])
+                        user = User.objects.create(
+                            username=username,
+                            email=validated_data['email'],
+                            full_name=validated_data['name'],
+                            external_id=validated_data['id'],
+                            nip=validated_data.get('nip'),
+                            golongan=validated_data.get('golongan'),
+                            kelas_jabatan=validated_data.get('kelas_jabatan'),
+                            jenis_jabatan=validated_data.get('jenis_jabatan'),
+                            timezone=validated_data.get('timezone', 'Asia/Jakarta'),
+                            external_status=validated_data.get('status'),
+                            external_created_at=self.parse_datetime_safe(validated_data.get('created_at')),
+                            external_updated_at=self.parse_datetime_safe(validated_data.get('updated_at')),
+                            last_sync_date=timezone.now(),
+                            is_active=self._is_active_external_status(validated_data.get('status')),
+                            is_internal=True,
+                            user_type='INTERNAL',
+                            role='student'
+                        )
+                        user_created = True
+                        sync_results['created'] += 1
+                        update_sync_state(created=sync_results['created'])
 
                     if not user_created:
                         user.full_name = validated_data['name']
@@ -966,17 +1080,28 @@ class SyncExternalUsersAPIView(APIView):
                         sync_results['updated'] += 1
                         update_sync_state(updated=sync_results['updated'])
 
+                    profile_defaults = {
+                        'organization_unit': org_unit,
+                        'position': position,
+                        'external_avatar': validated_data.get('avatar') or None,
+                        'unor_id': validated_data.get('unor_id') or None,
+                        'unor_nama': validated_data.get('unor_nama') or None,
+                        'unor_induk_id': validated_data.get('unor_induk_id') or None,
+                        'unor_induk_nama': validated_data.get('unor_induk_nama') or None,
+                    }
                     profile, created = Profile.objects.get_or_create(
                         user=user,
-                        defaults={
-                            'organization_unit': org_unit,
-                            'position': position,
-                        }
+                        defaults=profile_defaults
                     )
 
                     if not created:
                         profile.organization_unit = org_unit
                         profile.position = position
+                        profile.external_avatar = validated_data.get('avatar') or None
+                        profile.unor_id = validated_data.get('unor_id') or None
+                        profile.unor_nama = validated_data.get('unor_nama') or None
+                        profile.unor_induk_id = validated_data.get('unor_induk_id') or None
+                        profile.unor_induk_nama = validated_data.get('unor_induk_nama') or None
                         profile.save()
 
                 except Exception as e:

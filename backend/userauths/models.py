@@ -295,8 +295,13 @@ class Profile(models.Model):
     date = models.DateTimeField(auto_now_add=True)
     
     # External API integration fields
+    external_avatar = models.URLField(max_length=500, null=True, blank=True, help_text="Default avatar URL from external CMB API")
     organization_unit = models.ForeignKey(OrganizationUnit, on_delete=models.SET_NULL, null=True, blank=True, help_text="User's organization unit")
     position = models.ForeignKey(Position, on_delete=models.SET_NULL, null=True, blank=True, help_text="User's position/job")
+    unor_id = models.CharField(max_length=100, null=True, blank=True, help_text="External SIASN direct organization unit ID (unorId)")
+    unor_nama = models.CharField(max_length=255, null=True, blank=True, help_text="Unit Organisasi Langsung (SIASN unorNama)")
+    unor_induk_id = models.CharField(max_length=100, null=True, blank=True, help_text="External SIASN parent organization unit ID (unorIndukId)")
+    unor_induk_nama = models.CharField(max_length=255, null=True, blank=True, help_text="Unit Organisasi Induk (SIASN unorIndukNama)")
     
     # Additional profile fields that might be useful
     user_type = models.CharField(max_length=20, choices=USER_TYPE_CHOICES, default='UMUM', null=True, blank=True)

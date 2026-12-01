@@ -992,7 +992,11 @@ class AdminUserManagementAPIView(generics.ListAPIView):
         # were being queried for each user in the list
         from django.db.models import Count, Case, When, Q
         
-        queryset = User.objects.select_related('profile').annotate(
+        queryset = User.objects.select_related(
+            'profile',
+            'profile__position',
+            'profile__organization_unit'
+        ).annotate(
             # ✨ SPRINT 1: Pre-calculate enrollment count for students
             _enrollment_count=Case(
                 When(is_student=True, then=Count('enrolledcourse', distinct=True)),
@@ -1027,7 +1031,12 @@ class AdminUserManagementAPIView(generics.ListAPIView):
             'is_active',
             'last_login',
             'date_joined',
-            'profile__image'
+            'profile__image',
+            'profile__external_avatar',
+            'profile__unor_nama',
+            'profile__unor_induk_nama',
+            'profile__position__name',
+            'profile__organization_unit__name'
         ).order_by('-date_joined')
         
         # Apply filtering if provided (support multi-role boolean flags)
@@ -1088,7 +1097,11 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
         # Use annotations to prevent N+1 queries
         from django.db.models import Count, Case, When, Q
         
-        queryset = User.objects.select_related('profile').annotate(
+        queryset = User.objects.select_related(
+            'profile',
+            'profile__position',
+            'profile__organization_unit'
+        ).annotate(
             _enrollment_count=Case(
                 When(is_student=True, then=Count('enrolledcourse', distinct=True)),
                 default=0
@@ -1121,7 +1134,12 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
             'is_active',
             'last_login',
             'date_joined',
-            'profile__image'
+            'profile__image',
+            'profile__external_avatar',
+            'profile__unor_nama',
+            'profile__unor_induk_nama',
+            'profile__position__name',
+            'profile__organization_unit__name'
         ).order_by('-date_joined')
         
         # Apply filtering if provided (support multi-role boolean flags)
@@ -2051,7 +2069,11 @@ class AdminUserDetailAPIView(generics.RetrieveAPIView):
         
         user_id = self.kwargs.get('user_id')
         try:
-            return User.objects.get(id=user_id)
+            return User.objects.select_related(
+                'profile',
+                'profile__position',
+                'profile__organization_unit'
+            ).get(id=user_id)
         except User.DoesNotExist:
             raise Http404("User not found")
     
@@ -2249,7 +2271,11 @@ class AdminUserUpdateAPIView(generics.UpdateAPIView):
         
         user_id = self.kwargs.get('user_id')
         try:
-            return User.objects.get(id=user_id)
+            return User.objects.select_related(
+                'profile',
+                'profile__position',
+                'profile__organization_unit'
+            ).get(id=user_id)
         except User.DoesNotExist:
             raise Http404("User not found")
     
@@ -2385,7 +2411,11 @@ class AdminUserDeleteAPIView(generics.DestroyAPIView):
         
         user_id = self.kwargs.get('user_id')
         try:
-            return User.objects.get(id=user_id)
+            return User.objects.select_related(
+                'profile',
+                'profile__position',
+                'profile__organization_unit'
+            ).get(id=user_id)
         except User.DoesNotExist:
             raise Http404("User not found")
     

@@ -26,9 +26,15 @@ import "./UsersAdmin.css";
 import "../../styles/PasswordInput.css";
 
 // Helper to resolve user avatar safely from multiple potential image fields
+// Priority: uploaded LMS image -> default CMB external_avatar -> null (initials fallback)
 const resolveUserAvatar = (user) => {
     if (!user) return null;
-    const rawImage = user.image || user.profile_image || user.profile?.image;
+    const rawImage =
+        user.image ||
+        user.profile_image ||
+        user.profile?.image ||
+        user.external_avatar ||
+        user.profile?.external_avatar;
     if (!rawImage || typeof rawImage !== "string") return null;
     let url = rawImage.trim();
     if (!url || ["default-user.jpg", "default.jpg", "placeholder.jpg"].includes(url)) {
@@ -1672,11 +1678,11 @@ function UsersAdmin() {
                                                                 </span>
                                                             </div>
                                                         )}
-                                                        {(selectedUser?.user_info?.jenis_jabatan || selectedUser?.user_info?.user_type !== 'UMUM') && (
+                                                        {(selectedUser?.user_info?.jabatan_name || selectedUser?.user_info?.jenis_jabatan || selectedUser?.user_info?.user_type !== 'UMUM') && (
                                                             <div className="view-table-row">
                                                                 <span className="v-label">Jabatan Saat Ini</span>
                                                                 <span className="v-value">
-                                                                    {selectedUser?.user_info?.jenis_jabatan || <em className="text-muted">Tidak ada data</em>}
+                                                                    {selectedUser?.user_info?.jabatan_name || selectedUser?.user_info?.jenis_jabatan || <em className="text-muted">Tidak ada data</em>}
                                                                 </span>
                                                             </div>
                                                         )}
@@ -1685,6 +1691,22 @@ function UsersAdmin() {
                                                                 <span className="v-label">Asal Instansi</span>
                                                                 <span className="v-value">
                                                                     {selectedUser?.user_info?.is_internal ? "Sekretariat Jenderal DPD RI" : (selectedUser?.user_info?.instansi_asal || <em className="text-muted">Tidak ada data</em>)}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {(selectedUser?.user_info?.unor_nama || selectedUser?.user_info?.unit_organisasi_name || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Unit Langsung</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.unor_nama || selectedUser?.user_info?.unit_organisasi_name || <em className="text-muted">Belum disinkronkan</em>}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {(selectedUser?.user_info?.unor_induk_nama || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Unit Organisasi</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.unor_induk_nama || <em className="text-muted">Belum disinkronkan</em>}
                                                                 </span>
                                                             </div>
                                                         )}

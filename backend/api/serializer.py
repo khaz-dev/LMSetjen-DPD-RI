@@ -179,6 +179,11 @@ class UserSerializer(serializers.ModelSerializer):
     course_count = serializers.IntegerField(read_only=True, source='_course_count')
     phone = serializers.CharField(source='profile.phone', read_only=True, allow_null=True, required=False)
     image = serializers.SerializerMethodField()
+    external_avatar = serializers.SerializerMethodField()
+    jabatan_name = serializers.SerializerMethodField()
+    unit_organisasi_name = serializers.SerializerMethodField()
+    unor_nama = serializers.SerializerMethodField()
+    unor_induk_nama = serializers.SerializerMethodField()
     is_super_admin = serializers.SerializerMethodField()
     
     class Meta:
@@ -190,12 +195,17 @@ class UserSerializer(serializers.ModelSerializer):
             'email',
             'full_name',
             'image',
+            'external_avatar',
             'phone',
             'role',
             'is_internal',
             'user_type',
             'nip',
             'jenis_jabatan',
+            'jabatan_name',
+            'unit_organisasi_name',
+            'unor_nama',
+            'unor_induk_nama',
             'golongan',
             'kelas_jabatan',
             'instansi_asal',
@@ -223,22 +233,68 @@ class UserSerializer(serializers.ModelSerializer):
                     url = profile.image.url
                 except Exception:
                     url = str(profile.image)
-                if not url:
-                    return None
-                url_str = str(url).strip()
-                if not url_str or url_str in ('default-user.jpg', 'default.jpg', 'placeholder.jpg', '/media/default-user.jpg'):
-                    return None
-                if url_str.startswith('http://') or url_str.startswith('https://') or url_str.startswith('data:image/'):
-                    return url_str
-                if not url_str.startswith('/'):
-                    url_str = f"/media/{url_str}"
-                request = self.context.get('request')
-                if request:
-                    return request.build_absolute_uri(url_str)
-                return url_str
+                if url:
+                    url_str = str(url).strip()
+                    if url_str and url_str not in ('default-user.jpg', 'default.jpg', 'placeholder.jpg', '/media/default-user.jpg'):
+                        if url_str.startswith('http://') or url_str.startswith('https://') or url_str.startswith('data:image/'):
+                            return url_str
+                        if not url_str.startswith('/'):
+                            url_str = f"/media/{url_str}"
+                        request = self.context.get('request')
+                        if request:
+                            return request.build_absolute_uri(url_str)
+                        return url_str
+            # Fallback to default avatar from external CMB API if user hasn't uploaded a local LMS photo
+            if profile and getattr(profile, 'external_avatar', None):
+                ext_url = str(profile.external_avatar).strip()
+                if ext_url.startswith('http://') or ext_url.startswith('https://'):
+                    return ext_url
         except Exception:
             return None
         return None
+
+    def get_external_avatar(self, obj):
+        try:
+            profile = getattr(obj, 'profile', None)
+            ext_url = getattr(profile, 'external_avatar', None) if profile else None
+            return str(ext_url).strip() if ext_url else None
+        except Exception:
+            return None
+
+    def get_jabatan_name(self, obj):
+        try:
+            profile = getattr(obj, 'profile', None)
+            position = getattr(profile, 'position', None) if profile else None
+            return position.name if position and position.name else None
+        except Exception:
+            return None
+
+    def get_unit_organisasi_name(self, obj):
+        try:
+            profile = getattr(obj, 'profile', None)
+            org_unit = getattr(profile, 'organization_unit', None) if profile else None
+            return org_unit.name if org_unit and org_unit.name else None
+        except Exception:
+            return None
+
+    def get_unor_nama(self, obj):
+        try:
+            profile = getattr(obj, 'profile', None)
+            if not profile:
+                return None
+            if getattr(profile, 'unor_nama', None):
+                return profile.unor_nama
+            org_unit = getattr(profile, 'organization_unit', None)
+            return org_unit.name if org_unit and org_unit.name else None
+        except Exception:
+            return None
+
+    def get_unor_induk_nama(self, obj):
+        try:
+            profile = getattr(obj, 'profile', None)
+            return getattr(profile, 'unor_induk_nama', None) if profile else None
+        except Exception:
+            return None
     
     def get_is_super_admin(self, obj):
         try:
@@ -2640,8 +2696,13 @@ class ExternalUserDataSerializer(serializers.Serializer):
     golongan = serializers.CharField(allow_null=True, required=False)
     kelas_jabatan = serializers.CharField(allow_null=True, required=False)
     jenis_jabatan = serializers.CharField(allow_null=True, required=False)
+    avatar = serializers.CharField(allow_null=True, required=False, allow_blank=True)
     unit_organisasi = serializers.DictField(allow_null=True, required=False)
     jabatan = serializers.DictField(allow_null=True, required=False)
+    unor_id = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    unor_nama = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    unor_induk_id = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    unor_induk_nama = serializers.CharField(allow_null=True, required=False, allow_blank=True)
 
 
 class SearchAnalyticsSerializer(serializers.ModelSerializer):
