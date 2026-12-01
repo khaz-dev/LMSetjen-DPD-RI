@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import apiInstance from "../../utils/axios";
 import UserData from "../../views/plugin/UserData";
 import "./StudentLearningReportModal.css";
@@ -8,26 +9,55 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
+    // Lock body scroll and listen for Escape key
+    useEffect(() => {
+        if (!show) return;
+
+        const originalOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") {
+                onClose();
+            }
+        };
+        window.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            document.body.style.overflow = originalOverflow;
+            window.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [show, onClose]);
+
     useEffect(() => {
         if (!show || !courseId) return;
 
+        let isMounted = true;
         const fetchReport = async () => {
             try {
                 setLoading(true);
                 setError(null);
                 const res = await apiInstance.get(`student/course/${courseId}/learning-report/`);
-                if (res.data) {
+                if (isMounted && res.data) {
                     setReport(res.data);
                 }
             } catch (err) {
-                console.error("Gagal memuat rapor hasil belajar siswa:", err);
-                setError(err.response?.data?.error || "Gagal memuat data rapor hasil belajar.");
+                if (isMounted) {
+                    console.error("Gagal memuat rapor hasil belajar siswa:", err);
+                    setError(err.response?.data?.error || "Gagal memuat data rapor hasil belajar.");
+                }
             } finally {
-                setLoading(false);
+                if (isMounted) {
+                    setLoading(false);
+                }
             }
         };
 
         fetchReport();
+
+        return () => {
+            isMounted = false;
+        };
     }, [show, courseId]);
 
     if (!show) return null;
@@ -43,7 +73,7 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
         return "bg-secondary text-white";
     };
 
-    return (
+    const modalContent = (
         <div className="slr-modal-overlay" onClick={onClose}>
             <div className="slr-modal-container" onClick={(e) => e.stopPropagation()}>
                 {/* Header Modal */}
@@ -59,13 +89,13 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                             </small>
                         </div>
                     </div>
-                    <div className="d-flex align-items-center gap-2">
-                        <span className="slr-instansi-pill">
+                    <div className="d-flex align-items-center gap-2 ms-auto justify-content-end text-end">
+                        <span className="slr-instansi-pill text-end">
                             <i className="fas fa-check-circle me-1"></i> LAN RI Standard
                         </span>
                         <button
                             type="button"
-                            className="btn btn-sm text-white-50 p-0 fs-5 border-0"
+                            className="btn btn-sm text-white-50 p-0 fs-5 border-0 ms-1"
                             onClick={onClose}
                             title="Tutup"
                         >
@@ -76,7 +106,7 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
 
                 {/* Modal Body */}
                 <div className="slr-modal-body">
-                    {loading ? (
+                    {loading || (!report && !error) ? (
                         <div className="text-center py-5">
                             <div className="spinner-border text-success mb-2"></div>
                             <p className="text-muted small mb-0">Memuat Rapor Hasil Belajar Anda...</p>
@@ -95,9 +125,9 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                         <small className="text-muted" style={{ fontSize: "0.72rem" }}>NAMA PESERTA / APARATUR</small>
                                         <h6 className="mb-0 fw-bold text-dark">{studentName}</h6>
                                     </div>
-                                    <div className="text-end">
-                                        <small className="text-muted" style={{ fontSize: "0.72rem" }}>KURSUS KEDIKLATAN</small>
-                                        <div className="fw-semibold text-success small">{courseTitle || report?.course_title || "Pelatihan Mandiri"}</div>
+                                    <div className="text-end ms-auto">
+                                        <small className="text-muted d-block text-end" style={{ fontSize: "0.72rem" }}>Kursus LMSetjen DPD RI</small>
+                                        <div className="fw-semibold text-success small text-end">{courseTitle || report?.course_title || "Pelatihan Mandiri"}</div>
                                     </div>
                                 </div>
                             </div>
@@ -108,7 +138,7 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                     <div className="slr-stat-box">
                                         <span className="slr-stat-label">Pre-Test (Baseline)</span>
                                         <div className="slr-stat-number text-slate-700">
-                                            {report?.has_pre ? (report?.pre_test_score !== null ? report.pre_test_score : "-") : "-"}
+                                            {report?.has_pre && report?.pre_test_score != null ? report.pre_test_score : "-"}
                                         </div>
                                         <span className="slr-stat-sub">
                                             {report?.has_pre ? "Kompetensi Awal" : "Belum Dikerjakan"}
@@ -119,7 +149,7 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                     <div className="slr-stat-box border-success-subtle">
                                         <span className="slr-stat-label">Post-Test (Akhir)</span>
                                         <div className="slr-stat-number text-success">
-                                            {report?.has_post ? (report?.post_test_score !== null ? report.post_test_score : "-") : "-"}
+                                            {report?.has_post && report?.post_test_score != null ? report.post_test_score : "-"}
                                         </div>
                                         <span className="slr-stat-sub">
                                             {report?.has_post ? (report?.is_passed ? "Lulus Passing Grade" : "Belum Lulus") : "Menunggu Ujian"}
@@ -130,10 +160,10 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                     <div className="slr-stat-box">
                                         <span className="slr-stat-label">Lonjakan Nilai (Δ)</span>
                                         <div className="slr-stat-number text-primary">
-                                            {report?.raw_gain !== null ? (report?.raw_gain > 0 ? `+${report.raw_gain}` : report?.raw_gain) : "-"}
+                                            {report?.raw_gain != null ? (report.raw_gain > 0 ? `+${report.raw_gain}` : report.raw_gain) : "-"}
                                         </div>
                                         <span className="slr-stat-sub">
-                                            {report?.raw_gain !== null ? "Poin Peningkatan" : "-"}
+                                            {report?.raw_gain != null ? "Poin Peningkatan" : "-"}
                                         </span>
                                     </div>
                                 </div>
@@ -150,9 +180,11 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                     </div>
                                     <div className="slr-gain-score-wrap">
                                         <span className="slr-gain-big">
-                                            {report?.normalized_gain !== null ? report.normalized_gain : "-"}
+                                            {report?.normalized_gain != null ? report.normalized_gain : "-"}
                                         </span>
-                                        <span className="fw-bold text-success" style={{ fontSize: "1.1rem" }}>%</span>
+                                        {report?.normalized_gain != null && (
+                                            <span className="fw-bold text-success" style={{ fontSize: "1.1rem" }}>%</span>
+                                        )}
                                     </div>
                                     <div className="text-muted mt-1" style={{ fontSize: "0.72rem" }}>
                                         Formula: <code>g = (Post - Pre) / (100 - Pre) × 100%</code>
@@ -221,7 +253,7 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
                                 <div className="d-flex align-items-start gap-2">
                                     <i className="fas fa-info-circle fs-6 mt-1 flex-shrink-0 text-success"></i>
                                     <div>
-                                        <strong>Catatan Penjaminan Mutu Kediklatan Setjen DPD RI:</strong>
+                                        <strong>Catatan Penjaminan Mutu Kursus LMSetjen DPD RI:</strong>
                                         <div className="mt-1">
                                             Rapor perolehan kompetensi ini tercatat secara permanen dalam pangkalan data
                                             Bagian Pengembangan SDM Sekretariat Jenderal Dewan Perwakilan Daerah RI sebagai bukti
@@ -254,6 +286,8 @@ function StudentLearningReportModal({ show, onClose, courseId, courseTitle }) {
             </div>
         </div>
     );
+
+    return createPortal(modalContent, document.body);
 }
 
 export default StudentLearningReportModal;

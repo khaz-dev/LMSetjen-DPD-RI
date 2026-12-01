@@ -14,9 +14,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1055;
+    z-index: 100050;
     padding: 1rem;
     animation: slrFadeIn 0.2s ease-out;
+    overscroll-behavior: contain;
 }
 
 @keyframes slrFadeIn {
@@ -62,12 +63,17 @@
     padding: 2px 8px;
     border-radius: 20px;
     border: 1px solid rgba(255, 255, 255, 0.25);
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    text-align: right;
 }
 
 .slr-modal-body {
     padding: 1.25rem;
     overflow-y: auto;
     flex: 1 1 auto;
+    overscroll-behavior: contain;
 }
 
 .slr-course-title-strip {
@@ -77,6 +83,10 @@
     border-radius: 8px;
     padding: 0.65rem 0.85rem;
     margin-bottom: 1rem;
+}
+
+.slr-course-title-strip .text-end {
+    text-align: right !important;
 }
 
 /* 4-Stat Grid */

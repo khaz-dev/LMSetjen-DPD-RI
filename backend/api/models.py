@@ -3096,8 +3096,9 @@ class EnrolledCourse(models.Model):
         }
 
     def has_completed_evaluation(self):
-        """Check if user has submitted Kirkpatrick Level 1 evaluation for this course"""
-        return KirkpatrickEvaluation.objects.filter(course=self.course, user=self.user).exists()
+        """Check if user has submitted Kirkpatrick Level 1 evaluation for this course or any of its sibling courses"""
+        related_course_ids = self.course.get_related_course_ids() if hasattr(self.course, 'get_related_course_ids') else {self.course.id}
+        return KirkpatrickEvaluation.objects.filter(course_id__in=related_course_ids, user=self.user).exists()
 
     def is_certificate_eligible(self):
         """Check if user is eligible for certificate (lessons complete + regular quizzes passed + post-test complete + kirkpatrick evaluation + integrity check passed)"""

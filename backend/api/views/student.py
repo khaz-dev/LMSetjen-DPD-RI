@@ -3053,7 +3053,7 @@ class StudentCertificateEligibilityAPIView(APIView):
             has_evaluation_completed = enrollment.has_completed_evaluation()
             evaluation = None
             if has_evaluation_completed:
-                eval_obj = api_models.KirkpatrickEvaluation.objects.filter(course=course, user=user).first()
+                eval_obj = api_models.KirkpatrickEvaluation.objects.filter(course_id__in=related_course_ids, user=user).first()
                 if eval_obj:
                     evaluation = api_serializer.KirkpatrickEvaluationSerializer(eval_obj).data
 
@@ -5403,13 +5403,23 @@ class StudentKirkpatrickEvaluationAPIView(APIView):
 
     def get(self, request, course_id):
         try:
-            course = api_models.Course.objects.get(course_id=course_id)
+            course = None
+            if str(course_id).isdigit():
+                course = api_models.Course.objects.filter(id=int(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(slug=str(course_id)).first()
+            if not course:
+                return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+
             user = request.user
-            enrollment = api_models.EnrolledCourse.objects.filter(course=course, user=user).first()
+            related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+            enrollment = api_models.EnrolledCourse.objects.filter(course_id__in=related_course_ids, user=user).first()
             if not enrollment:
                 return Response({'error': 'Anda belum terdaftar pada kursus ini.'}, status=status.HTTP_404_NOT_FOUND)
 
-            existing_eval = api_models.KirkpatrickEvaluation.objects.filter(course=course, user=user).first()
+            existing_eval = api_models.KirkpatrickEvaluation.objects.filter(course_id__in=related_course_ids, user=user).first()
             if existing_eval:
                 serializer = api_serializer.KirkpatrickEvaluationSerializer(existing_eval)
                 return Response({
@@ -5429,16 +5439,24 @@ class StudentKirkpatrickEvaluationAPIView(APIView):
                 'lock_reason': None if can_submit else 'Selesaikan seluruh materi pelajaran dan evaluasi kuis/post-test terlebih dahulu untuk membuka form evaluasi.'
             }, status=status.HTTP_200_OK)
 
-        except api_models.Course.DoesNotExist:
-            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def post(self, request, course_id):
         try:
-            course = api_models.Course.objects.get(course_id=course_id)
+            course = None
+            if str(course_id).isdigit():
+                course = api_models.Course.objects.filter(id=int(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(slug=str(course_id)).first()
+            if not course:
+                return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+
             user = request.user
-            enrollment = api_models.EnrolledCourse.objects.filter(course=course, user=user).first()
+            related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+            enrollment = api_models.EnrolledCourse.objects.filter(course_id__in=related_course_ids, user=user).first()
             if not enrollment:
                 return Response({'error': 'Anda belum terdaftar pada kursus ini.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -5476,9 +5494,11 @@ class StudentKirkpatrickEvaluationAPIView(APIView):
             positive_feedback = data.get('positive_feedback', '').strip()
             improvement_feedback = data.get('improvement_feedback', '').strip()
 
+            target_course = enrollment.course or course
+
             evaluation, created = api_models.KirkpatrickEvaluation.objects.update_or_create(
                 user=user,
-                course=course,
+                course=target_course,
                 defaults={
                     'enrollment': enrollment,
                     **q_scores,
@@ -5494,8 +5514,6 @@ class StudentKirkpatrickEvaluationAPIView(APIView):
                 'is_certificate_eligible': enrollment.is_certificate_eligible(),
             }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
-        except api_models.Course.DoesNotExist:
-            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -5510,13 +5528,25 @@ class CourseKirkpatrickAnalyticsAPIView(APIView):
 
     def get(self, request, course_id):
         try:
-            course = api_models.Course.objects.get(course_id=course_id)
-            is_owner = course.teacher and course.teacher.user == request.user
-            is_staff = request.user.is_staff or getattr(request.user, 'is_admin', False)
+            course = None
+            if str(course_id).isdigit():
+                course = api_models.Course.objects.filter(id=int(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+            if not course:
+                course = api_models.Course.objects.filter(slug=str(course_id)).first()
+            if not course:
+                return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
+
+            related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+            related_courses = api_models.Course.objects.filter(id__in=related_course_ids)
+
+            is_owner = any(c.teacher and c.teacher.user == request.user for c in related_courses)
+            is_staff = request.user.is_staff or getattr(request.user, 'is_admin', False) or getattr(request.user, 'role', '') == 'admin'
             if not (is_owner or is_staff):
                 return Response({'error': 'Akses ditolak. Hanya instruktur dan pengelola SDM yang dapat mengakses rekapitulasi ini.'}, status=status.HTTP_403_FORBIDDEN)
 
-            evaluations = api_models.KirkpatrickEvaluation.objects.filter(course=course)
+            evaluations = api_models.KirkpatrickEvaluation.objects.filter(course_id__in=related_course_ids)
             total_respondents = evaluations.count()
 
             if total_respondents == 0:
@@ -5582,8 +5612,6 @@ class CourseKirkpatrickAnalyticsAPIView(APIView):
                 'feedbacks': feedbacks
             }, status=status.HTTP_200_OK)
 
-        except api_models.Course.DoesNotExist:
-            return Response({'error': 'Kursus tidak ditemukan'}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 

@@ -673,118 +673,118 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                     {evalSubTab === "reviews" && (
                         <>
                             {/* Evaluasi Summary Card */}
-                    <div className="icl-eval-summary-card mb-4">
-                        <div className="row align-items-center g-4">
-                            <div className="col-lg-4 col-md-5 text-center border-end-md">
-                                <div className="icl-eval-big-score">{evaluationData?.average_rating?.toFixed(1) || "0.0"}</div>
-                                <div className="icl-eval-stars mb-2">
-                                    {[1, 2, 3, 4, 5].map((s) => (
-                                        <i
-                                            key={s}
-                                            className={`fas fa-star ${s <= Math.round(evaluationData?.average_rating || 0) ? "star-active" : "star-inactive"}`}
-                                        ></i>
-                                    ))}
-                                </div>
-                                <div className="icl-eval-count-text">
-                                    Berdasarkan <strong>{evaluationData?.total_reviews || 0} ulasan</strong> peserta kursus
-                                </div>
-                                <div className="mt-2">
-                                    <span className="badge bg-success-subtle text-success border border-success-subtle px-3 py-1 rounded-pill fw-semibold">
-                                        <i className="fas fa-heart me-1"></i> {evaluationData?.satisfaction_rate || 0}% Peserta Sangat Puas
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="col-lg-8 col-md-7">
-                                <h6 className="fw-bold text-slate-800 mb-3">Distribusi Penilaian Kepuasan</h6>
-                                {[5, 4, 3, 2, 1].map((stars) => {
-                                    const count = evaluationData?.rating_distribution?.[stars] || 0;
-                                    const total = evaluationData?.total_reviews || 1;
-                                    const pct = evaluationData?.total_reviews ? Math.round((count / total) * 100) : 0;
-                                    return (
-                                        <div key={stars} className="d-flex align-items-center gap-2 mb-2">
-                                            <span className="icl-eval-bar-label">{stars} Bintang</span>
-                                            <div className="progress flex-grow-1" style={{ height: "8px", borderRadius: "4px" }}>
-                                                <div
-                                                    className="progress-bar"
-                                                    style={{
-                                                        width: `${pct}%`,
-                                                        backgroundColor: stars >= 4 ? "#10b981" : stars === 3 ? "#f59e0b" : "#ef4444"
-                                                    }}
-                                                ></div>
-                                            </div>
-                                            <span className="icl-eval-bar-count text-muted">{count} ({pct}%)</span>
+                            <div className="icl-eval-summary-card mb-4">
+                                <div className="row align-items-center g-4">
+                                    <div className="col-lg-4 col-md-5 text-center border-end-md">
+                                        <div className="icl-eval-big-score">{evaluationData?.average_rating?.toFixed(1) || "0.0"}</div>
+                                        <div className="icl-eval-stars mb-2">
+                                            {[1, 2, 3, 4, 5].map((s) => (
+                                                <i
+                                                    key={s}
+                                                    className={`fas fa-star ${s <= Math.round(evaluationData?.average_rating || 0) ? "star-active" : "star-inactive"}`}
+                                                ></i>
+                                            ))}
                                         </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Reviews List */}
-                    <div className="icl-reviews-card">
-                        <div className="icl-reviews-header d-flex justify-content-between align-items-center mb-3">
-                            <h5 className="fw-bold mb-0 text-slate-800">
-                                <i className="fas fa-comments text-teal me-2"></i>
-                                Evaluasi & Ulasan Nyata Peserta ({evaluationData?.reviews?.length || 0})
-                            </h5>
-                            <span className="text-muted small">Ulasan resmi peserta terverifikasi</span>
-                        </div>
-
-                        {!evaluationData?.reviews || evaluationData.reviews.length === 0 ? (
-                            <div className="text-center py-5 text-muted">
-                                <i className="fas fa-comment-dots fa-3x text-slate-300 mb-3"></i>
-                                <h6>Belum Ada Ulasan Masuk</h6>
-                                <p className="small mb-0">Peserta yang telah mengikuti kursus belum memberikan evaluasi bintang atau ulasan tertulis.</p>
-                            </div>
-                        ) : (
-                            <div className="d-flex flex-column gap-3">
-                                {evaluationData.reviews.map((rev) => (
-                                    <div key={rev.id} className="icl-review-item">
-                                        <div className="d-flex justify-content-between align-items-start gap-3 flex-wrap">
-                                            <div className="d-flex align-items-center gap-2">
-                                                <img
-                                                    src={rev.avatar ? getMediaUrl(rev.avatar) : DEFAULT_IMAGE_URL}
-                                                    alt={rev.full_name}
-                                                    className="icl-student-avatar"
-                                                    onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                                />
-                                                <div>
-                                                    <div className="fw-bold text-slate-800">{rev.full_name}</div>
-                                                    <span className="badge bg-teal-subtle text-teal" style={{ fontSize: "10px" }}>
-                                                        <i className="fas fa-check-circle me-1"></i> Peserta Terverifikasi
-                                                    </span>
-                                                </div>
-                                            </div>
-                                            <div className="text-end">
-                                                <div className="icl-review-stars mb-1">
-                                                    {[1, 2, 3, 4, 5].map((s) => (
-                                                        <i
-                                                            key={s}
-                                                            className={`fas fa-star ${s <= rev.rating ? "star-active" : "star-inactive"}`}
-                                                        ></i>
-                                                    ))}
-                                                </div>
-                                                <small className="text-muted">{rev.date}</small>
-                                            </div>
+                                        <div className="icl-eval-count-text">
+                                            Berdasarkan <strong>{evaluationData?.total_reviews || 0} ulasan</strong> peserta kursus
                                         </div>
-                                        <div className="icl-review-body mt-2">
-                                            <p className="mb-0 text-slate-700 font-monospace" style={{ fontSize: "0.9rem", lineHeight: "1.6" }}>
-                                                "{rev.review}"
-                                            </p>
+                                        <div className="mt-2">
+                                            <span className="badge bg-success-subtle text-success border border-success-subtle px-3 py-1 rounded-pill fw-semibold">
+                                                <i className="fas fa-heart me-1"></i> {evaluationData?.satisfaction_rate || 0}% Peserta Sangat Puas
+                                            </span>
                                         </div>
-                                        {rev.reply && (
-                                            <div className="icl-instructor-reply mt-2 p-2 rounded bg-light border-start border-teal border-3">
-                                                <small className="fw-bold text-teal d-block mb-1">
-                                                    <i className="fas fa-reply me-1"></i> Balasan Instruktur:
-                                                </small>
-                                                <p className="small text-muted mb-0">{rev.reply}</p>
-                                            </div>
-                                        )}
                                     </div>
-                                ))}
+                                    <div className="col-lg-8 col-md-7">
+                                        <h6 className="fw-bold text-slate-800 mb-3">Distribusi Penilaian Kepuasan</h6>
+                                        {[5, 4, 3, 2, 1].map((stars) => {
+                                            const count = evaluationData?.rating_distribution?.[stars] || 0;
+                                            const total = evaluationData?.total_reviews || 1;
+                                            const pct = evaluationData?.total_reviews ? Math.round((count / total) * 100) : 0;
+                                            return (
+                                                <div key={stars} className="d-flex align-items-center gap-2 mb-2">
+                                                    <span className="icl-eval-bar-label">{stars} Bintang</span>
+                                                    <div className="progress flex-grow-1" style={{ height: "8px", borderRadius: "4px" }}>
+                                                        <div
+                                                            className="progress-bar"
+                                                            style={{
+                                                                width: `${pct}%`,
+                                                                backgroundColor: stars >= 4 ? "#10b981" : stars === 3 ? "#f59e0b" : "#ef4444"
+                                                            }}
+                                                        ></div>
+                                                    </div>
+                                                    <span className="icl-eval-bar-count text-muted">{count} ({pct}%)</span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
                             </div>
-                        )}
-                    </div>
+
+                            {/* Reviews List */}
+                            <div className="icl-reviews-card">
+                                <div className="icl-reviews-header d-flex justify-content-between align-items-center mb-3">
+                                    <h5 className="fw-bold mb-0 text-slate-800">
+                                        <i className="fas fa-comments text-teal me-2"></i>
+                                        Evaluasi & Ulasan Nyata Peserta ({evaluationData?.reviews?.length || 0})
+                                    </h5>
+                                    <span className="text-muted small">Ulasan resmi peserta terverifikasi</span>
+                                </div>
+
+                                {!evaluationData?.reviews || evaluationData.reviews.length === 0 ? (
+                                    <div className="text-center py-5 text-muted">
+                                        <i className="fas fa-comment-dots fa-3x text-slate-300 mb-3"></i>
+                                        <h6>Belum Ada Ulasan Masuk</h6>
+                                        <p className="small mb-0">Peserta yang telah mengikuti kursus belum memberikan evaluasi bintang atau ulasan tertulis.</p>
+                                    </div>
+                                ) : (
+                                    <div className="d-flex flex-column gap-3">
+                                        {evaluationData.reviews.map((rev) => (
+                                            <div key={rev.id} className="icl-review-item">
+                                                <div className="d-flex justify-content-between align-items-start gap-3 flex-wrap">
+                                                    <div className="d-flex align-items-center gap-2">
+                                                        <img
+                                                            src={rev.avatar ? getMediaUrl(rev.avatar) : DEFAULT_IMAGE_URL}
+                                                            alt={rev.full_name}
+                                                            className="icl-student-avatar"
+                                                            onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                                        />
+                                                        <div>
+                                                            <div className="fw-bold text-slate-800">{rev.full_name}</div>
+                                                            <span className="badge bg-teal-subtle text-teal" style={{ fontSize: "10px" }}>
+                                                                <i className="fas fa-check-circle me-1"></i> Peserta Terverifikasi
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="text-end">
+                                                        <div className="icl-review-stars mb-1">
+                                                            {[1, 2, 3, 4, 5].map((s) => (
+                                                                <i
+                                                                    key={s}
+                                                                    className={`fas fa-star ${s <= rev.rating ? "star-active" : "star-inactive"}`}
+                                                                ></i>
+                                                            ))}
+                                                        </div>
+                                                        <small className="text-muted">{rev.date}</small>
+                                                    </div>
+                                                </div>
+                                                <div className="icl-review-body mt-2">
+                                                    <p className="mb-0 text-slate-700 font-monospace" style={{ fontSize: "0.9rem", lineHeight: "1.6" }}>
+                                                        "{rev.review}"
+                                                    </p>
+                                                </div>
+                                                {rev.reply && (
+                                                    <div className="icl-instructor-reply mt-2 p-2 rounded bg-light border-start border-teal border-3">
+                                                        <small className="fw-bold text-teal d-block mb-1">
+                                                            <i className="fas fa-reply me-1"></i> Balasan Instruktur:
+                                                        </small>
+                                                        <p className="small text-muted mb-0">{rev.reply}</p>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </>
                     )}
                 </div>
@@ -1274,7 +1274,7 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                         <div className="d-flex align-items-center gap-2">
                                             <i className="fas fa-certificate text-teal"></i>
                                             <strong style={{ fontSize: "0.80rem", color: "#0f766e" }}>
-                                                RINGKASAN PENJAMINAN MUTU KEDIKLATAN (MODEL KIRKPATRICK LEVEL 1 & LEVEL 2)
+                                                RINGKASAN PENJAMINAN MUTU KURSUS (MODEL KIRKPATRICK LEVEL 1 & LEVEL 2)
                                             </strong>
                                         </div>
                                         <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-0.5" style={{ fontSize: "0.68rem" }}>

@@ -26,23 +26,23 @@ function Search() {
     const [selectedCategory, setSelectedCategory] = useState("all");
     const [selectedLevel, setSelectedLevel] = useState("all");
     const [sortBy, setSortBy] = useState("relevance");
-    
+
     // ✨ Recommendations state
     const [recommendedCourses, setRecommendedCourses] = useState([]);
     const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
-    
+
     // Instructor Request System state
     const [showInstructorModal, setShowInstructorModal] = useState(false);
     const [existingInstructorRequest, setExistingInstructorRequest] = useState(null);
-    
+
     const userData = UserData();
     const userId = userData?.user_id;
     const userRole = userData?.role;
     const isTeacher = userData?.is_instructor || userRole === 'teacher';
-    
+
     const wishlistContextValue = useContext(WishlistContext);
-    const refreshWishlistCount = wishlistContextValue?.[2] || (() => {});
-    
+    const refreshWishlistCount = wishlistContextValue?.[2] || (() => { });
+
     // Header height measurement & sticky hero state
     const [headerHeight, setHeaderHeight] = useState(60);
     const [isScrolled, setIsScrolled] = useState(false);
@@ -156,10 +156,10 @@ function Search() {
             const response = await useAxios.get(`course/course-list/`);
             const coursesData = response.data?.results || response.data || [];
             const coursesArray = Array.isArray(coursesData) ? coursesData : [];
-            
+
             setCourses(coursesArray);
             setAllCourses(coursesArray);
-            
+
             // Extract unique categories from courses
             const uniqueCategories = [...new Set(coursesArray.map(course => course.category?.title).filter(Boolean))];
             setCategories(uniqueCategories);
@@ -220,12 +220,12 @@ function Search() {
             formdata.append("course_id", courseId);
 
             const response = await useAxios.post(`student/wishlist/${userId}/`, formdata);
-            
+
             Toast().fire({
                 icon: "success",
                 title: response.data.message || "Daftar kursus yang ingin dipelajari berhasil diperbarui",
             });
-            
+
             await fetchWishlistItems();
             refreshWishlistCount();
         } catch (error) {
@@ -243,7 +243,7 @@ function Search() {
             } else if (error.request) {
                 errorMessage = "Kesalahan jaringan. Silakan periksa koneksi Anda";
             }
-            
+
             Toast().fire({
                 icon: "error",
                 title: errorMessage,
@@ -357,7 +357,7 @@ function Search() {
         // 2. Calculate from course.lectures if available
         let totalSeconds = 0;
         const lectures = Array.isArray(course.lectures) ? course.lectures : [];
-        
+
         lectures.forEach(lecture => {
             if (typeof lecture.duration_seconds === "number" && lecture.duration_seconds > 0) {
                 totalSeconds += lecture.duration_seconds;
@@ -550,7 +550,7 @@ function Search() {
     useEffect(() => {
         const searchParam = searchParams.get('search');
         const categoryParam = searchParams.get('category');
-        
+
         let initialQuery = searchQuery;
         let initialCategory = selectedCategory;
 
@@ -558,13 +558,13 @@ function Search() {
             initialQuery = searchParam;
             setSearchQuery(searchParam);
         }
-        
+
         if (categoryParam && allCourses.length > 0) {
-            const matchedCourse = allCourses.find(course => 
+            const matchedCourse = allCourses.find(course =>
                 course.category?.title?.toLowerCase() === categoryParam.toLowerCase() ||
                 course.category?.slug?.toLowerCase() === categoryParam.toLowerCase()
             );
-            
+
             if (matchedCourse) {
                 initialCategory = matchedCourse.category.title;
                 setSelectedCategory(initialCategory);
@@ -583,9 +583,9 @@ function Search() {
         <>
             <BaseHeader />
 
-            <div 
+            <div
                 className="search-compact-wrapper"
-                style={{ 
+                style={{
                     '--header-height': `${headerHeight}px`,
                     '--hero-expanded-height': `${expandedHeroHeight}px`,
                     '--stuck-hero-height': '58px'
@@ -594,7 +594,7 @@ function Search() {
                 {/* Hero Slot acts as a permanent layout placeholder */}
                 <div className={`search-hero-slot ${isScrolled ? 'is-stuck' : ''}`}>
                     {/* Compact & Eye-Catching Hero Section */}
-                    <section 
+                    <section
                         ref={heroRef}
                         className={`search-compact-hero ${isScrolled ? 'is-stuck' : ''}`}
                     >
@@ -692,7 +692,7 @@ function Search() {
                                     </span>
 
                                     {isFilterActive && (
-                                        <button 
+                                        <button
                                             type="button"
                                             className="btn-reset-filters"
                                             onClick={handleResetAllFilters}
@@ -793,13 +793,13 @@ function Search() {
                                 </div>
                                 <h3 className="empty-state-title">Kursus Tidak Ditemukan</h3>
                                 <p className="empty-state-desc">
-                                    {searchQuery 
+                                    {searchQuery
                                         ? <>Tidak ada hasil yang sesuai dengan kata kunci "<strong>{searchQuery}</strong>". Coba kata kunci lain atau bersihkan filter.</>
                                         : "Belum ada kursus yang tersedia untuk kriteria filter yang dipilih."
                                     }
                                 </p>
                                 <div className="empty-state-actions">
-                                    <button 
+                                    <button
                                         type="button"
                                         className="btn-empty-reset"
                                         onClick={handleResetAllFilters}
@@ -845,13 +845,13 @@ function Search() {
 
                                                         {/* Top Right: Wishlist Button */}
                                                         {!isTeacher && (
-                                                            <button 
+                                                            <button
                                                                 type="button"
                                                                 onClick={(e) => {
                                                                     e.preventDefault();
                                                                     e.stopPropagation();
                                                                     addToWishlist(c.id);
-                                                                }} 
+                                                                }}
                                                                 className="card-wishlist-action"
                                                                 title={isCourseInWishlist(c.id) ? "Hapus dari kursus yang ingin dipelajari" : "Simpan ke kursus yang ingin dipelajari"}
                                                                 disabled={!userId}
@@ -909,8 +909,8 @@ function Search() {
                                                         </div>
 
                                                         {/* View Details Action Button */}
-                                                        <Link 
-                                                            to={`/course-detail/${c.slug}/`} 
+                                                        <Link
+                                                            to={`/course-detail/${c.slug}/`}
                                                             className="btn-card-detail"
                                                         >
                                                             <span>Lihat Kursus</span>
@@ -926,7 +926,7 @@ function Search() {
                                 {/* Modern Compact Pagination */}
                                 {totalPages > 1 && (
                                     <div className="search-pagination-wrapper">
-                                        <button 
+                                        <button
                                             type="button"
                                             className={`page-nav-btn ${currentPage === 1 ? 'disabled' : ''}`}
                                             onClick={() => setCurrentPage(currentPage - 1)}
@@ -935,11 +935,11 @@ function Search() {
                                         >
                                             <i className="fas fa-chevron-left"></i>
                                         </button>
-                                        
+
                                         <div className="page-numbers-group">
                                             {pageNumbers.map((number) => (
-                                                <button 
-                                                    key={number} 
+                                                <button
+                                                    key={number}
                                                     type="button"
                                                     className={`page-num-btn ${currentPage === number ? 'active' : ''}`}
                                                     onClick={() => setCurrentPage(number)}
@@ -948,8 +948,8 @@ function Search() {
                                                 </button>
                                             ))}
                                         </div>
-                                        
-                                        <button 
+
+                                        <button
                                             type="button"
                                             className={`page-nav-btn ${currentPage === totalPages ? 'disabled' : ''}`}
                                             onClick={() => setCurrentPage(currentPage + 1)}
@@ -965,7 +965,7 @@ function Search() {
 
                         {/* ✨ Section: Rekomendasi Kursus Sistem LMSetjen DPD RI (Di atas search-cta-banner) */}
                         {recommendedCourses.length > 0 && (
-                            <section className="search-recommended-section" aria-label="Rekomendasi Kursus LMSetjen DPD RI">
+                            <section className="search-recommended-section" aria-label="Rekomendasi asi">
                                 <div className="recommended-header-wrapper">
                                     <div className="recommended-header-left">
                                         <div className="recommended-pill-tag">
@@ -1026,13 +1026,13 @@ function Search() {
 
                                                         {/* Top Right: Wishlist Button */}
                                                         {!isTeacher && (
-                                                            <button 
+                                                            <button
                                                                 type="button"
                                                                 onClick={(e) => {
                                                                     e.preventDefault();
                                                                     e.stopPropagation();
                                                                     addToWishlist(c.id);
-                                                                }} 
+                                                                }}
                                                                 className="card-wishlist-action"
                                                                 title={isCourseInWishlist(c.id) ? "Hapus dari kursus yang ingin dipelajari" : "Simpan ke kursus yang ingin dipelajari"}
                                                                 disabled={!userId}
@@ -1061,7 +1061,7 @@ function Search() {
                                                     <div className="card-info-body">
                                                         {/* Title */}
                                                         <h3 className="compact-card-title">
-                                                            <Link 
+                                                            <Link
                                                                 to={`/course-detail/${c.slug}/`}
                                                                 onClick={() => handleRecommendedCourseClick(c)}
                                                             >
@@ -1099,8 +1099,8 @@ function Search() {
                                                         </div>
 
                                                         {/* View Details Action Button */}
-                                                        <Link 
-                                                            to={`/course-detail/${c.slug}/`} 
+                                                        <Link
+                                                            to={`/course-detail/${c.slug}/`}
                                                             className="btn-card-detail btn-rec-detail"
                                                             onClick={() => handleRecommendedCourseClick(c)}
                                                         >
@@ -1131,7 +1131,7 @@ function Search() {
                                     </div>
                                 </div>
                                 <div className="cta-btn-wrapper">
-                                    <button 
+                                    <button
                                         type="button"
                                         onClick={handleStartTeaching}
                                         className="btn-cta-action"
