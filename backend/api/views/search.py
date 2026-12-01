@@ -914,9 +914,26 @@ class EmployeeInfoOptionsAPIView(generics.GenericAPIView):
             print(f"   - Golongan: {len(golongan_choices)} unique values")
             print(f"   - Jenis Jabatan: {len(jenis_jabatan_choices)} unique values")
             
+            # Unit Langsung (SIASN unorNama) & Unit Organisasi (SIASN unorIndukNama) options
+            from userauths.models import Profile as _Profile
+            unit_langsung_names = set(
+                n.strip() for n in _Profile.objects.exclude(unor_nama__isnull=True).exclude(unor_nama='')
+                .values_list('unor_nama', flat=True).distinct() if n and n.strip()
+            )
+            unit_langsung_names.update(n for n in OrganizationUnit.objects.values_list('name', flat=True) if n)
+            unit_langsung = [{'id': name, 'name': name} for name in sorted(unit_langsung_names)]
+
+            unit_organisasi_names = set(
+                n.strip() for n in _Profile.objects.exclude(unor_induk_nama__isnull=True).exclude(unor_induk_nama='')
+                .values_list('unor_induk_nama', flat=True).distinct() if n and n.strip()
+            )
+            unit_organisasi = [{'id': name, 'name': name} for name in sorted(unit_organisasi_names)]
+
             return Response({
                 'organizations': list(organizations),
                 'positions': list(positions),
+                'unit_langsung': unit_langsung,
+                'unit_organisasi': unit_organisasi,
                 'golongan': golongan_choices,
                 'jenis_jabatan': jenis_jabatan_choices
             }, status=status.HTTP_200_OK)

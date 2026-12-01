@@ -199,6 +199,8 @@ function Profile() {
         jenis_jabatan: "",
         organization_unit_name: "",
         position_name: "",
+        unor_nama: "",
+        unor_induk_nama: "",
         facebook: "",
         twitter: "",
         linkedin: "",
@@ -218,6 +220,8 @@ function Profile() {
     const [employeeOptions, setEmployeeOptions] = useState({
         organizations: [],
         positions: [],
+        unit_langsung: [],
+        unit_organisasi: [],
         golongan: [],
         jenis_jabatan: []
     });
@@ -547,6 +551,8 @@ function Profile() {
                 jenis_jabatan: pData.jenis_jabatan || "",
                 organization_unit_name: pData.organization_unit_name || "",
                 position_name: pData.position_name || "",
+                unor_nama: pData.unor_nama || pData.organization_unit_name || "",
+                unor_induk_nama: pData.unor_induk_nama || "",
                 bio: tData?.bio || pData.bio || "",
                 facebook: tData?.facebook || pData.facebook || "",
                 twitter: tData?.twitter || pData.twitter || "",
@@ -585,10 +591,12 @@ function Profile() {
             setEmployeeOptionsLoading(true);
             const res = await useAxios.get("employee/options/");
             if (res.data) {
-                const { organizations = [], positions = [], golongan = [], jenis_jabatan = [] } = res.data;
+                const { organizations = [], positions = [], unit_langsung = [], unit_organisasi = [], golongan = [], jenis_jabatan = [] } = res.data;
                 setEmployeeOptions({
                     organizations: Array.isArray(organizations) ? organizations : [],
                     positions: Array.isArray(positions) ? positions : [],
+                    unit_langsung: Array.isArray(unit_langsung) ? unit_langsung : [],
+                    unit_organisasi: Array.isArray(unit_organisasi) ? unit_organisasi : [],
                     golongan: Array.isArray(golongan) ? golongan : [],
                     jenis_jabatan: Array.isArray(jenis_jabatan) ? jenis_jabatan : []
                 });
@@ -1579,48 +1587,48 @@ function Profile() {
 
                                                         <div className="col-md-6 col-12">
                                                             <OptionSelector
-                                                                value={profileData.jenis_jabatan || ""}
+                                                                value={profileData.unor_nama || ""}
                                                                 onChange={(event) => {
                                                                     const newValue = event.target.value || "";
-                                                                    setProfileData((prev) => ({ ...prev, jenis_jabatan: newValue }));
+                                                                    setProfileData((prev) => ({ ...prev, unor_nama: newValue, organization_unit_name: newValue }));
                                                                     if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
                                                                     autoSaveTimeoutRef.current = setTimeout(() => {
-                                                                        saveProfileData({ jenis_jabatan: newValue }, false);
+                                                                        saveProfileData({ unor_nama: newValue, organization_unit_name: newValue }, false);
                                                                     }, 1200);
                                                                 }}
                                                                 onBlur={handleProfileChange}
-                                                                options={employeeOptions.jenis_jabatan.map((j) => ({ id: j, name: j }))}
-                                                                name="jenis_jabatan"
-                                                                id="jenis_jabatan"
-                                                                label="Jenis Jabatan"
-                                                                icon="fas fa-tags"
-                                                                placeholder="Pilih jenis jabatan ASN..."
+                                                                options={employeeOptions.unit_langsung}
+                                                                name="unor_nama"
+                                                                id="unor_nama"
+                                                                label="Unit Langsung"
+                                                                icon="fas fa-sitemap"
+                                                                placeholder="Pilih unit langsung tempat Anda bertugas..."
                                                                 required={false}
                                                                 disabled={uiState.loading}
                                                                 displayKey="name"
-                                                                valueKey="id"
+                                                                valueKey="name"
                                                                 isLoading={employeeOptionsLoading}
                                                             />
                                                         </div>
 
                                                         <div className="col-md-6 col-12">
                                                             <OptionSelector
-                                                                value={profileData.organization_unit_name || ""}
+                                                                value={profileData.unor_induk_nama || ""}
                                                                 onChange={(event) => {
                                                                     const newValue = event.target.value || "";
-                                                                    setProfileData((prev) => ({ ...prev, organization_unit_name: newValue }));
+                                                                    setProfileData((prev) => ({ ...prev, unor_induk_nama: newValue }));
                                                                     if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
                                                                     autoSaveTimeoutRef.current = setTimeout(() => {
-                                                                        saveProfileData({ organization_unit_name: newValue }, false);
+                                                                        saveProfileData({ unor_induk_nama: newValue }, false);
                                                                     }, 1200);
                                                                 }}
                                                                 onBlur={handleProfileChange}
-                                                                options={employeeOptions.organizations}
-                                                                name="organization_unit_name"
-                                                                id="organization_unit_name"
-                                                                label="Unit Organisasi / Biro / Bagian"
-                                                                icon="fas fa-sitemap"
-                                                                placeholder="Pilih unit kerja Setjen DPD RI..."
+                                                                options={employeeOptions.unit_organisasi}
+                                                                name="unor_induk_nama"
+                                                                id="unor_induk_nama"
+                                                                label="Unit Organisasi"
+                                                                icon="fas fa-building"
+                                                                placeholder="Pilih unit organisasi (Biro / Deputi / Pusat)..."
                                                                 required={false}
                                                                 disabled={uiState.loading}
                                                                 displayKey="name"
@@ -1644,7 +1652,7 @@ function Profile() {
                                                                 options={employeeOptions.positions}
                                                                 name="position_name"
                                                                 id="position_name"
-                                                                label="Nama Jabatan / Posisi"
+                                                                label="Jabatan Saat Ini"
                                                                 icon="fas fa-briefcase"
                                                                 placeholder="Pilih atau cari jabatan Anda..."
                                                                 required={false}

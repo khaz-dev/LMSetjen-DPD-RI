@@ -381,6 +381,11 @@ class ProfileSerializer(serializers.ModelSerializer):
             
         # Fallbacks for participant demographic fields from user
         if instance.user:
+            # Unit Langsung falls back to linked organization unit name
+            if not representation.get('unor_nama'):
+                representation['unor_nama'] = instance.organization_unit.name if instance.organization_unit else ''
+            if representation.get('unor_induk_nama') is None:
+                representation['unor_induk_nama'] = ''
             if not representation.get('user_type'):
                 representation['user_type'] = getattr(instance.user, 'user_type', 'UMUM') or 'UMUM'
             if not representation.get('instansi_asal'):

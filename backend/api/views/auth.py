@@ -658,6 +658,14 @@ class ProfileAPIView(generics.RetrieveUpdateAPIView):
                 profile.position = None
                 profile_needs_save = True
 
+        # Unit Langsung (unor_nama) & Unit Organisasi (unor_induk_nama): user-editable free selection
+        for unor_field in ('unor_nama', 'unor_induk_nama'):
+            if unor_field in self.request.data and self.request.data[unor_field] is not None:
+                new_val = str(self.request.data[unor_field]).strip()[:255] or None
+                if getattr(profile, unor_field) != new_val:
+                    setattr(profile, unor_field, new_val)
+                    profile_needs_save = True
+
         if profile_needs_save:
             profile.save()
         
