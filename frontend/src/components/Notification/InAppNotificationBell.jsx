@@ -586,12 +586,12 @@ function InAppNotificationBell() {
                                                     <span className="in-app-noti-time">{noti.time || 'Baru'}</span>
                                                 </div>
 
-                                                <div className="in-app-noti-heading" title={noti.title}>
+                                                <div className="in-app-noti-heading">
                                                     {noti.title}
                                                 </div>
 
                                                 {noti.message && (
-                                                    <div className="in-app-noti-msg" title={noti.message}>
+                                                    <div className="in-app-noti-msg">
                                                         {noti.message}
                                                     </div>
                                                 )}
@@ -624,18 +624,18 @@ function InAppNotificationBell() {
                                                 <span className="in-app-noti-time">{formatTime(noti.date)}</span>
                                             </div>
 
-                                            <div className="in-app-noti-heading" title={noti.title || noti.type}>
+                                            <div className="in-app-noti-heading">
                                                 {noti.title || noti.type}
                                             </div>
 
                                             {noti.message && (
-                                                <div className="in-app-noti-msg" title={noti.message}>
+                                                <div className="in-app-noti-msg">
                                                     {noti.message}
                                                 </div>
                                             )}
 
                                             {noti.course_data?.title && (
-                                                <div className="in-app-noti-course-pill" title={noti.course_data.title}>
+                                                <div className="in-app-noti-course-pill">
                                                     <i className="fas fa-book-open me-1"></i>
                                                     <span>{noti.course_data.title}</span>
                                                 </div>

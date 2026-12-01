@@ -453,12 +453,12 @@ function AdminHeader() {
                                                                 <span className="in-app-noti-time">{item.time || 'Baru'}</span>
                                                             </div>
 
-                                                            <div className="in-app-noti-heading" title={item.title}>
+                                                            <div className="in-app-noti-heading">
                                                                 {item.title}
                                                             </div>
 
                                                             {item.message && (
-                                                                <div className="in-app-noti-msg" title={item.message}>
+                                                                <div className="in-app-noti-msg">
                                                                     {item.message}
                                                                 </div>
                                                             )}

@@ -3179,7 +3179,7 @@ function AdminCourseEdit() {
                                             )}
                                             {isChoiceCorrect && (
                                                 <span
-                                                    className="badge bg-teal bg-opacity-15 text-teal border border-teal border-opacity-25 py-1 px-1 d-none d-sm-inline-flex align-items-center gap-1"
+                                                    className="badge bg-teal-subtle text-teal border border-teal-subtle py-1 px-2 d-none d-sm-inline-flex align-items-center gap-1"
                                                     style={{ fontSize: "0.68rem" }}
                                                 >
                                                     <i className="fas fa-check-circle"></i> Kunci
@@ -6763,7 +6763,7 @@ function AdminCourseEdit() {
                                                     <i className="fas fa-check-circle text-teal me-1"></i> Status Persetujuan Admin
                                                 </span>
                                                 {course?.approved_by_detail || course?.approved_by_name ? (
-                                                    <span className="badge bg-teal bg-opacity-10 text-teal border border-teal-subtle px-2 py-1">
+                                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1">
                                                         <i className="fas fa-user-check me-1"></i> Disetujui
                                                     </span>
                                                 ) : (
