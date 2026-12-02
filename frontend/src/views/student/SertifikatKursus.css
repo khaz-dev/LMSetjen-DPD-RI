@@ -1608,3 +1608,45 @@
         justify-content: center;
     }
 }
+
+.modern-certificates-page .cert-btn-copy-id {
+    min-width: 28px !important;
+    min-height: 28px !important;
+    width: 28px !important;
+    height: 28px !important;
+    padding: 0 !important;
+}
+
+@media (min-width: 768px) {
+    .modern-certificates-page .cert-btn-preview,
+    .modern-certificates-page .cert-btn-download {
+        min-height: 34px !important;
+        height: 34px !important;
+        padding: 0.35rem 0.75rem !important;
+    }
+
+    .modern-certificates-page .cert-view-btn {
+        min-width: 32px !important;
+        min-height: 32px !important;
+        width: 32px !important;
+        height: 32px !important;
+        padding: 0 !important;
+    }
+
+    .modern-certificates-page .cert-search-input,
+    .modern-certificates-page .cert-select {
+        min-height: 38px !important;
+        height: 38px !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .modern-certificates-page .cert-btn-verify {
+        min-width: 48px !important;
+        min-height: 48px !important;
+        height: 48px !important;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+}

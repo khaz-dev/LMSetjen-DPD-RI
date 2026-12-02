@@ -299,6 +299,8 @@
     border-radius: 8px !important;
     display: inline-flex;
     align-items: center;
+    flex-shrink: 0;
+    align-items: center;
     gap: 0.4rem;
     cursor: pointer;
     transition: all 0.2s ease !important;
@@ -995,9 +997,10 @@
     color: var(--dpd-slate);
     font-size: 0.75rem;
     font-weight: 600;
-    min-width: 30px;
-    height: 30px;
-    padding: 0 0.5rem;
+    min-width: 30px !important;
+    min-height: 30px !important;
+    height: 30px !important;
+    padding: 0 0.5rem !important;
     border-radius: 6px;
     display: inline-flex;
     align-items: center;
@@ -1201,6 +1204,25 @@
 }
 
 @media (max-width: 767.98px) {
+    .activities-page > .container > .row:not(.student-header-row) {
+        flex-direction: column !important;
+        flex-wrap: wrap !important;
+    }
+
+    .activities-page .student-sidebar-column,
+    .activities-page .row > .student-sidebar-column,
+    .activities-page .row:has(.student-sidebar-column) > .col-lg-9,
+    .activities-page .col-lg-9.col-md-8.col-12 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+
+    .activities-page .student-sidebar {
+        position: static !important;
+        top: auto !important;
+    }
+
     .activities-page .act-hero-card {
         padding: 1rem;
     }
@@ -1236,12 +1258,46 @@
         max-width: none;
     }
 
+    .activities-page .act-hero-gamification {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .activities-page .act-search-input {
+        height: 48px !important;
+        min-height: 48px !important;
+        max-height: 48px !important;
+    }
+
     .activities-page .act-item {
         padding: 0.75rem;
+        flex-wrap: wrap;
+    }
+
+    .activities-page .act-item-content {
+        min-width: 0;
+        flex: 1 1 200px;
     }
 
     .activities-page .act-item-time {
         margin-left: 0;
         width: 100%;
+    }
+}
+
+@media (min-width: 768px) {
+    .activities-page .act-select {
+        min-height: 38px !important;
+        height: 38px !important;
+    }
+
+    .activities-page .act-tab-btn {
+        min-height: 34px !important;
+        padding: 0.35rem 0.75rem !important;
+    }
+
+    .activities-page .act-btn-points-detail {
+        min-height: 34px !important;
+        padding: 0.4rem 0.85rem !important;
     }
 }

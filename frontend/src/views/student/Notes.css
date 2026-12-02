@@ -1340,3 +1340,70 @@
         flex: 1 1 45%;
     }
 }
+
+.modern-notes-page .note-action-icon-btn,
+.note-action-icon-btn {
+    min-width: 26px !important;
+    min-height: 26px !important;
+    width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+}
+
+.notes-modal-close {
+    min-width: 30px !important;
+    min-height: 30px !important;
+    width: 30px !important;
+    height: 30px !important;
+    padding: 0 !important;
+}
+
+@media (max-height: 500px) {
+    .notes-modal-card {
+        max-height: calc(100dvh - 1.5rem) !important;
+        overflow-y: auto !important;
+    }
+}
+
+@media (min-width: 768px) {
+    .modern-notes-page .notes-btn-create-compact {
+        min-height: 34px !important;
+        padding: 0.4rem 0.85rem !important;
+    }
+
+    .modern-notes-page .notes-pill-btn {
+        min-height: 28px !important;
+        height: 28px !important;
+        padding: 0.22rem 0.55rem !important;
+    }
+
+    .modern-notes-page .notes-view-btn {
+        min-width: 28px !important;
+        min-height: 28px !important;
+        width: 28px !important;
+        height: 28px !important;
+        padding: 0 !important;
+    }
+
+    .modern-notes-page .notes-btn-export-compact {
+        min-height: 32px !important;
+        height: 32px !important;
+        padding: 0 0.75rem !important;
+    }
+
+    .modern-notes-page .note-btn-pill {
+        min-height: 28px !important;
+        padding: 0.2rem 0.55rem !important;
+    }
+
+    .modern-notes-page .notes-search-input {
+        min-height: 32px !important;
+        height: 32px !important;
+        font-size: 0.8rem !important;
+    }
+
+    .modern-notes-page .notes-compact-select {
+        min-height: 32px !important;
+        height: 32px !important;
+    }
+}

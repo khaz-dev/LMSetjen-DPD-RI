@@ -1441,3 +1441,20 @@
         width: 100%;
     }
 }
+
+@media (min-width: 768px) {
+    .dash-filter-tab {
+        min-height: 30px !important;
+        height: 30px !important;
+        padding: 0.2rem 0.55rem !important;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .dash-search-input {
+        min-height: 30px !important;
+        height: 30px !important;
+        font-size: 0.74rem !important;
+    }
+}

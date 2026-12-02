@@ -11,6 +11,7 @@ import { ProfileContext } from "../plugin/Context";
 import { useSidebarCollapse } from "./Partials/useSidebarCollapse";
 import { usePageCache } from "../../utils/usePageCache";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
+import SEO from "../../components/SEO";
 import "./Testimonials.css";
 
 // Helper to safely extract string position/jabatan from profile object
@@ -162,6 +163,7 @@ function Testimonials() {
 
     return (
         <>
+            <SEO title="Testimoni Peserta" />
             <BaseHeader />
             <section className="student-testimonials-page">
                 <div className="container">

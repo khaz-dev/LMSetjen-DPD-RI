@@ -1564,3 +1564,43 @@ body:has(.capaian-page-wrapper)::after {
     display: none;
   }
 }
+
+.copy-chip {
+  min-width: auto !important;
+  min-height: 24px !important;
+  height: 24px !important;
+  padding: 0.15rem 0.5rem !important;
+}
+
+@media (min-width: 768px) {
+  .capaian-refresh-btn {
+    min-height: 32px !important;
+    padding: 0.3rem 0.75rem !important;
+  }
+
+  .toc-item-btn {
+    min-height: 34px !important;
+    padding: 0.45rem 0.65rem !important;
+  }
+
+  .capaian-search-input {
+    min-height: 34px !important;
+    height: 34px !important;
+    padding: 0.25rem 0 !important;
+    font-size: 0.85rem !important;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 991.98px) {
+  .capaian-hero {
+    padding: 0.75rem 0 !important;
+  }
+
+  .capaian-hero-subtitle {
+    display: none !important;
+  }
+
+  .capaian-hero-slot {
+    min-height: auto !important;
+  }
+}

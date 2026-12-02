@@ -99,7 +99,9 @@
     border: none;
     color: #6c757d;
     cursor: pointer;
-    padding: 4px 8px;
+    padding: 4px 8px !important;
+    min-width: 24px !important;
+    min-height: 24px !important;
     border-radius: 6px;
     transition: all 0.2s ease;
     display: flex;

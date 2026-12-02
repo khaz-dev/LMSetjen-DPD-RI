@@ -1308,3 +1308,31 @@ body:has(.tentang-page-wrapper)::after {
   background: #0d9488;
   color: #ffffff;
 }
+
+.copy-chip {
+  min-width: auto !important;
+  min-height: 24px !important;
+  height: 24px !important;
+  padding: 0.15rem 0.5rem !important;
+}
+
+@media (min-width: 768px) {
+  .toc-item-btn {
+    min-height: 34px !important;
+    padding: 0.45rem 0.65rem !important;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 991.98px) {
+  .tentang-hero {
+    padding: 0.75rem 0 !important;
+  }
+
+  .tentang-hero-subtitle {
+    display: none !important;
+  }
+
+  .tentang-hero-stats {
+    margin-top: 0.35rem !important;
+  }
+}

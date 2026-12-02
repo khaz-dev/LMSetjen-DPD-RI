@@ -30,6 +30,12 @@
 
 /* Desktop & Tablet: Column stretches full height to act as sticky track */
 @media (min-width: 768px) {
+    #studentSidenav.collapse {
+        display: block !important;
+        visibility: visible !important;
+        height: auto !important;
+    }
+
     .student-sidebar-column,
     .row > .student-sidebar-column,
     .dashboard-page .row > .student-sidebar-column {
@@ -476,6 +482,26 @@
     line-height: 1.2;
 }
 
+.sidebar-nav-badge-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.sidebar-mini-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.6rem;
+    font-weight: 600;
+    color: #d97706;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 9999px;
+    line-height: 1.2;
+    user-select: none;
+}
+
 /* ============================== */
 /* Divider */
 /* ============================== */
@@ -657,6 +683,8 @@
     border-radius: 8px;
     padding: 0.65rem 0.85rem;
     margin: 0.65rem;
+    width: calc(100% - 1.3rem) !important;
+    box-sizing: border-box;
     transition: all 0.2s ease;
     font-weight: 600;
     font-size: 0.82rem;
@@ -746,6 +774,19 @@
 }
 
 @media (max-width: 767.98px) {
+    .row:has(.student-sidebar-column) {
+        flex-direction: column !important;
+    }
+
+    .student-sidebar-column,
+    .row > .student-sidebar-column,
+    .row:has(.student-sidebar-column) > .col-lg-9,
+    .row:has(.student-sidebar-column) > .col-md-8 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+
     .student-sidebar,
     .modern-sidebar,
     .student-sidebar:not(.collapsed),
@@ -754,7 +795,9 @@
     .student-sidebar-column .modern-sidebar,
     .dashboard-page .student-sidebar,
     .dashboard-page .student-sidebar-column .student-sidebar,
-    .dashboard-page .student-sidebar-column .modern-sidebar {
+    .dashboard-page .student-sidebar-column .modern-sidebar,
+    .student-sidebar-column .student-sidebar.modern-sidebar,
+    .modern-course-page .student-sidebar-column .student-sidebar {
         width: 100% !important;
         min-width: 100% !important;
         max-width: 100% !important;

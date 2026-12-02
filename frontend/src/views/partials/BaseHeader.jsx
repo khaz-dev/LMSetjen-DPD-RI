@@ -538,6 +538,16 @@ function BaseHeader() {
         return location.pathname === path || location.pathname.startsWith(path);
     };
 
+    const handleComingSoon = (e) => {
+        e.preventDefault();
+        setDropdownOpen(false);
+        Toast().fire({
+            title: "Akan segera datang",
+            icon: "info",
+            timer: 3500
+        });
+    };
+
     // Menu data
     const instructorMenuItems = [
         { to: "/instructor/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
@@ -552,6 +562,7 @@ function BaseHeader() {
         { to: "/student/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
         { to: "/student/courses/", icon: "fas fa-book-open", text: "Kursus Saya" },
         { to: "/student/forum/", icon: "fas fa-comments", text: "Forum Pembelajaran" },
+        { to: "#idp-coming-soon", icon: "fas fa-chart-line", text: "IDP", comingSoon: true },
         { to: "/student/wishlist/", icon: "fas fa-bookmark", text: "Kursus ingin dipelajari" },
         { to: "/student/profile/", icon: "fas fa-user", text: "Profil" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }
@@ -590,6 +601,24 @@ function BaseHeader() {
                             <i className={item.icon}></i>
                             {item.text}
                         </button>
+                    </li>
+                );
+            }
+
+            if (item.comingSoon) {
+                return (
+                    <li key={index}>
+                        <a
+                            href="#"
+                            className="dropdown-item"
+                            onClick={handleComingSoon}
+                        >
+                            <i className={item.icon}></i>
+                            <span className="dropdown-item-badge-wrap">
+                                <span>{item.text}</span>
+                                <span className="dropdown-mini-chip">Segera</span>
+                            </span>
+                        </a>
                     </li>
                 );
             }

@@ -1081,3 +1081,53 @@ body:has(.contact-page-wrapper)::after {
     margin-bottom: 1rem !important;
   }
 }
+
+.btn-pill-copy {
+  min-width: auto !important;
+  min-height: 26px !important;
+  height: 26px !important;
+  padding: 0.2rem 0.6rem !important;
+}
+
+@media (min-width: 768px) {
+  .btn-copy-template,
+  .btn-send-mail-client {
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 0.45rem 0.85rem !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .inquiry-select,
+  .inquiry-text {
+    min-height: 38px !important;
+    height: 38px !important;
+    font-size: 0.84rem !important;
+    padding: 0.45rem 0.65rem !important;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .btn-send-mail-client {
+    min-height: 48px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 991.98px) {
+  .contact-hero {
+    padding: 0.75rem 0 !important;
+  }
+
+  .contact-hero-subtitle {
+    display: none !important;
+  }
+
+  .contact-hero-slot {
+    min-height: auto !important;
+  }
+}

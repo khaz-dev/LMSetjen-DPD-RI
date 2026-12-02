@@ -1443,3 +1443,26 @@ select.form-select.courses-select {
         width: 100%;
     }
 }
+
+@media (min-width: 768px) {
+    .courses-search-input,
+    .courses-select {
+        min-height: 31px !important;
+        height: 31px !important;
+        font-size: 0.78rem !important;
+    }
+
+    .courses-pill-btn {
+        min-height: 30px !important;
+        height: 30px !important;
+        padding: 0.2rem 0.65rem !important;
+    }
+
+    .courses-view-btn {
+        min-width: 27px !important;
+        min-height: 27px !important;
+        width: 27px !important;
+        height: 27px !important;
+        padding: 0 !important;
+    }
+}

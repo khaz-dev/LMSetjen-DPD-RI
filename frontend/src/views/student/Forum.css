@@ -2163,6 +2163,69 @@ body.is-student-portal .base-footer {
     }
 }
 
+@media (max-width: 767.98px) {
+    .modern-forum-page > .container > .row:not(.student-header-row) {
+        flex-direction: column !important;
+        flex-wrap: wrap !important;
+    }
+
+    .modern-forum-page .student-sidebar-column,
+    .modern-forum-page .row > .student-sidebar-column {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+
+    .modern-forum-page .row:has(.student-sidebar-column) > .col-lg-9,
+    .modern-forum-page > .container > .row > .col-lg-9,
+    .modern-forum-page .col-lg-9.col-md-8.col-12 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+
+    .forum-tab-pills {
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+
+    .forum-tab-pill {
+        white-space: normal;
+        text-align: center;
+    }
+
+    .forum-select-compact,
+    .forum-cat-select {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+}
+
+@media (min-width: 768px) {
+    .forum-btn-create-compact {
+        min-height: 34px !important;
+        padding: 0.42rem 0.85rem !important;
+    }
+
+    .forum-tab-pill {
+        min-height: 30px !important;
+        padding: 0.32rem 0.65rem !important;
+    }
+
+    .forum-search-input-compact {
+        min-height: 33px !important;
+        height: 33px !important;
+        font-size: 0.78rem !important;
+    }
+
+    .forum-select-compact {
+        min-height: 29px !important;
+        height: 29px !important;
+        font-size: 0.74rem !important;
+    }
+}
+
 
 /* --------------------------------------------------------------------------
    8. QUICK WINS: VERIFIED BADGES, BOOKMARK, FORMATTING TOOLBAR & VISIBILITY

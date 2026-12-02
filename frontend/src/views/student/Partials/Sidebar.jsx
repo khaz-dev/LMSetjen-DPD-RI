@@ -36,6 +36,15 @@ function Sidebar() {
         return current === path || current.startsWith(path);
     };
 
+    const handleComingSoon = (e) => {
+        e.preventDefault();
+        Toast().fire({
+            title: "Akan segera datang",
+            icon: "info",
+            timer: 3500,
+        });
+    };
+
     const handleLogout = () => {
         LogoutConfirmation().then((result) => {
             if (result.isConfirmed) {
@@ -118,7 +127,7 @@ function Sidebar() {
                     </div>
                 )}
 
-                <div className="collapse navbar-collapse show" id="studentSidenav">
+                <div className="collapse navbar-collapse" id="studentSidenav">
                     <div className="sidebar-content">
                         {/* Main Navigation */}
                         <div className="nav-section-title section-title">Pembelajaran</div>
@@ -155,6 +164,21 @@ function Sidebar() {
                                 </div>
                                 <span className="nav-text">Forum</span>
                             </Link>
+
+                            <a
+                                href="#"
+                                className="student-nav-link modern-nav-link"
+                                onClick={handleComingSoon}
+                                data-tooltip="IDP (Segera)"
+                            >
+                                <div className="student-nav-icon nav-icon">
+                                    <i className="fas fa-chart-line"></i>
+                                </div>
+                                <span className="nav-text sidebar-nav-badge-wrap">
+                                    <span>IDP</span>
+                                    <span className="sidebar-mini-chip">Segera</span>
+                                </span>
+                            </a>
 
                             <Link
                                 className={`student-nav-link modern-nav-link ${isActive("/student/catatan") ? "active" : ""}`}

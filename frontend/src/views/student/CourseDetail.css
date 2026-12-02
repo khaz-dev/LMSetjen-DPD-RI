@@ -3690,9 +3690,14 @@ body.modern-course-active {
     }
 
     .course-progress-card .col-md-9,
-    .course-progress-card .col-md-3 {
+    .course-progress-card .col-md-8,
+    .course-progress-card .col-md-4,
+    .course-progress-card .col-md-3,
+    .course-progress-card .col-lg-9,
+    .course-progress-card .col-lg-3 {
         width: 100% !important;
         max-width: 100% !important;
+        flex: 0 0 100% !important;
         padding-left: 0 !important;
         padding-right: 0 !important;
     }
@@ -14348,4 +14353,36 @@ body.quiz-taking-active footer {
     justify-content: center;
     font-size: 16px;
     box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3);
+}
+
+@media (max-width: 991.98px) {
+    .course-progress-card .row {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+    }
+
+    .course-progress-card .col-md-9,
+    .course-progress-card .col-md-8,
+    .course-progress-card .col-md-4,
+    .course-progress-card .col-md-3,
+    .course-progress-card .col-lg-9,
+    .course-progress-card .col-lg-3 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+}
+
+@media (min-width: 768px) {
+    .modern-student-course .btn-quick-resume {
+        min-height: 32px !important;
+        padding: 0.35rem 0.85rem !important;
+    }
+
+    .modern-student-course .add-btn-modern {
+        min-height: 34px !important;
+        padding: 0.4rem 0.9rem !important;
+    }
 }

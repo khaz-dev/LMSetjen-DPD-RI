@@ -629,3 +629,7 @@
         max-width: 100% !important;
     }
 }
+
+.student-testimonials-page .btn-primary:disabled {
+    color: #ffffff !important;
+}

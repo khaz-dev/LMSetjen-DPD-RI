@@ -228,3 +228,48 @@
     vertical-align: 0;
 }
 
+.student-profile-page .btn-delete-avatar-mini {
+    min-width: 24px !important;
+    min-height: 24px !important;
+    padding: 2px 6px !important;
+}
+
+@media (max-width: 767.98px) {
+    .student-profile-page > .container > .row {
+        flex-direction: column !important;
+        flex-wrap: wrap !important;
+    }
+
+    .student-profile-page .student-sidebar-column,
+    .student-profile-page .row > .student-sidebar-column,
+    .student-profile-page .row:has(.student-sidebar-column) > .col-lg-9,
+    .student-profile-page .row:has(.instructor-sidebar-column) > .col-lg-9,
+    .student-profile-page .col-lg-9.col-md-8.col-12 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+
+    .student-profile-page .student-sidebar {
+        position: static !important;
+        top: auto !important;
+    }
+}
+
+@media (min-width: 768px) {
+    .student-profile-page .btn-hero-primary {
+        min-height: 34px !important;
+        padding: 7px 14px !important;
+    }
+
+    .student-profile-page .profile-tab-btn {
+        min-height: 36px !important;
+        padding: 8px 14px !important;
+    }
+
+    .student-profile-page .compact-input {
+        min-height: 40px !important;
+        height: 40px !important;
+    }
+}
+

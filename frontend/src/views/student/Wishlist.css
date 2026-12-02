@@ -1350,3 +1350,55 @@ select.form-select.wishlist-select:focus {
         flex: 1;
     }
 }
+
+.modern-wishlist-page .wishlist-search-clear {
+    min-width: 24px !important;
+    min-height: 24px !important;
+    width: 24px !important;
+    height: 24px !important;
+    padding: 0 !important;
+}
+
+.modern-wishlist-page .wishlist-remove-btn {
+    min-width: 34px !important;
+    min-height: 34px !important;
+    width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+}
+
+.modern-wishlist-page .btn-wishlist-explore {
+    border: none !important;
+}
+
+@media (min-width: 768px) {
+    .modern-wishlist-page .wishlist-search-input,
+    .modern-wishlist-page .wishlist-select {
+        min-height: 38px !important;
+        height: 38px !important;
+    }
+
+    .modern-wishlist-page .wishlist-view-btn {
+        min-width: 32px !important;
+        min-height: 32px !important;
+        width: 32px !important;
+        height: 32px !important;
+        padding: 0 !important;
+    }
+
+    .modern-wishlist-page .btn-wishlist-remove-outline {
+        min-height: 34px !important;
+        height: 34px !important;
+        padding: 0.3rem 0.7rem !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .modern-wishlist-page .list-btn-primary {
+        min-height: 48px !important;
+        height: 48px !important;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+}
