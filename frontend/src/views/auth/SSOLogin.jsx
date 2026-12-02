@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuthStore } from '../../store/auth';
 import Toast from '../plugin/Toast';
@@ -31,6 +31,7 @@ function SSOLogin() {
   const { isLoggedIn } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const attemptedTokenRef = useRef(null);
   
   // Multi-role support
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -38,8 +39,13 @@ function SSOLogin() {
   const [currentUser, setCurrentUser] = useState(null);
 
   useEffect(() => {
+    if (attemptedTokenRef.current === sso_token) {
+      return;
+    }
+
     // If already logged in, redirect to dashboard
     if (isLoggedIn()) {
+      attemptedTokenRef.current = sso_token;
       Toast().fire({
         icon: "info",
         title: "You are already logged in",
@@ -62,7 +68,8 @@ function SSOLogin() {
       return;
     }
 
-    // Verify SSO token with backend
+    // Verify SSO token with backend (once per token per mount)
+    attemptedTokenRef.current = sso_token;
     handleSSOLogin();
   }, [sso_token, navigate, isLoggedIn]);
 

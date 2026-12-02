@@ -241,19 +241,13 @@ class SSOTokenVerifyAPIView(APIView):
             logger.error("[FAIL] Format token SSO tidak valid.")
             return Response({"error": "Format token tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # ========================================================
-        # 3. CEK APAKAH TOKEN SUDAH PERNAH DIPAKAI (ANTI-REPLAY K-02)
-        # ========================================================
-        if UsedSSOToken.objects.filter(token_signature=signature).exists():
-            logger.warning("[FAIL] Akses ditolak: Token SSO sudah pernah digunakan (Replay detected).")
-            return Response(
-                {"error": "Akses ditolak: Token sudah kadaluarsa atau pernah digunakan."},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
-
         # ==========================================================
-        # 4. VERIFIKASI & DECODE TOKEN SSO (SIGNATURE & EXP VALIDATION)
+        # 3. VERIFIKASI & DECODE TOKEN SSO (SIGNATURE & EXP VALIDATION)
         # ==========================================================
+        # Catatan: Portal SSO Nusa menerbitkan token dengan masa berlaku 1 jam
+        # dan mengirim ulang token yang sama selama sesi Nusa masih aktif.
+        # Oleh karena itu, re-login dengan token yang masih valid (belum expired)
+        # tetap diizinkan agar user yang baru logout dari LMS tidak mengalami loop 401.
         try:
             logger.info("[AUTH] Verifying & decoding SSO token...")
             # Menggunakan verifikasi standar (memvalidasi signature & exp)
@@ -274,18 +268,14 @@ class SSOTokenVerifyAPIView(APIView):
             logger.info("[DONE] SSO data validation passed")
             
             # ==========================================================
-            # 5. ATOMIC RESERVATION (CEGAH RACE CONDITION / CONCURRENCY REPLAY)
+            # 4. CATAT PENGGUNAAN TOKEN (AUDIT TRAIL, AMAN DARI RACE CONDITION)
             # ==========================================================
             from django.db import IntegrityError, transaction
             try:
                 with transaction.atomic():
-                    UsedSSOToken.objects.create(token_signature=signature)
+                    UsedSSOToken.objects.get_or_create(token_signature=signature)
             except IntegrityError:
-                logger.warning("[FAIL] Concurrency Replay: Token SSO sedang/sudah diproses oleh request paralel.")
-                return Response(
-                    {"error": "Akses ditolak: Token sudah kadaluarsa atau pernah digunakan."},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
+                logger.info("[AUTH] Token SSO sudah tercatat sebelumnya; melanjutkan proses verifikasi.")
 
             # Get or create user from SSO data
             logger.info("[AUTH] Getting or creating user from SSO data...")
