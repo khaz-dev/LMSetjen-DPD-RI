@@ -135,7 +135,7 @@ class ArcadeAudioEngine {
                 if (typeof p.sfx === 'number') this.sfxVolume = p.sfx;
                 if (typeof p.muted === 'boolean') this.isMuted = p.muted;
             }
-        } catch (_) {}
+        } catch (_) { }
     }
 
     setBgmVolume(val) {
@@ -143,7 +143,7 @@ class ArcadeAudioEngine {
         if (this.bgmGain && this.ctx) {
             try {
                 this.bgmGain.gain.setValueAtTime(this.isMuted ? 0 : 0.32 * this.bgmVolume, this.ctx.currentTime);
-            } catch (_) {}
+            } catch (_) { }
         }
         this.saveAudioConfig();
     }
@@ -158,7 +158,7 @@ class ArcadeAudioEngine {
         if (this.bgmGain && this.ctx) {
             try {
                 this.bgmGain.gain.setValueAtTime(muted ? 0 : 0.32 * this.bgmVolume, this.ctx.currentTime);
-            } catch (_) {}
+            } catch (_) { }
         }
         this.saveAudioConfig();
     }
@@ -170,7 +170,7 @@ class ArcadeAudioEngine {
                 sfx: this.sfxVolume,
                 muted: this.isMuted
             }));
-        } catch (_) {}
+        } catch (_) { }
     }
 
     init() {
@@ -193,7 +193,7 @@ class ArcadeAudioEngine {
         if (!this.ctx) return;
 
         if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
+            this.ctx.resume().catch(() => { });
         }
 
         if (this.bgmPlaying) return;
@@ -1649,6 +1649,7 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
 
     const canvasRef = useRef(null);
     const containerRef = useRef(null);
+    const mobileInputRef = useRef(null);
     const animationFrameRef = useRef(null);
     const mantaImgRef = useRef(null);
     const mantaHappyImgRef = useRef(null);
@@ -2037,6 +2038,16 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
         }, 800);
     }, []);
 
+    const focusMobileInput = useCallback(() => {
+        if (mobileInputRef.current) {
+            try {
+                mobileInputRef.current.focus({ preventScroll: true });
+            } catch (_) {
+                mobileInputRef.current.focus();
+            }
+        }
+    }, []);
+
     const handlePauseGame = useCallback(() => {
         if (countdownTimerRef.current) {
             clearTimeout(countdownTimerRef.current);
@@ -2044,15 +2055,19 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
         setCountdown(null);
         countdownRef.current = null;
         audio.stopBGM();
+        if (mobileInputRef.current) {
+            mobileInputRef.current.blur();
+        }
         setGameState('PAUSED');
     }, []);
 
     const handleResumeGame = useCallback(() => {
         setGameState('PLAYING');
+        focusMobileInput();
         startCountdown(() => {
             audio.startBGM();
         });
-    }, [startCountdown]);
+    }, [startCountdown, focusMobileInput]);
 
     const startGame = () => {
         if (!lockInfo.is_accessible) {
@@ -2131,6 +2146,8 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
         setScoreSubmitted(false);
         setPlayerRankInfo(null);
         setGameState('PLAYING');
+        // Fokus input tersembunyi secara sinkron dalam click handler agar keyboard mobile muncul
+        focusMobileInput();
         startCountdown(() => {
             audio.startBGM();
         });
@@ -2457,57 +2474,17 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
     };
 
     // 🔒 2. Input Keyboard & Penanganan Anti-Macet Spasi
-    const handleKeyDown = useCallback((e) => {
-        if (!isOpen) return;
-
-        // Cegah tombol space atau panah menggulirkan halaman web di latar belakang
-        if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Tab'].includes(e.key)) {
-            e.preventDefault();
-        }
-
-        // Jika user sedang mengetik di input text nama guest, jangan intercept
-        if (document.activeElement && document.activeElement.tagName === 'INPUT') {
-            return;
-        }
-
-        if (countdownRef.current !== null) {
-            // Sedang hitung mundur (countdown), abaikan input ketikan agar pemain siap
-            return;
-        }
-
-        if (gameState === 'MENU') {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                startGame();
-            }
-            return;
-        }
-
-        if (gameState !== 'PLAYING') {
-            if (e.key === 'Escape' && gameState === 'PAUSED') {
-                handleResumeGame();
-            }
-            return;
-        }
-
-        if (e.key === 'Escape') {
-            handlePauseGame();
-            return;
-        }
-
-        const rawKey = e.key;
+    const processTypedChar = useCallback((rawKey) => {
         const key = rawKey.toUpperCase();
 
         // Izinkan spasi, huruf A-Z, angka 0-9, atau tanda hubung
         if (rawKey !== ' ' && (key.length !== 1 || !/^[A-Z0-9\-]$/.test(key))) {
-            return;
+            return false;
         }
-
-        e.preventDefault();
 
         // Jamin AudioContext aktif dan BGM mengalun saat bermain
         if (audio.ctx && audio.ctx.state === 'suspended') {
-            audio.ctx.resume().catch(() => {});
+            audio.ctx.resume().catch(() => { });
         }
         if (!audio.bgmPlaying && !audio.isMuted) {
             audio.startBGM();
@@ -2532,7 +2509,7 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
             // Jika fase intro sirene & peringatan kedatangan bos masih berlangsung,
             // amankan ketikan pemain agar tidak terjadi pengetikan invalid / kombo terputus
             if (g.bossWarningTimer > 0) {
-                return;
+                return true;
             }
 
             const target = g.boss;
@@ -2561,7 +2538,7 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                 setCombo(0);
                 audio.playWrongKey();
             }
-            return;
+            return true;
         }
 
         if (!g.targetEnemy) {
@@ -2626,7 +2603,63 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                 audio.playWrongKey();
             }
         }
-    }, [isOpen, gameState, handleResumeGame, handlePauseGame]);
+        return true;
+    }, []);
+
+    const handleMobileInputChange = useCallback((e) => {
+        const val = e.target.value;
+        if (!val) return;
+        e.target.value = '';
+        if (gameState !== 'PLAYING' || countdownRef.current !== null) {
+            return;
+        }
+        for (const ch of val) {
+            processTypedChar(ch);
+        }
+    }, [gameState, processTypedChar]);
+
+    const handleKeyDown = useCallback((e) => {
+        if (!isOpen) return;
+
+        // Cegah tombol space atau panah menggulirkan halaman web di latar belakang
+        if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Tab'].includes(e.key)) {
+            e.preventDefault();
+        }
+
+        // Jika user sedang mengetik di input text nama guest, jangan intercept
+        if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement !== mobileInputRef.current) {
+            return;
+        }
+
+        if (countdownRef.current !== null) {
+            // Sedang hitung mundur (countdown), abaikan input ketikan agar pemain siap
+            return;
+        }
+
+        if (gameState === 'MENU') {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                startGame();
+            }
+            return;
+        }
+
+        if (gameState !== 'PLAYING') {
+            if (e.key === 'Escape' && gameState === 'PAUSED') {
+                handleResumeGame();
+            }
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            handlePauseGame();
+            return;
+        }
+
+        if (processTypedChar(e.key)) {
+            e.preventDefault();
+        }
+    }, [isOpen, gameState, handleResumeGame, handlePauseGame, processTypedChar]);
 
     useEffect(() => {
         window.addEventListener('keydown', handleKeyDown);
@@ -3018,8 +3051,8 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                 // 🌟 Aura Neon Berdenyut di Sekeliling Musuh Pembawa Bonus (Mencolok dari Kejauhan)
                 if (en.powerup) {
                     const haloColor = en.powerup === 'BOMB' ? 'rgba(245, 158, 11, 0.45)' :
-                                      en.powerup === 'SLOW' ? 'rgba(56, 189, 248, 0.45)' :
-                                      'rgba(52, 211, 153, 0.45)';
+                        en.powerup === 'SLOW' ? 'rgba(56, 189, 248, 0.45)' :
+                            'rgba(52, 211, 153, 0.45)';
                     const haloPulse = Math.sin(now * 0.008 + en.wiggle) * 5;
                     ctx.beginPath();
                     ctx.arc(0, 0, en.size + 16 + haloPulse, 0, Math.PI * 2);
@@ -3252,8 +3285,8 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                                 <div className="mantatype-audio-popover" onClick={(e) => e.stopPropagation()}>
                                     <div className="audio-popover-head">
                                         <h6>🔊 Audio Bawah Air</h6>
-                                        <button 
-                                            type="button" 
+                                        <button
+                                            type="button"
                                             className="close-popover-btn"
                                             onClick={() => setShowAudioPopover(false)}
                                         >
@@ -3266,10 +3299,10 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                                                 <span>🎵 Musik BGM</span>
                                                 <span className="text-teal fw-bold">{Math.round(bgmVolume * 100)}%</span>
                                             </div>
-                                            <input 
-                                                type="range" 
-                                                min="0" 
-                                                max="1" 
+                                            <input
+                                                type="range"
+                                                min="0"
+                                                max="1"
                                                 step="0.05"
                                                 value={bgmVolume}
                                                 onChange={(e) => {
@@ -3285,10 +3318,10 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                                                 <span>💥 Efek Suara (SFX)</span>
                                                 <span className="text-teal fw-bold">{Math.round(sfxVolume * 100)}%</span>
                                             </div>
-                                            <input 
-                                                type="range" 
-                                                min="0" 
-                                                max="1" 
+                                            <input
+                                                type="range"
+                                                min="0"
+                                                max="1"
                                                 step="0.05"
                                                 value={sfxVolume}
                                                 onChange={(e) => {
@@ -3352,7 +3385,26 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                 </header>
 
                 {/* AREA CANVAS PERMAINAN */}
-                <div className="mantatype-canvas-container">
+                <div
+                    className="mantatype-canvas-container"
+                    onClick={() => {
+                        if (gameState === 'PLAYING') {
+                            focusMobileInput();
+                        }
+                    }}
+                >
+                    <input
+                        ref={mobileInputRef}
+                        type="text"
+                        inputMode="text"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        aria-label="Input ketik MantaType"
+                        className="mantatype-mobile-input"
+                        onChange={handleMobileInputChange}
+                    />
                     <canvas ref={canvasRef} className="mantatype-canvas" />
 
                     {/* ⏱️ OVERLAY HITUNG MUNDUR (COUNTDOWN 3.. 2.. 1.. MENYELAM!) */}
@@ -3760,10 +3812,10 @@ const MantaTypeGame = ({ isOpen, onClose, onSwitchToChat }) => {
                                                 {activeList.length === 0 ? (
                                                     <tr>
                                                         <td colSpan={rankedViewType === 'lifetime' ? 9 : 8} className="text-center py-4">
-                                                            {isLoadingLeaderboard 
-                                                                ? 'Sedang menyinkronkan data peringkat...' 
-                                                                : (rankedViewType === 'seasonal' 
-                                                                    ? 'Belum ada catatan skor di musim ini. Jadilah yang pertama!' 
+                                                            {isLoadingLeaderboard
+                                                                ? 'Sedang menyinkronkan data peringkat...'
+                                                                : (rankedViewType === 'seasonal'
+                                                                    ? 'Belum ada catatan skor di musim ini. Jadilah yang pertama!'
                                                                     : 'Belum ada catatan skor abadi yang tersimpan.')}
                                                         </td>
                                                     </tr>

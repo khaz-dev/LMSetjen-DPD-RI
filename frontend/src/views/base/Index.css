@@ -487,8 +487,9 @@ body:has(.landing-page-container)::after {
         height: auto !important;
         min-height: 100vh !important;
         margin-top: 60px !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
+        overflow-y: visible !important;
+        overflow-x: clip !important;
+        overscroll-behavior-y: auto !important;
     }
 
     .landing-page-container .snap-section {
@@ -1472,7 +1473,9 @@ body:has(.landing-page-container)::after {
 /* Institutional Focus Pillars Ribbon */
 .about-pillars-ribbon {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
+    max-width: 100%;
     background: rgba(255, 255, 255, 0.72);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -3484,8 +3487,9 @@ body:has(.landing-page-container)::after {
         height: auto !important;
         min-height: 100vh !important;
         margin-top: 60px !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
+        overflow-y: visible !important;
+        overflow-x: clip !important;
+        overscroll-behavior-y: auto !important;
     }
 
     .landing-page-container .snap-section.snap-section {
@@ -3500,6 +3504,14 @@ body:has(.landing-page-container)::after {
 
     .section-navigation {
         display: none !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .about-pillars-ribbon {
+        gap: 0.3rem 0.45rem;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.74rem;
     }
 }
 

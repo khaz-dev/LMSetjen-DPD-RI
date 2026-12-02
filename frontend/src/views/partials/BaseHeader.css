@@ -1776,3 +1776,35 @@
         padding: 0 12px !important;
     }
 }
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .base-header .navbar-brand {
+        margin-right: 0.75rem !important;
+        font-size: 1.05rem;
+    }
+
+    .base-header .header-nav-links {
+        gap: 0.15rem;
+    }
+
+    .base-header .header-nav-link {
+        padding: 0.3rem 0.5rem;
+        font-size: 0.78rem;
+        gap: 0.3rem;
+    }
+
+    .base-header .navbar-content {
+        gap: 0.4rem;
+    }
+
+    .base-header .search-container-wrapper,
+    .base-header .search-container {
+        min-width: 175px !important;
+        max-width: 220px !important;
+    }
+
+    .base-header .search-container .search-input {
+        min-width: 0 !important;
+        width: 100% !important;
+    }
+}

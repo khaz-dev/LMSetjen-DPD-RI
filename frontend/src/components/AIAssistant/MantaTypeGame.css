@@ -27,6 +27,7 @@
         opacity: 0;
         transform: scale(0.98);
     }
+
     to {
         opacity: 1;
         transform: scale(1);
@@ -45,7 +46,7 @@
     border: 2px solid rgba(56, 189, 248, 0.35);
     border-radius: 20px;
     box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.8),
-                0 0 35px rgba(14, 165, 233, 0.25);
+        0 0 35px rgba(14, 165, 233, 0.25);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -385,6 +386,7 @@
         opacity: 0;
         transform: translateY(20px);
     }
+
     to {
         opacity: 1;
         transform: translateY(0);
@@ -399,8 +401,13 @@
 }
 
 @keyframes mantatypeFloat {
-    from { transform: translateY(0); }
-    to { transform: translateY(-10px); }
+    from {
+        transform: translateY(0);
+    }
+
+    to {
+        transform: translateY(-10px);
+    }
 }
 
 .mantatype-menu-title {
@@ -894,19 +901,76 @@
 
 /* RESPONSIVE */
 @media (max-width: 680px) {
+    .mantatype-overlay {
+        padding: 8px;
+    }
+
+    .mantatype-header {
+        padding: 8px 10px;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .mantatype-header-left {
+        min-width: 0;
+        flex-shrink: 1;
+    }
+
+    .mantatype-version-pill {
+        display: none;
+    }
+
+    .mantatype-header-actions {
+        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .mantatype-btn-icon,
+    .mantatype-btn-close {
+        width: 32px;
+        height: 32px;
+        font-size: 0.9rem;
+        border-radius: 8px;
+    }
+
+    .mantatype-btn-switch {
+        padding: 5px 10px;
+        font-size: 0.72rem;
+        border-radius: 8px;
+    }
+
     .mantatype-stats-grid {
         grid-template-columns: repeat(2, 1fr);
     }
+
     .mantatype-hud {
         display: none;
     }
+
     .mantatype-title {
         font-size: 1rem;
     }
+
     .mantatype-card-menu,
     .mantatype-card-gameover {
         padding: 20px 16px;
     }
+}
+
+/* Input tersembunyi untuk memicu keyboard virtual pada perangkat mobile */
+.mantatype-mobile-input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font-size: 16px;
+    pointer-events: none;
 }
 
 /* PULSE EFFECT & ACTIVE AUDIO BADGE */
@@ -918,10 +982,12 @@
     0% {
         box-shadow: 0 4px 15px rgba(2, 132, 199, 0.4);
     }
+
     50% {
         box-shadow: 0 4px 30px rgba(56, 189, 248, 0.8), 0 0 15px rgba(52, 211, 153, 0.6);
         transform: translateY(-1px);
     }
+
     100% {
         box-shadow: 0 4px 15px rgba(2, 132, 199, 0.4);
     }
@@ -1452,8 +1518,15 @@
 }
 
 @keyframes pulseBounce {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.15) rotate(5deg); }
+
+    0%,
+    100% {
+        transform: scale(1);
+    }
+
+    50% {
+        transform: scale(1.15) rotate(5deg);
+    }
 }
 
 /* ============================================================================
@@ -1486,8 +1559,8 @@
     font-family: 'Arial Black', Impact, sans-serif;
     color: #38bdf8;
     text-shadow: 0 0 30px rgba(56, 189, 248, 0.9),
-                 0 0 60px rgba(56, 189, 248, 0.55),
-                 0 4px 15px rgba(0, 0, 0, 0.9);
+        0 0 60px rgba(56, 189, 248, 0.55),
+        0 4px 15px rgba(0, 0, 0, 0.9);
     line-height: 1;
     letter-spacing: 2px;
 }
@@ -1496,8 +1569,8 @@
     font-size: 5rem;
     color: #34d399;
     text-shadow: 0 0 35px rgba(52, 211, 153, 0.9),
-                 0 0 75px rgba(52, 211, 153, 0.6),
-                 0 4px 15px rgba(0, 0, 0, 0.9);
+        0 0 75px rgba(52, 211, 153, 0.6),
+        0 4px 15px rgba(0, 0, 0, 0.9);
 }
 
 .mantatype-countdown-subtext {
@@ -1519,14 +1592,17 @@
         transform: scale(0.3);
         opacity: 0;
     }
+
     40% {
         transform: scale(1.18);
         opacity: 1;
     }
+
     70% {
         transform: scale(0.97);
         opacity: 1;
     }
+
     100% {
         transform: scale(1);
         opacity: 1;
@@ -1581,9 +1657,3 @@
     font-family: 'Courier New', monospace;
     margin-top: 2px;
 }
-
-
-
-
-
-
