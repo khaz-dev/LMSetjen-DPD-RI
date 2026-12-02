@@ -657,11 +657,32 @@ body:has(.login-page-wrapper)::after {
    Responsive Adaptations
    ========================================================================== */
 @media (max-width: 860px) {
+  html:has(.login-page-wrapper),
+  body:has(.login-page-wrapper),
+  #root:has(.login-page-wrapper),
+  .login-page-wrapper {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    height: auto !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+    max-height: none !important;
+  }
+
+  .login-main-content {
+    padding-top: 68px;
+    overflow: visible !important;
+  }
+
+  .login-section {
+    overflow: visible !important;
+    padding: 0.75rem 1rem 1.25rem;
+  }
+
   .login-card-container {
     grid-template-columns: 1fr;
     max-width: 460px;
-    max-height: calc(100vh - 120px);
-    max-height: calc(100dvh - 120px);
+    max-height: none;
   }
 
   .login-brand-panel {
@@ -736,19 +757,27 @@ body:has(.login-page-wrapper)::after {
   }
 }
 
-/* Graceful fallback for extremely short viewports (landscape phones, etc.) */
-@media (max-height: 520px) {
+/* Graceful fallback for short viewports (iPhone SE, landscape phones, etc.) */
+@media (max-height: 700px) {
 
   html:has(.login-page-wrapper),
   body:has(.login-page-wrapper),
+  #root:has(.login-page-wrapper),
   .login-page-wrapper {
     overflow-y: auto !important;
+    overflow-x: hidden !important;
     height: auto !important;
     min-height: 100vh !important;
+    min-height: 100dvh !important;
+    max-height: none !important;
   }
 
   .login-main-content,
   .login-section {
     overflow: visible !important;
+  }
+
+  .login-card-container {
+    max-height: none;
   }
 }

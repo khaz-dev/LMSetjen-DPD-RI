@@ -1075,6 +1075,8 @@ class SyncExternalUsersAPIView(APIView):
                         user.external_updated_at = self.parse_datetime_safe(validated_data.get('updated_at'))
                         user.last_sync_date = timezone.now()
                         user.is_active = self._is_active_external_status(validated_data.get('status'))
+                        user.is_internal = True
+                        user.user_type = 'INTERNAL'
                         user.save()
 
                         sync_results['updated'] += 1
@@ -1088,6 +1090,7 @@ class SyncExternalUsersAPIView(APIView):
                         'unor_nama': validated_data.get('unor_nama') or None,
                         'unor_induk_id': validated_data.get('unor_induk_id') or None,
                         'unor_induk_nama': validated_data.get('unor_induk_nama') or None,
+                        'user_type': 'INTERNAL',
                     }
                     profile, created = Profile.objects.get_or_create(
                         user=user,
@@ -1102,6 +1105,7 @@ class SyncExternalUsersAPIView(APIView):
                         profile.unor_nama = validated_data.get('unor_nama') or None
                         profile.unor_induk_id = validated_data.get('unor_induk_id') or None
                         profile.unor_induk_nama = validated_data.get('unor_induk_nama') or None
+                        profile.user_type = 'INTERNAL'
                         profile.save()
 
                 except Exception as e:
