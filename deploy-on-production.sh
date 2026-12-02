@@ -539,6 +539,9 @@ deploy_update_with_data_refresh() {
     print_verbose "Running migrations..."
     run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
     
+    print_verbose "Cleaning up search analytics & refreshing trending cache..."
+    run_compose exec -T backend python manage.py cleanup_search_analytics 2>&1 | tail -15
+    
     print_verbose "Initializing default users..."
     run_compose exec -T backend python manage.py init_db --skip-if-exists 2>&1 | tail -5
     
