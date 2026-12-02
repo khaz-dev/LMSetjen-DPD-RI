@@ -606,3 +606,16 @@
     font-size: 0.95rem;
   }
 }
+
+@media (max-width: 480px) {
+  .ranking-filters .btn-group {
+    flex-wrap: wrap;
+  }
+
+  .ranking-filters .btn {
+    white-space: normal;
+    font-size: 0.74rem;
+    padding: 0.35rem 0.45rem;
+    min-height: 44px;
+  }
+}

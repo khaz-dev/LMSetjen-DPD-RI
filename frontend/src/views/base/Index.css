@@ -43,10 +43,6 @@ body:has(.landing-page-container)::after {
 /* Hide scrollbar for landing page only */
 .landing-page-container::-webkit-scrollbar {
     display: none !important;
-    overflow-x: hidden !important;
-    width: 100vw !important;
-    max-width: 100vw !important;
-    box-sizing: border-box !important;
 }
 
 /* === SCROLL SNAP CONTAINER - ULTRA SMOOTH EXPERIENCE === */
@@ -484,17 +480,19 @@ body:has(.landing-page-container)::after {
     animation: fadeInUpLanding 0.8s ease-out;
 }
 
-/* Disable scroll snap on small screens for better UX */
-@media (max-width: 768px) {
+/* Disable scroll snap on tablet & mobile screens for better UX (prevents vertical clipping) */
+@media (max-width: 991.98px) {
     .landing-page-container {
         scroll-snap-type: none !important;
         height: auto !important;
         min-height: 100vh !important;
         margin-top: 60px !important;
         overflow-y: auto !important;
+        overflow-x: hidden !important;
     }
 
     .landing-page-container .snap-section {
+        height: auto !important;
         min-height: auto !important;
         max-height: none !important;
         padding: 3rem 0 !important;
@@ -512,17 +510,6 @@ body:has(.landing-page-container)::after {
         pointer-events: auto !important;
     }
 
-    .landing-page-container .hero-section {
-        min-height: auto !important;
-        padding: 80px 0 40px 0 !important;
-    }
-
-    .landing-page-container .hero-btn-primary,
-    .landing-page-container .hero-btn-secondary {
-        padding: 12px 25px !important;
-        font-size: 0.9rem !important;
-    }
-
     .landing-page-container .cta-section .row {
         gap: 1.5rem !important;
     }
@@ -534,6 +521,50 @@ body:has(.landing-page-container)::after {
 
     .landing-page-container .cta-section {
         padding: 2rem 0 !important;
+    }
+}
+
+@media (max-width: 768px) {
+    .landing-page-container .hero-section {
+        min-height: auto !important;
+        padding: 80px 0 40px 0 !important;
+    }
+
+    .landing-page-container .hero-btn-primary,
+    .landing-page-container .hero-btn-secondary {
+        padding: 12px 25px !important;
+        font-size: 0.9rem !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .hero-stats-ribbon {
+        display: grid !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 0.65rem 0.5rem !important;
+        padding: 0.65rem 0.75rem !important;
+    }
+
+    .hero-stat-divider {
+        display: none !important;
+    }
+
+    .hero-stat-label {
+        white-space: normal !important;
+    }
+
+    .hero-action-buttons {
+        width: 100%;
+    }
+
+    .hero-action-buttons .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+
+    .course-metrics-strip {
+        padding: 0.4rem 0.4rem !important;
+        gap: 0.25rem !important;
     }
 }
 
@@ -3440,6 +3471,36 @@ body:has(.landing-page-container)::after {
     display: block !important;
     position: relative !important;
     z-index: 2 !important;
+}
+
+/* ==========================================
+   FINAL RESPONSIVE OVERRIDE FOR ALL SNAP SECTIONS
+   Placed at end of file so section-specific max-height: 100vh / overflow: hidden
+   rules cannot re-clip tall content on tablets, phones, or short viewports.
+   ========================================== */
+@media (max-width: 991.98px), (max-height: 550px) {
+    .landing-page-container {
+        scroll-snap-type: none !important;
+        height: auto !important;
+        min-height: 100vh !important;
+        margin-top: 60px !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+    }
+
+    .landing-page-container .snap-section.snap-section {
+        height: auto !important;
+        min-height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        justify-content: flex-start !important;
+        scroll-snap-align: none !important;
+        scroll-margin-top: 60px !important;
+    }
+
+    .section-navigation {
+        display: none !important;
+    }
 }
 
 /* ==========================================

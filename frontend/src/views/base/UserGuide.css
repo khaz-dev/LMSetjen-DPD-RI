@@ -615,6 +615,7 @@ body:has(.user-guide-compact-wrapper)::after {
 }
 
 .user-guide-page .filter-pill-btn {
+    flex-shrink: 0;
     white-space: nowrap;
     font-size: 0.82rem;
     font-weight: 600;
@@ -1447,6 +1448,24 @@ body:has(.user-guide-compact-wrapper)::after {
         width: 100%;
         display: flex;
         justify-content: flex-end;
+    }
+}
+
+@media (max-height: 500px) and (max-width: 991.98px) {
+    .user-guide-page .guide-hero,
+    .user-guide-page .guide-hero.is-stuck,
+    .user-guide-page .guide-filter-strip,
+    .user-guide-page .guide-filter-strip.is-stuck {
+        position: static !important;
+        top: auto !important;
+    }
+
+    .user-guide-page .guide-hero {
+        padding: 1rem 0 0.85rem 0;
+    }
+
+    .user-guide-page .guide-hero-slot {
+        min-height: auto !important;
     }
 }
 

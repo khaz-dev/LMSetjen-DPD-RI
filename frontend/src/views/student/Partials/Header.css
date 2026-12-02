@@ -858,4 +858,14 @@
     .student-header-card .btn-student-outline {
         width: 100% !important;
     }
+
+    .student-collapsed-header {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .student-collapsed-name {
+        min-width: 0;
+        max-width: 100%;
+    }
 }

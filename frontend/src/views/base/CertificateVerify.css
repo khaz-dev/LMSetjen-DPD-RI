@@ -1120,3 +1120,23 @@ body:has(.cv-page-wrapper) .base-footer {
         text-align: center;
     }
 }
+
+.cv-btn-verify:disabled,
+.cv-bulk-submit-btn:disabled {
+    color: #ffffff !important;
+}
+
+@media (max-width: 400px) {
+    .cv-search-bar-wrap {
+        flex-wrap: wrap;
+    }
+
+    .cv-input {
+        width: 100%;
+    }
+
+    .cv-btn-verify {
+        width: 100%;
+        justify-content: center;
+    }
+}

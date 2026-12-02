@@ -745,21 +745,30 @@
     }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767.98px) {
     .student-sidebar,
-    .modern-sidebar {
+    .modern-sidebar,
+    .student-sidebar:not(.collapsed),
+    .modern-sidebar:not(.collapsed),
+    .student-sidebar-column .student-sidebar,
+    .student-sidebar-column .modern-sidebar,
+    .dashboard-page .student-sidebar,
+    .dashboard-page .student-sidebar-column .student-sidebar,
+    .dashboard-page .student-sidebar-column .modern-sidebar {
         width: 100% !important;
         min-width: 100% !important;
         max-width: 100% !important;
         margin-right: 0 !important;
         margin-bottom: 1.5rem !important;
         position: static !important;
+        top: auto !important;
         height: auto !important;
         max-height: none !important;
     }
 
     .student-sidebar.collapsed,
-    .modern-sidebar.collapsed {
+    .modern-sidebar.collapsed,
+    .student-sidebar-column .student-sidebar.collapsed {
         width: 100% !important;
         min-width: 100% !important;
         max-width: 100% !important;

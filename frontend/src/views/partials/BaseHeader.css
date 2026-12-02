@@ -1737,5 +1737,22 @@
     .auth-buttons {
         flex-direction: column;
         gap: 0.25rem;
+        width: 100%;
+    }
+
+    .search-modal {
+        max-width: calc(100vw - 24px);
+    }
+}
+
+@media (min-width: 992px) {
+    .base-header .search-container .search-input {
+        min-height: 0 !important;
+    }
+
+    .base-header .search-container .search-button {
+        min-height: 30px !important;
+        height: 30px !important;
+        padding: 0 12px !important;
     }
 }

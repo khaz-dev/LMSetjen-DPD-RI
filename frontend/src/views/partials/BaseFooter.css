@@ -590,3 +590,13 @@
     justify-content: center;
   }
 }
+
+@media (max-width: 420px) {
+  .base-footer-nav-group {
+    grid-template-columns: 1fr;
+  }
+
+  .footer-legal-link {
+    white-space: normal;
+  }
+}

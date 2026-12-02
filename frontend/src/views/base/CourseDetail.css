@@ -763,3 +763,11 @@ body:has(.course-detail)::after {
 .modal-backdrop {
     z-index: 1050 !important;
 }
+
+@media (max-width: 420px) {
+    .course-tab-scroll .nav-link,
+    .course-tab-scroll button {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+}

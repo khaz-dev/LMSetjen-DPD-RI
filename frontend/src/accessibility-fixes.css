@@ -263,10 +263,10 @@ button[role="radio"] {
    ======================================== */
 
 @media (max-width: 768px) {
-  /* Increase spacing between interactive elements */
-  .btn + .btn,
-  .form-control + .form-control,
-  .nav-link + .nav-link {
+  /* Increase spacing between stacked interactive elements (exclude horizontal flex/btn-group rows) */
+  .btn:not(.btn-group > .btn):not(.d-flex > .btn):not(.d-inline-flex > .btn):not(.input-group > .btn) + .btn,
+  .form-control:not(.input-group > .form-control):not(.d-flex > .form-control):not(.d-inline-flex > .form-control) + .form-control,
+  .nav-link:not(.d-flex > .nav-link):not(.d-inline-flex > .nav-link):not(.navbar-nav > .nav-link) + .nav-link {
     margin-top: 8px;
   }
   

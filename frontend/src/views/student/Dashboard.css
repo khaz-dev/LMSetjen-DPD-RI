@@ -1424,3 +1424,20 @@
         grid-template-columns: 1fr;
     }
 }
+
+@media (max-width: 480px) {
+    .dash-hero-left {
+        min-width: 0;
+        flex: 1 1 100%;
+    }
+
+    .dash-hero-right {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .dash-filter-tabs {
+        flex-wrap: wrap;
+        width: 100%;
+    }
+}

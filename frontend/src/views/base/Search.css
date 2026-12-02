@@ -1659,3 +1659,32 @@ input.search-input-field::placeholder {
         padding: 1.25rem 1rem;
     }
 }
+
+@media (max-width: 480px) {
+    .search-actions-group {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .filter-select-control {
+        min-width: 0;
+    }
+}
+
+@media (max-height: 500px) and (max-width: 991.98px) {
+    .search-compact-hero {
+        padding: 0.85rem 0 0.75rem 0;
+    }
+
+    .search-hero-subtitle {
+        margin-bottom: 0.5rem;
+    }
+
+    .search-quick-tags {
+        display: none;
+    }
+
+    .search-hero-slot {
+        min-height: var(--hero-expanded-height, 165px);
+    }
+}
