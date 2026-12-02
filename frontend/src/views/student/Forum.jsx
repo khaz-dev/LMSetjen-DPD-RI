@@ -28,6 +28,7 @@ import {
     validateQAFile,
     compressImageFile,
 } from "../../utils/qaCompression";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 
 import "./Forum.css";
 
@@ -241,6 +242,7 @@ const renderFormattedContent = (content) => {
 
 function Forum() {
     const navigate = useNavigate();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [searchParams, setSearchParams] = useSearchParams();
     const userData = UserData();
     const replyTextareaRef = useRef(null);
@@ -2254,6 +2256,12 @@ function Forum() {
                                                         e.target.onerror = null;
                                                         e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(viewingTopic.profile?.full_name || "Anonim")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                     }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: getUserAvatarUrl(viewingTopic.profile, viewingTopic.profile?.full_name),
+                                                        name: viewingTopic.profile?.full_name || "Anonim",
+                                                        role: viewingTopic.profile?.position_name || viewingTopic.profile?.organization_unit_name || "Peserta Setjen DPD RI",
+                                                        profileUrl: viewingTopic.profile?.teacher_id ? `/instructor-profile/${viewingTopic.profile.teacher_id}/` : null,
+                                                    })}
                                                 />
                                                 <div>
                                                     <div className="card-author-name-compact fw-bold d-flex align-items-center flex-wrap">
@@ -2598,6 +2606,12 @@ function Forum() {
                                                                             e.target.onerror = null;
                                                                             e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(reply.profile?.full_name || "Rekan ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: getUserAvatarUrl(reply.profile, reply.profile?.full_name),
+                                                                            name: reply.profile?.full_name || "Rekan ASN",
+                                                                            role: reply.profile?.position_name || reply.profile?.organization_unit_name || "Peserta Setjen DPD RI",
+                                                                            profileUrl: reply.profile?.teacher_id ? `/instructor-profile/${reply.profile.teacher_id}/` : null,
+                                                                        })}
                                                                     />
                                                                     <div>
                                                                         <div className="card-author-name-compact fw-bold d-flex align-items-center flex-wrap">
@@ -2951,6 +2965,12 @@ function Forum() {
                                                         e.target.onerror = null;
                                                         e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(viewingCourseQA.profile?.full_name || "Penanya Kursus")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                     }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: getUserAvatarUrl(viewingCourseQA.profile, viewingCourseQA.profile?.full_name),
+                                                        name: viewingCourseQA.profile?.full_name || "Penanya Kursus",
+                                                        role: viewingCourseQA.profile?.position_name || viewingCourseQA.profile?.organization_unit_name || "Peserta",
+                                                        profileUrl: viewingCourseQA.profile?.teacher_id ? `/instructor-profile/${viewingCourseQA.profile.teacher_id}/` : null,
+                                                    })}
                                                 />
                                                 <div>
                                                     <div className="card-author-name-compact fw-bold d-flex align-items-center gap-1 flex-wrap">
@@ -3036,6 +3056,12 @@ function Forum() {
                                                                         e.target.onerror = null;
                                                                         e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(msg.profile?.full_name || "Pengguna")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                     }}
+                                                                    {...getAvatarPreviewProps({
+                                                                        imageUrl: getUserAvatarUrl(msg.profile, msg.profile?.full_name),
+                                                                        name: msg.profile?.full_name || "Pengguna",
+                                                                        role: msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta",
+                                                                        profileUrl: msg.profile?.teacher_id ? `/instructor-profile/${msg.profile.teacher_id}/` : null,
+                                                                    })}
                                                                 />
                                                                 <div>
                                                                     <div className="d-flex align-items-center gap-1 flex-wrap">
@@ -3212,6 +3238,11 @@ function Forum() {
                                                                                 e.target.onerror = null;
                                                                                 e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                             }}
+                                                                            {...getAvatarPreviewProps({
+                                                                                imageUrl: contributor.avatar,
+                                                                                name: contributor.full_name,
+                                                                                role: contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI",
+                                                                            })}
                                                                         />
                                                                     </div>
                                                                     <div className="podium-user-info">
@@ -3251,6 +3282,11 @@ function Forum() {
                                                                             e.target.onerror = null;
                                                                             e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: contributor.avatar,
+                                                                            name: contributor.full_name,
+                                                                            role: contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI",
+                                                                        })}
                                                                     />
                                                                     <div className="runner-info text-truncate">
                                                                         <span className="runner-name text-truncate">{contributor.full_name}</span>
@@ -3357,6 +3393,12 @@ function Forum() {
                                                                             e.target.onerror = null;
                                                                             e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(topic.profile?.full_name || "Anonim")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: getUserAvatarUrl(topic.profile, topic.profile?.full_name),
+                                                                            name: topic.profile?.full_name || "Anonim",
+                                                                            role: topic.profile?.position_name || topic.profile?.organization_unit_name || "Peserta Setjen DPD RI",
+                                                                            profileUrl: topic.profile?.teacher_id ? `/instructor-profile/${topic.profile.teacher_id}/` : null,
+                                                                        })}
                                                                     />
                                                                     <span className="card-author-name-compact d-inline-flex align-items-center flex-wrap">
                                                                         <span>{topic.profile?.full_name || "Anonim"}</span>
@@ -3494,6 +3536,12 @@ function Forum() {
                                                                             e.target.onerror = null;
                                                                             e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(qa.profile?.full_name || "Peserta")}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: getUserAvatarUrl(qa.profile, qa.profile?.full_name),
+                                                                            name: qa.profile?.full_name || "Peserta",
+                                                                            role: qa.profile?.position_name || qa.profile?.organization_unit_name || "Peserta",
+                                                                            profileUrl: qa.profile?.teacher_id ? `/instructor-profile/${qa.profile.teacher_id}/` : null,
+                                                                        })}
                                                                     />
                                                                     <span className="card-author-name-compact d-inline-flex align-items-center flex-wrap gap-1">
                                                                         <span>{qa.profile?.full_name || "Peserta"}</span>

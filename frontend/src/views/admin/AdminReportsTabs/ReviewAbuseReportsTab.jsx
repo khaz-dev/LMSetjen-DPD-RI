@@ -5,6 +5,7 @@ import UserData from "../../plugin/UserData";
 import Toast from "../../plugin/Toast";
 import Swal from "sweetalert2";
 import dayjs, { moment } from "../../../utils/dayjs";
+import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 
 /**
  * Review Abuse Reports Tab (Redesigned & Compact)
@@ -18,6 +19,7 @@ import dayjs, { moment } from "../../../utils/dayjs";
  *   - Zero blank/wasted space layout
  */
 function ReviewAbuseReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [allReports, setAllReports] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filterStatus, setFilterStatus] = useState("");
@@ -513,6 +515,11 @@ function ReviewAbuseReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                                         e.target.nextSibling.style.display = "flex";
                                                     }
                                                 }}
+                                                {...getAvatarPreviewProps({
+                                                    imageUrl: report.review.user.image,
+                                                    name: report.review.user.full_name || "Pengguna",
+                                                    role: "Peserta",
+                                                })}
                                             />
                                         ) : null}
                                         <div

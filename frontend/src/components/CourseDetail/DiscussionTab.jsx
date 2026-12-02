@@ -14,6 +14,7 @@ import {
 import { QAAttachmentInputPreview, QAAttachmentDisplay, QAImageLightboxModal } from "./QAAttachmentTools";
 import { validateQAFile, compressImageFile, formatFileSize } from "../../utils/qaCompression";
 import Toast from "../../views/plugin/Toast";
+import { useAvatarPreview } from "../Common/AvatarPreviewContext";
 
 /**
  * ✨ PILAR 5: Official Executive DPD RI Role Badges
@@ -175,6 +176,7 @@ const DiscussionTab = ({
     isCourseInstructorOrStaff,
 }) => {
     const currentUser = UserData();
+    const { getAvatarPreviewProps } = useAvatarPreview();
 
     const [replyAttachment, setReplyAttachment] = React.useState(null);
     const [isCompressingReplyAttachment, setIsCompressingReplyAttachment] = React.useState(false);
@@ -455,6 +457,15 @@ const DiscussionTab = ({
                                                 e.target.onerror = null;
                                                 e.target.src = "/images/placeholders/default-avatar.svg";
                                             }}
+                                            {...getAvatarPreviewProps({
+                                                imageUrl: selectedConversation.profile.image.startsWith("http")
+                                                    ? selectedConversation.profile.image
+                                                    : selectedConversation.profile.image.startsWith("/images/")
+                                                        ? selectedConversation.profile.image
+                                                        : getMediaUrl(selectedConversation.profile.image),
+                                                name: selectedConversation.profile?.full_name || "Pengguna",
+                                                role: selectedConversation.profile?.position_name || selectedConversation.profile?.organization_unit_name || "Peserta",
+                                            })}
                                         />
                                     ) : (
                                         <div className="forum-user-avatar-placeholder">
@@ -652,6 +663,15 @@ const DiscussionTab = ({
                                                                     e.target.onerror = null;
                                                                     e.target.src = "/images/placeholders/default-avatar.svg";
                                                                 }}
+                                                                {...getAvatarPreviewProps({
+                                                                    imageUrl: msg.profile.image.startsWith("http")
+                                                                        ? msg.profile.image
+                                                                        : msg.profile.image.startsWith("/images/")
+                                                                            ? msg.profile.image
+                                                                            : getMediaUrl(msg.profile.image),
+                                                                    name: msg.profile?.full_name || "Pengguna",
+                                                                    role: msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta",
+                                                                })}
                                                             />
                                                         ) : (
                                                             <div className="forum-user-avatar-placeholder">
@@ -1116,6 +1136,15 @@ const DiscussionTab = ({
                                                         e.target.onerror = null;
                                                         e.target.src = "/images/placeholders/default-avatar.svg";
                                                     }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: q.profile.image.startsWith("http")
+                                                            ? q.profile.image
+                                                            : q.profile.image.startsWith("/images/")
+                                                                ? q.profile.image
+                                                                : getMediaUrl(q.profile.image),
+                                                        name: q.profile?.full_name || "Pengguna",
+                                                        role: q.profile?.position_name || q.profile?.organization_unit_name || "Peserta",
+                                                    })}
                                                 />
                                             ) : (
                                                 <div className="avatar-compact-placeholder">

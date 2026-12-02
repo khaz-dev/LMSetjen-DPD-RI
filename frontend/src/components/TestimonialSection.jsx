@@ -2,6 +2,7 @@ import React, { useState, useEffect, memo } from "react";
 import apiInstance from "../utils/axios";
 import Toast from "../views/plugin/Toast";
 import BaseFooter from "../views/partials/BaseFooter";
+import { useAvatarPreview } from "./Common/AvatarPreviewContext";
 
 /**
  * Testimonial Section Component
@@ -9,6 +10,7 @@ import BaseFooter from "../views/partials/BaseFooter";
  * Sorted from highest (IV/e) to lowest (II/a)
  */
 function TestimonialSection() {
+  const { getAvatarPreviewProps } = useAvatarPreview();
   const [testimonials, setTestimonials] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -221,6 +223,11 @@ function TestimonialSection() {
                         onError={(e) => {
                           e.target.style.display = "none";
                         }}
+                        {...getAvatarPreviewProps({
+                          imageUrl: testimonial.image,
+                          name: testimonial.full_name,
+                          role: testimonial.position || (testimonial.role === "instructor" ? "Instruktur" : "Peserta"),
+                        })}
                       />
                     ) : (
                       <div 

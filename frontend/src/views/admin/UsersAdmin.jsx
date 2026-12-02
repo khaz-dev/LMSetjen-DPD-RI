@@ -22,6 +22,7 @@ import {
     INDONESIA_PROVINCES_AND_CITIES,
 } from "../../data/onboardingData";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import "./UsersAdmin.css";
 import "../../styles/PasswordInput.css";
 
@@ -50,6 +51,7 @@ const resolveUserAvatar = (user) => {
 };
 
 function UsersAdmin() {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [users, setUsers] = useState([]);
     const [filteredUsers, setFilteredUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -1345,6 +1347,12 @@ function UsersAdmin() {
                                                                                 e.currentTarget.nextElementSibling.style.display = 'inline-flex';
                                                                             }
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: avatarUrl,
+                                                                            name: user.full_name || user.username,
+                                                                            role: user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta"),
+                                                                            profileUrl: user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null,
+                                                                        })}
                                                                     />
                                                                 ) : null}
                                                                 <span 
@@ -1612,6 +1620,12 @@ function UsersAdmin() {
                                                                             e.currentTarget.nextElementSibling.style.display = 'inline-flex';
                                                                         }
                                                                     }}
+                                                                    {...getAvatarPreviewProps({
+                                                                        imageUrl: heroAvatarUrl,
+                                                                        name: selectedUser?.user_info?.full_name || selectedUser?.user_info?.username,
+                                                                        role: selectedUser?.user_info?.position_name || "Pengguna",
+                                                                        profileUrl: selectedUser?.user_info?.teacher_id ? `/instructor-profile/${selectedUser.user_info.teacher_id}/` : null,
+                                                                    })}
                                                                 />
                                                             ) : null}
                                                             <span 

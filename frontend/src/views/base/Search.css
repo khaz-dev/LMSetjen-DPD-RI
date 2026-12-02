@@ -732,6 +732,7 @@ input.search-input-field::placeholder {
     font-size: 0.8rem;
     font-weight: 500;
     color: #475569;
+    flex-shrink: 0;
     white-space: nowrap;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -1618,16 +1619,28 @@ input.search-input-field::placeholder {
     /* Mobile stuck mode */
     .search-compact-hero.is-stuck .search-hero-inner {
         flex-direction: column;
-        align-items: stretch;
-        gap: 0.25rem;
+        align-items: stretch !important;
+        justify-content: center !important;
+        gap: 0 !important;
     }
 
+    .search-compact-hero.is-stuck .search-hero-header,
     .search-compact-hero.is-stuck .search-hero-title {
         display: none !important;
     }
 
     .search-compact-hero.is-stuck .search-input-wrapper {
+        flex: 0 0 auto !important;
+        width: 100% !important;
         max-width: 100% !important;
+        margin: 0 !important;
+    }
+
+    .search-compact-hero.is-stuck input.search-input-field {
+        min-height: 38px !important;
+        height: 38px !important;
+        padding-top: 0.35rem !important;
+        padding-bottom: 0.35rem !important;
     }
 
     .search-hero-slot {

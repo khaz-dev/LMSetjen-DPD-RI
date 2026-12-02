@@ -3,9 +3,11 @@ import apiInstance from "../../utils/axios";
 import Toast from "../../views/plugin/Toast";
 import UserData from "../../views/plugin/UserData";
 import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../utils/constants";
+import { useAvatarPreview } from "../Common/AvatarPreviewContext";
 import "./LeaderboardTab.css";
 
 function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [leaderboardData, setLeaderboardData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -244,6 +246,11 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                                     alt={podium[1].full_name}
                                     className="podium-avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: podium[1].avatar ? getMediaUrl(podium[1].avatar) : null,
+                                        name: podium[1].full_name,
+                                        role: podium[1].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[1].full_name}>
@@ -264,6 +271,11 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                                     alt={podium[0].full_name}
                                     className="podium-avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: podium[0].avatar ? getMediaUrl(podium[0].avatar) : null,
+                                        name: podium[0].full_name,
+                                        role: podium[0].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[0].full_name}>
@@ -283,6 +295,11 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                                     alt={podium[2].full_name}
                                     className="podium-avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: podium[2].avatar ? getMediaUrl(podium[2].avatar) : null,
+                                        name: podium[2].full_name,
+                                        role: podium[2].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[2].full_name}>
@@ -380,6 +397,11 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                                                     alt={student.full_name}
                                                     className="student-table-avatar"
                                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: student.avatar ? getMediaUrl(student.avatar) : null,
+                                                        name: student.full_name,
+                                                        role: student.global_stats?.level_name || "Peserta",
+                                                    })}
                                                 />
                                                 <div>
                                                     <div className="student-name-bold">

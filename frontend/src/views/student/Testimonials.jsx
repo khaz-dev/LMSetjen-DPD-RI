@@ -12,6 +12,7 @@ import { useSidebarCollapse } from "./Partials/useSidebarCollapse";
 import { usePageCache } from "../../utils/usePageCache";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
 import SEO from "../../components/SEO";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import "./Testimonials.css";
 
 // Helper to safely extract string position/jabatan from profile object
@@ -51,6 +52,7 @@ const extractUnit = (p) => {
 };
 
 function Testimonials() {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const isCollapsed = useSidebarCollapse();
     const userData = UserData();
     const profileContext = useContext(ProfileContext);
@@ -318,6 +320,11 @@ function Testimonials() {
                                                                 onError={(e) => {
                                                                     e.target.style.display = 'none';
                                                                 }}
+                                                                {...getAvatarPreviewProps({
+                                                                    imageUrl: authorAvatar,
+                                                                    name: authorName,
+                                                                    role: authorRole || "Peserta",
+                                                                })}
                                                             />
                                                         ) : (
                                                             <div className="preview-avatar-fallback">

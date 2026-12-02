@@ -17,6 +17,7 @@ import Toast from "../plugin/Toast";
 import { useInstructorSidebarCollapse } from "./Partials/useInstructorSidebarCollapse";
 import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../utils/constants";
 import { usePageCache } from "../../utils/usePageCache"; // ✨ PHASE 11.12+: Fix page reload issue
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import {
     formatTimestamp,
     QAFormattingToolbar,
@@ -44,6 +45,7 @@ function QA() {
     // STATE MANAGEMENT
     // ============================
     const isCollapsed = useInstructorSidebarCollapse();
+    const { getAvatarPreviewProps } = useAvatarPreview();
 
     // Course-related states
     const [teacherCourses, setTeacherCourses] = useState([]);
@@ -1521,6 +1523,15 @@ function QA() {
                                                                                 e.target.style.display = "none";
                                                                                 if (e.target.nextSibling) e.target.nextSibling.style.display = "flex";
                                                                             }}
+                                                                            {...getAvatarPreviewProps({
+                                                                                imageUrl: q.profile?.image?.startsWith("http")
+                                                                                    ? q.profile.image
+                                                                                    : q.profile?.image?.startsWith("/images/")
+                                                                                        ? q.profile.image
+                                                                                        : getMediaUrl(q.profile?.image),
+                                                                                name: q.profile?.full_name || "Pengguna",
+                                                                                role: q.profile?.position_name || q.profile?.organization_unit_name || "Peserta",
+                                                                            })}
                                                                         />
                                                                     ) : null}
                                                                     <div
@@ -1737,6 +1748,15 @@ function QA() {
                                                                 e.target.style.display = "none";
                                                                 if (e.target.nextSibling) e.target.nextSibling.style.display = "flex";
                                                             }}
+                                                            {...getAvatarPreviewProps({
+                                                                imageUrl: selectedConversation.profile.image.startsWith("http")
+                                                                    ? selectedConversation.profile.image
+                                                                    : selectedConversation.profile.image.startsWith("/images/")
+                                                                        ? selectedConversation.profile.image
+                                                                        : getMediaUrl(selectedConversation.profile.image),
+                                                                name: selectedConversation.profile?.full_name || "Pengguna",
+                                                                role: selectedConversation.profile?.position_name || selectedConversation.profile?.organization_unit_name || "Penanya",
+                                                            })}
                                                         />
                                                     ) : null}
                                                     <div
@@ -1848,6 +1868,15 @@ function QA() {
                                                                                     e.target.style.display = "none";
                                                                                     if (e.target.nextSibling) e.target.nextSibling.style.display = "flex";
                                                                                 }}
+                                                                                {...getAvatarPreviewProps({
+                                                                                    imageUrl: msg.profile.image.startsWith("http")
+                                                                                        ? msg.profile.image
+                                                                                        : msg.profile.image.startsWith("/images/")
+                                                                                            ? msg.profile.image
+                                                                                            : getMediaUrl(msg.profile.image),
+                                                                                    name: msg.profile?.full_name || "Pengguna",
+                                                                                    role: msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta",
+                                                                                })}
                                                                             />
                                                                         ) : null}
                                                                         <div

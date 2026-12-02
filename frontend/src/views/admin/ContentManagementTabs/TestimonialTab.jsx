@@ -2,12 +2,14 @@ import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import Swal from 'sweetalert2';
 import apiInstance from '../../../utils/axios';
 import Toast from '../../plugin/Toast';
+import { useAvatarPreview } from '../../../components/Common/AvatarPreviewContext';
 
 /**
  * Redesigned Compact & Live Testimonial Curation Tab
  * Setjen DPD RI Learning Platform
  */
 function TestimonialTab({ onCountsUpdated }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [pendingTestimonials, setPendingTestimonials] = useState([]);
     const [approvedTestimonials, setApprovedTestimonials] = useState([]);
     const [activeSubTab, setActiveSubTab] = useState('pending'); // 'pending' | 'approved' | 'all'
@@ -868,6 +870,11 @@ function TestimonialTab({ onCountsUpdated }) {
                                                     e.target.style.display = 'none';
                                                     if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
                                                 }}
+                                                {...getAvatarPreviewProps({
+                                                    imageUrl: item.image,
+                                                    name: item.full_name,
+                                                    role: item.position || (item.role === 'instructor' ? 'Instruktur' : 'Peserta'),
+                                                })}
                                             />
                                         ) : null}
                                         <div

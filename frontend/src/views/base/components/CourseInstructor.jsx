@@ -2,10 +2,12 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { getImageUrl } from "../../../utils/courseUtils";
+import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 import "./CourseInstructor.css";
 
 const CourseInstructor = ({ teacher, courseCount = 0 }) => {
     const navigate = useNavigate();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     if (!teacher) return null;
 
     const handleContactClick = () => {
@@ -63,6 +65,12 @@ const CourseInstructor = ({ teacher, courseCount = 0 }) => {
                                     className="rounded-circle border shadow-xs"
                                     style={{ width: "52px", height: "52px", objectFit: "cover" }}
                                     onError={(e) => { e.target.src = '/images/placeholders/default-instructor.svg'; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: getImageUrl(teacher.image),
+                                        name: teacher.full_name,
+                                        role: teacher.expertise || "Instruktur",
+                                        profileUrl: teacher.id ? `/instructor-profile/${teacher.id}/` : null,
+                                    })}
                                 />
                                 <div
                                     className="position-absolute bottom-0 end-0 rounded-circle text-white d-flex align-items-center justify-content-center"

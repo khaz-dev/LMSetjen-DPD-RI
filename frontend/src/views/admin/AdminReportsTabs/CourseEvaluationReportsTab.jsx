@@ -4,6 +4,7 @@ import apiInstance from "../../../utils/axios";
 import Toast from "../../plugin/Toast";
 import { getImageUrl, calculateCourseJP } from "../../../utils/courseUtils";
 import logoSetjenDPD from "../../../assets/logo/logo-setjen-dpd.png";
+import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 import "./CourseEvaluationReportsTab.css";
 
 const getCourseJP = (c) => {
@@ -87,6 +88,7 @@ export const getCourseHealth = (c) => {
  *   - Grouped Quick Actions: [Audit Evaluasi & Ujian], [Moderasi Edit], [Pratinjau]
  */
 function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [courses, setCourses] = useState([]);
     const [stats, setStats] = useState({
         total_courses: 0,
@@ -1288,7 +1290,15 @@ function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                                                 <div className="d-flex align-items-center gap-2">
                                                                     <div className="review-avatar-circle">
                                                                         {rev.avatar ? (
-                                                                            <img src={rev.avatar} alt={rev.full_name} />
+                                                                            <img
+                                                                                src={rev.avatar}
+                                                                                alt={rev.full_name}
+                                                                                {...getAvatarPreviewProps({
+                                                                                    imageUrl: rev.avatar,
+                                                                                    name: rev.full_name || "Pegawai Setjen DPD RI",
+                                                                                    role: "Pegawai Setjen DPD RI",
+                                                                                })}
+                                                                            />
                                                                         ) : (
                                                                             <span>{(rev.full_name || "P")[0].toUpperCase()}</span>
                                                                         )}

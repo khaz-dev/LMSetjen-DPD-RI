@@ -4,6 +4,7 @@ import BaseHeader from "../partials/BaseHeader";
 import Footer from "../partials/Footer";
 import useAxios from "../../utils/useAxios";
 import { getImageUrl, getLevelText } from "../../utils/courseUtils";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import { SkeletonInstructorProfile } from "../../components/skeletons/InstructorSkeletons";
 import Swal from "sweetalert2";
 import "./InstructorProfilePage.css";
@@ -23,6 +24,7 @@ const getProficiencyLabel = (level) => {
 
 function InstructorProfilePage() {
     const { teacher_id } = useParams();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [teacher, setTeacher] = useState(null);
@@ -267,6 +269,11 @@ function InstructorProfilePage() {
                                     onError={(e) => {
                                         e.target.src = '/images/placeholders/default-instructor.svg';
                                     }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: getImageUrl(teacher.image),
+                                        name: teacher.full_name,
+                                        role: teacher.expertise || "Instruktur",
+                                    })}
                                 />
                                 <div className="instructor-verified-badge" title="Instruktur Terverifikasi DPD RI">
                                     <i className="fas fa-check"></i>
@@ -645,6 +652,11 @@ function InstructorProfilePage() {
                                                                         src={review.user.image}
                                                                         alt={review.user.full_name}
                                                                         onError={(e) => { e.target.src = '/images/placeholders/default-user.svg'; }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: review.user.image,
+                                                                            name: review.user.full_name || "Peserta Diklat",
+                                                                            role: "Peserta",
+                                                                        })}
                                                                     />
                                                                 ) : (
                                                                     <i className="fas fa-user"></i>

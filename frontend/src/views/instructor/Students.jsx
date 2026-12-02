@@ -12,12 +12,14 @@ import { useInstructorSidebarCollapse } from "./Partials/useInstructorSidebarCol
 import { getMediaUrl } from "../../utils/constants";
 import { usePageCache } from "../../utils/usePageCache";
 import Toast from "../plugin/Toast";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 
 // Import Students specific styles
 import "./Students.css";
 
 function Students() {
     const isCollapsed = useInstructorSidebarCollapse();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedCourse, setSelectedCourse] = useState("all");
     const [sortBy, setSortBy] = useState("newest");
@@ -598,6 +600,11 @@ function Students() {
                                                                 onError={(e) => {
                                                                     e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(studentName)}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                                 }}
+                                                                {...getAvatarPreviewProps({
+                                                                    imageUrl: studentAvatar,
+                                                                    name: studentName,
+                                                                    role: student.position_name || student.organization_unit_name || "Peserta",
+                                                                })}
                                                             />
                                                         </div>
 
@@ -689,6 +696,11 @@ function Students() {
                                                                         onError={(e) => {
                                                                             e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(studentName)}&size=80&background=0f766e&color=ffffff&bold=true`;
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: studentAvatar,
+                                                                            name: studentName,
+                                                                            role: student.position_name || student.organization_unit_name || "Peserta",
+                                                                        })}
                                                                     />
                                                                     <div className="table-student-info">
                                                                         <div className="table-student-name" title={studentName}>
@@ -899,6 +911,11 @@ function Students() {
                                                     onError={(e) => {
                                                         e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(getStudentName(selectedStudent))}&size=96&background=0f766e&color=ffffff&bold=true`;
                                                     }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: getStudentImage(selectedStudent),
+                                                        name: getStudentName(selectedStudent),
+                                                        role: selectedStudent.position_name || selectedStudent.organization_unit_name || "Peserta",
+                                                    })}
                                                 />
                                                 <div className="modal-profile-info flex-grow-1">
                                                     <h4 className="modal-profile-name mb-1">

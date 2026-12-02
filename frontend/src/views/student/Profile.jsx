@@ -23,6 +23,7 @@ import { ProfileContext } from "../plugin/Context";
 import { useRoles } from "../../utils/useRoles";
 import { useSidebarCollapse } from "./Partials/useSidebarCollapse";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import mantaHappyWebp from "../../assets/avatar/manta-happy.webp";
 import "./Profile.css";
 
@@ -168,6 +169,7 @@ const getCroppedImage = (image, crop, fileName) => {
 
 function Profile() {
     const navigate = useNavigate();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     // Contexts & Hooks
     const profileContext = useContext(ProfileContext);
     const [profile, setProfile] = profileContext || [null, () => { }];
@@ -826,6 +828,11 @@ function Profile() {
                                                         e.target.style.display = "none";
                                                         setUiState((prev) => ({ ...prev, imagePreview: "" }));
                                                     }}
+                                                    {...getAvatarPreviewProps({
+                                                        imageUrl: uiState.imagePreview,
+                                                        name: profileData.full_name || "Peserta",
+                                                        role: profileData.position_name || profileData.profession || "Peserta",
+                                                    })}
                                                 />
                                             ) : (
                                                 <div className="profile-avatar-placeholder">

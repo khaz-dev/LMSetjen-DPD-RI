@@ -10,6 +10,7 @@ import { getImageUrl, getLevelText } from "../../utils/courseUtils";
 import { getCourseHealth } from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import KirkpatrickAnalyticsView from "../../components/CourseDetail/KirkpatrickAnalyticsView";
 import KirkpatrickLevel2AnalyticsView from "../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import "./AdminCourseEvaluation.css";
 
 /**
@@ -26,6 +27,7 @@ import "./AdminCourseEvaluation.css";
 function AdminCourseEvaluation() {
     const { course_id } = useParams();
     const navigate = useNavigate();
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const location = useLocation();
 
     // Smart return navigation (defaults to Course Evaluations if not accessed from another source)
@@ -1127,6 +1129,11 @@ function AdminCourseEvaluation() {
                                                                             onError={(e) => {
                                                                                 e.target.src = "/images/placeholders/default-avatar.svg";
                                                                             }}
+                                                                            {...getAvatarPreviewProps({
+                                                                                imageUrl: s.avatar,
+                                                                                name: s.full_name || s.username,
+                                                                                role: uInfo.jabatan || "Pegawai Setjen DPD RI",
+                                                                            })}
                                                                         />
                                                                         <div>
                                                                             <div className="ace-user-name">{s.full_name || s.username}</div>
@@ -1471,6 +1478,11 @@ function AdminCourseEvaluation() {
                                                                         onError={(e) => {
                                                                             e.target.src = "/images/placeholders/default-avatar.svg";
                                                                         }}
+                                                                        {...getAvatarPreviewProps({
+                                                                            imageUrl: rev.avatar,
+                                                                            name: rev.full_name || "Pegawai DPD RI",
+                                                                            role: "Pegawai DPD RI",
+                                                                        })}
                                                                     />
                                                                     <div>
                                                                         <div className="ace-rc-author-name">{rev.full_name || "Pegawai DPD RI"}</div>

@@ -11,6 +11,7 @@ import { DEFAULT_IMAGE_URL, DEFAULT_AVATAR_URL, getMediaUrl, getApiUrl } from ".
 import PptxRenderer from "../../components/Common/PptxRenderer";
 import PdfRenderer from "../../components/Common/PdfRenderer";
 import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
+import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import "./AdminCourseReviewDetail.css";
 
 /**
@@ -214,6 +215,7 @@ const getPlatformStatusInfo = (status, rejectionReason = null) => {
 };
 
 function AdminCourseReviewDetail() {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const { course_id } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
@@ -904,6 +906,12 @@ function AdminCourseReviewDetail() {
                                             onError={(e) => {
                                                 e.target.src = DEFAULT_AVATAR_URL;
                                             }}
+                                            {...getAvatarPreviewProps({
+                                                imageUrl: teacherImage,
+                                                name: teacherName,
+                                                role: "Instruktur",
+                                                profileUrl: course?.teacher?.id ? `/instructor-profile/${course.teacher.id}/` : null,
+                                            })}
                                         />
                                         <div>
                                             <span className="text-muted small d-block" style={{ fontSize: "0.75rem", lineHeight: 1 }}>Instruktur</span>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Swal from "sweetalert2";
 import apiInstance from "../../../utils/axios";
 import Toast from "../../plugin/Toast";
+import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 
 /**
  * Enterprise-Grade Instructor Requests Tab
@@ -16,6 +17,7 @@ import Toast from "../../plugin/Toast";
  * - Real-time KPI Sync & Keyboard Shortcuts (Escape to Close)
  */
 function InstructorRequestsTab({ onCountsUpdated }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [requests, setRequests] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filterStatus, setFilterStatus] = useState("PENDING"); // 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'
@@ -853,6 +855,11 @@ function InstructorRequestsTab({ onCountsUpdated }) {
                                                     e.target.style.display = "none";
                                                     if (e.target.nextSibling) e.target.nextSibling.style.display = "flex";
                                                 }}
+                                                {...getAvatarPreviewProps({
+                                                    imageUrl: request.user_image,
+                                                    name: request.user_name,
+                                                    role: request.expertise || "Calon Instruktur",
+                                                })}
                                             />
                                         ) : null}
                                         <div
@@ -1268,6 +1275,11 @@ function InstructorRequestsTab({ onCountsUpdated }) {
                                                     e.target.style.display = "none";
                                                     if (e.target.nextSibling) e.target.nextSibling.style.display = "flex";
                                                 }}
+                                                {...getAvatarPreviewProps({
+                                                    imageUrl: previewRequest.user_image,
+                                                    name: previewRequest.user_name,
+                                                    role: previewRequest.expertise || "Calon Instruktur",
+                                                })}
                                             />
                                         ) : null}
                                         <div

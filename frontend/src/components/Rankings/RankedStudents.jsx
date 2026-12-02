@@ -9,9 +9,11 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import apiInstance from '../../utils/axios';
 import Toast from '../../views/plugin/Toast';
+import { useAvatarPreview } from '../Common/AvatarPreviewContext';
 import './Rankings.css';
 
 const RankedStudents = ({ maxResults = 5 }) => {
+  const { getAvatarPreviewProps } = useAvatarPreview();
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [period, setPeriod] = useState('lifetime');
@@ -217,6 +219,11 @@ const RankedStudents = ({ maxResults = 5 }) => {
                       width="42"
                       height="42"
                       onError={() => handleImageError(student.id)}
+                      {...getAvatarPreviewProps({
+                        imageUrl: student.image,
+                        name: student.full_name,
+                        role: student.position_name || student.organization_unit_name || 'Peserta LMS',
+                      })}
                     />
                   ) : (
                     <div className="ranking-avatar rounded-circle avatar-placeholder student-accent">
@@ -343,6 +350,11 @@ const RankedStudents = ({ maxResults = 5 }) => {
                     width="48"
                     height="48"
                     style={{ objectFit: 'cover' }}
+                    {...getAvatarPreviewProps({
+                      imageUrl: selectedStudent?.image,
+                      name: selectedStudent?.full_name,
+                      role: selectedStudent?.position_name || selectedStudent?.organization_unit_name || 'Peserta LMS',
+                    })}
                   />
                   <div>
                     <h6 className="fw-bold mb-0 text-dark">{selectedStudent?.full_name}</h6>

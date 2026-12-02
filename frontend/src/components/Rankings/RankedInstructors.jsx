@@ -8,9 +8,11 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import apiInstance from '../../utils/axios';
 import Toast from '../../views/plugin/Toast';
+import { useAvatarPreview } from '../Common/AvatarPreviewContext';
 import './Rankings.css';
 
 const RankedInstructors = ({ maxResults = 5 }) => {
+  const { getAvatarPreviewProps } = useAvatarPreview();
   const [instructors, setInstructors] = useState([]);
   const [loading, setLoading] = useState(false);
   const [period, setPeriod] = useState('lifetime');
@@ -215,6 +217,12 @@ const RankedInstructors = ({ maxResults = 5 }) => {
                       width="42"
                       height="42"
                       onError={() => handleImageError(instructor.id)}
+                      {...getAvatarPreviewProps({
+                        imageUrl: instructor.image,
+                        name: instructor.full_name,
+                        role: instructor.position_name || 'Instruktur LMS',
+                        profileUrl: instructor.teacher_id ? `/instructor-profile/${instructor.teacher_id}/` : null,
+                      })}
                     />
                   ) : (
                     <div className="ranking-avatar rounded-circle avatar-placeholder instructor-accent">
@@ -325,6 +333,12 @@ const RankedInstructors = ({ maxResults = 5 }) => {
                     width="48"
                     height="48"
                     style={{ objectFit: 'cover' }}
+                    {...getAvatarPreviewProps({
+                      imageUrl: selectedInstructor?.image,
+                      name: selectedInstructor?.full_name,
+                      role: selectedInstructor?.position_name || 'Instruktur LMS',
+                      profileUrl: selectedInstructor?.teacher_id ? `/instructor-profile/${selectedInstructor.teacher_id}/` : null,
+                    })}
                   />
                   <div>
                     <h6 className="fw-bold mb-0 text-dark">{selectedInstructor?.full_name}</h6>

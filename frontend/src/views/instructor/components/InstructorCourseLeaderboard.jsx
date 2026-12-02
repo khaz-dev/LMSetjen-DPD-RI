@@ -7,9 +7,11 @@ import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../../utils/constants";
 import logoSetjenDPD from "../../../assets/logo/logo-setjen-dpd.png";
 import KirkpatrickAnalyticsView from "../../../components/CourseDetail/KirkpatrickAnalyticsView";
 import KirkpatrickLevel2AnalyticsView from "../../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
+import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 import "./InstructorCourseLeaderboard.css";
 
 function InstructorCourseLeaderboard({ courseId, courseTitle }) {
+    const { getAvatarPreviewProps } = useAvatarPreview();
     const [leaderboardData, setLeaderboardData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -507,6 +509,11 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                     alt={leaderboardData.podium[1].full_name}
                                     className="avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: leaderboardData.podium[1].avatar ? getMediaUrl(leaderboardData.podium[1].avatar) : null,
+                                        name: leaderboardData.podium[1].full_name,
+                                        role: leaderboardData.podium[1].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                                 <div className="icl-podium-name" title={leaderboardData.podium[1].full_name}>
                                     {leaderboardData.podium[1].full_name}
@@ -524,6 +531,11 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                     alt={leaderboardData.podium[0].full_name}
                                     className="avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: leaderboardData.podium[0].avatar ? getMediaUrl(leaderboardData.podium[0].avatar) : null,
+                                        name: leaderboardData.podium[0].full_name,
+                                        role: leaderboardData.podium[0].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                                 <div className="icl-podium-name" title={leaderboardData.podium[0].full_name}>
                                     {leaderboardData.podium[0].full_name}
@@ -541,6 +553,11 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                     alt={leaderboardData.podium[2].full_name}
                                     className="avatar"
                                     onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                    {...getAvatarPreviewProps({
+                                        imageUrl: leaderboardData.podium[2].avatar ? getMediaUrl(leaderboardData.podium[2].avatar) : null,
+                                        name: leaderboardData.podium[2].full_name,
+                                        role: leaderboardData.podium[2].global_stats?.level_name || "Peserta",
+                                    })}
                                 />
                                 <div className="icl-podium-name" title={leaderboardData.podium[2].full_name}>
                                     {leaderboardData.podium[2].full_name}
@@ -747,6 +764,11 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                                             alt={rev.full_name}
                                                             className="icl-student-avatar"
                                                             onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                                            {...getAvatarPreviewProps({
+                                                                imageUrl: rev.avatar ? getMediaUrl(rev.avatar) : null,
+                                                                name: rev.full_name,
+                                                                role: "Peserta Terverifikasi",
+                                                            })}
                                                         />
                                                         <div>
                                                             <div className="fw-bold text-slate-800">{rev.full_name}</div>
@@ -828,6 +850,11 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                                             alt={student.full_name}
                                                             className="icl-student-avatar"
                                                             onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
+                                                            {...getAvatarPreviewProps({
+                                                                imageUrl: student.avatar ? getMediaUrl(student.avatar) : null,
+                                                                name: student.full_name,
+                                                                role: student.global_stats?.level_name || "Peserta",
+                                                            })}
                                                         />
                                                         <div>
                                                             <div className="fw-bold text-slate-800">

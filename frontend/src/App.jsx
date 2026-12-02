@@ -11,6 +11,7 @@ import UserData from "./views/plugin/UserData";
 
 // Import theme provider
 import ThemeProvider from "./components/ThemeProvider";
+import { AvatarPreviewProvider } from "./components/Common/AvatarPreviewContext";
 
 // ✨ PHASE 11.1: Import Feedback Floating Button
 import FeedbackFloatingButton from "./components/Feedback/FeedbackFloatingButton";
@@ -289,6 +290,7 @@ function App() {
                     <RolesContext.Provider value={rolesContextValue}>
                     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                         <ThemeProvider>
+                        <AvatarPreviewProvider>
                         <MainWrapper>
                             <Suspense fallback={<LoadingFallback />}>
                                 <Routes>
@@ -813,6 +815,7 @@ function App() {
                     <FeedbackFloatingButton />
                     {/* ✨ Asisten AI LMS Setjen DPD RI - Avatar Manta di pojok kiri bawah */}
                     <SiMantaAvatar />
+                        </AvatarPreviewProvider>
                 </ThemeProvider>
             </BrowserRouter>
             </RolesContext.Provider>
