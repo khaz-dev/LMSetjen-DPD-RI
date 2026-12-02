@@ -158,7 +158,10 @@ const CourseFAQ = () => {
                             Masih memiliki pertanyaan seputar modul pembelajaran ini?
                         </span>
                     </div>
-                    <span className="badge bg-teal text-white fw-medium py-1 px-3 rounded-pill small" style={{ background: "#0d9488", fontSize: "0.75rem" }}>
+                    <span
+                        className="badge bg-teal text-white fw-medium py-1 px-3 rounded-pill small text-wrap"
+                        style={{ background: "#0d9488", fontSize: "0.75rem", maxWidth: "100%", lineHeight: 1.35 }}
+                    >
                         Bagian Pengembangan Sumber Daya Manusia
                     </span>
                 </div>

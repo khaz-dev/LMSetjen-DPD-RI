@@ -764,10 +764,23 @@ body:has(.course-detail)::after {
     z-index: 1050 !important;
 }
 
-@media (max-width: 420px) {
-    .course-tab-scroll .nav-link,
-    .course-tab-scroll button {
-        flex-shrink: 0;
-        white-space: nowrap;
+.course-tab-scroll .nav-link,
+.course-tab-scroll button,
+.course-tab-scroll .course-tab-btn {
+    flex-shrink: 0 !important;
+    white-space: nowrap;
+}
+
+.btn.btn-xs {
+    min-height: 28px !important;
+    padding: 0.25rem 0.65rem !important;
+}
+
+@media (max-width: 575.98px) {
+    .curriculum-item-title {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        word-break: break-word;
     }
 }

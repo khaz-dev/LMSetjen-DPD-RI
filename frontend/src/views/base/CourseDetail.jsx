@@ -739,11 +739,11 @@ function CourseDetail() {
                                                             return (
                                                                 <div
                                                                     key={item.variant_item_id || itemIndex}
-                                                                    className={`p-3 px-3 d-flex align-items-center justify-content-between gap-3 transition-all ${itemIndex < items.length - 1 ? 'border-bottom' : ''
+                                                                    className={`p-3 px-3 d-flex flex-wrap flex-sm-nowrap align-items-center justify-content-between gap-2 gap-sm-3 transition-all ${itemIndex < items.length - 1 ? 'border-bottom' : ''
                                                                         }`}
                                                                     style={{ fontSize: "0.84rem" }}
                                                                 >
-                                                                    <div className="d-flex align-items-center gap-2 text-dark min-w-0">
+                                                                    <div className="d-flex align-items-center gap-2 text-dark min-w-0 flex-grow-1" style={{ maxWidth: "100%" }}>
                                                                         <div
                                                                             className="rounded-2 d-flex align-items-center justify-content-center flex-shrink-0"
                                                                             style={{
@@ -798,15 +798,15 @@ function CourseDetail() {
                                                                                 }}
                                                                             ></i>
                                                                         </div>
-                                                                        <div className="min-w-0">
-                                                                            <span className="fw-semibold text-dark text-truncate d-block" style={{ fontSize: "0.85rem" }}>
+                                                                        <div className="min-w-0 flex-grow-1">
+                                                                            <span className="fw-semibold text-dark text-truncate d-block curriculum-item-title" style={{ fontSize: "0.85rem" }}>
                                                                                 {item.title}
                                                                             </span>
                                                                         </div>
                                                                     </div>
 
                                                                     {/* Right Badges & Actions */}
-                                                                    <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                                                                    <div className="d-flex align-items-center gap-2 flex-wrap flex-sm-nowrap">
                                                                         {isPreTest ? (
                                                                             <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style={{ fontSize: "0.74rem" }}>
                                                                                 <i className="fas fa-clipboard-check me-1"></i>Pre-Test
