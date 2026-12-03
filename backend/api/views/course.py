@@ -309,6 +309,8 @@ class CourseCreateAPIView(APIView):
             target_audience = request.data.get("target_audience", "internal")
             if target_audience == "pegawai":
                 target_audience = "internal"
+            elif target_audience == "public":
+                target_audience = "umum"
             category = request.data.get("category")
 
             print(f"=== Course Creation Debug ===")
@@ -688,9 +690,12 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
             if 'language' in mutable_data and str(mutable_data['language']).strip() in ['undefined', 'null', 'NaN']:
                 del mutable_data['language']
 
-            # Normalize legacy 'pegawai' target_audience to 'internal'
-            if 'target_audience' in mutable_data and mutable_data['target_audience'] == 'pegawai':
-                mutable_data['target_audience'] = 'internal'
+            # Normalize legacy target_audience values
+            if 'target_audience' in mutable_data:
+                if mutable_data['target_audience'] == 'pegawai':
+                    mutable_data['target_audience'] = 'internal'
+                elif mutable_data['target_audience'] == 'public':
+                    mutable_data['target_audience'] = 'umum'
 
             # Allow partial updates for PATCH requests
             is_partial = request.method == 'PATCH' or kwargs.get('partial', True)

@@ -225,7 +225,7 @@ export const useCourseSubmit = () => {
             const writableFields = [
                 'category', 'file', 'image', 'title', 'description', 'level',
                 'platform_status', 'teacher_course_status', 'featured', 'intro_video_source', 'tags',
-                'target_audience', 'course_type'
+                'target_audience', 'course_type', 'total_jam_pelatihan'
             ];
 
             const formattedData = {};
@@ -237,9 +237,11 @@ export const useCourseSubmit = () => {
                 }
             });
 
-            // Normalize legacy 'pegawai' target_audience to 'internal'
+            // Normalize legacy target_audience values
             if (formattedData.target_audience === 'pegawai') {
                 formattedData.target_audience = 'internal';
+            } else if (formattedData.target_audience === 'public') {
+                formattedData.target_audience = 'umum';
             }
 
             // Ensure total_jam_pelatihan is sanitized

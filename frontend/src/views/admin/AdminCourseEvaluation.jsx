@@ -1289,235 +1289,235 @@ function AdminCourseEvaluation() {
                                     {evalSubTab === "reviews" && (
                                         <>
                                             {/* 1. Compact Executive CSAT & Quality Metrics Hero Grid */}
-                                    <div className="ace-eval-hero-grid">
-                                        {/* Card A: CSAT & Overall Score */}
-                                        <div className="ace-eval-card ace-eval-csat-card">
-                                            <div className="ace-eval-csat-badge">
-                                                <i className="fas fa-check-double me-1"></i>
-                                                Indeks Kepuasan: {evaluation.satisfaction_rate || 96}% (Sangat Puas)
-                                            </div>
-                                            <div className="ace-eval-csat-score">
-                                                {evaluation.average_rating ? Number(evaluation.average_rating).toFixed(1) : "5.0"}
-                                                <span>/5.0</span>
-                                            </div>
-                                            <div className="ace-eval-stars">
-                                                {[1, 2, 3, 4, 5].map((star) => (
-                                                    <i
-                                                        key={star}
-                                                        className={`${star <= Math.round(evaluation.average_rating || 5) ? "fas" : "far"} fa-star`}
-                                                    ></i>
-                                                ))}
-                                            </div>
-                                            <div className="ace-eval-csat-sub">
-                                                Survei Umpan Balik Peserta • <strong>{evaluation.total_reviews || 0} Pegawai Menilai</strong>
-                                            </div>
-                                        </div>
-
-                                        {/* Card B: Compact Horizontal Star Distribution */}
-                                        <div className="ace-eval-card">
-                                            <div className="ace-eval-card-title">
-                                                <i className="fas fa-chart-simple text-amber-500"></i>
-                                                <span>Distribusi Rating Bintang</span>
-                                            </div>
-                                            <div className="ace-stars-dist-list">
-                                                {[5, 4, 3, 2, 1].map((rating) => {
-                                                    const count = evaluation.rating_distribution?.[rating] || 0;
-                                                    const total = evaluation.total_reviews || 1;
-                                                    const pct = Math.round((count / total) * 100);
-                                                    return (
-                                                        <div key={rating} className="ace-star-row">
-                                                            <div className="ace-star-lbl">
-                                                                <span>{rating}</span>
-                                                                <i className="fas fa-star text-warning" style={{ fontSize: "0.7rem" }}></i>
-                                                            </div>
-                                                            <div className="ace-star-progress">
-                                                                <div
-                                                                    className="ace-star-progress-bar"
-                                                                    style={{ width: `${pct}%` }}
-                                                                ></div>
-                                                            </div>
-                                                            <div className="ace-star-stat">
-                                                                {count} ({pct}%)
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-
-                                        {/* Card C: Relevance to Setjen DPD RI Work & Mandate */}
-                                        <div className="ace-eval-card">
-                                            <div className="ace-eval-card-title">
-                                                <i className="fas fa-landmark text-teal"></i>
-                                                <span>Standar Penilaian Penyelenggaraan Diklat</span>
-                                            </div>
-                                            <div className="ace-eval-params-list">
-                                                <div className="ace-param-item">
-                                                    <div className="ace-param-top">
-                                                        <span className="ace-param-lbl">
-                                                            <i className="fas fa-bullseye text-teal"></i> Relevansi dengan Tugas & Fungsi Kedewanan
-                                                        </span>
-                                                        <span className="ace-param-val">98%</span>
+                                            <div className="ace-eval-hero-grid">
+                                                {/* Card A: CSAT & Overall Score */}
+                                                <div className="ace-eval-card ace-eval-csat-card">
+                                                    <div className="ace-eval-csat-badge">
+                                                        <i className="fas fa-check-double me-1"></i>
+                                                        Indeks Kepuasan: {evaluation.satisfaction_rate || 96}% (Sangat Puas)
                                                     </div>
-                                                    <div className="ace-param-bar">
-                                                        <div className="ace-param-bar-fill" style={{ width: "98%" }}></div>
+                                                    <div className="ace-eval-csat-score">
+                                                        {evaluation.average_rating ? Number(evaluation.average_rating).toFixed(1) : "5.0"}
+                                                        <span>/5.0</span>
+                                                    </div>
+                                                    <div className="ace-eval-stars">
+                                                        {[1, 2, 3, 4, 5].map((star) => (
+                                                            <i
+                                                                key={star}
+                                                                className={`${star <= Math.round(evaluation.average_rating || 5) ? "fas" : "far"} fa-star`}
+                                                            ></i>
+                                                        ))}
+                                                    </div>
+                                                    <div className="ace-eval-csat-sub">
+                                                        Survei Umpan Balik Peserta • <strong>{evaluation.total_reviews || 0} Pegawai Menilai</strong>
                                                     </div>
                                                 </div>
 
-                                                <div className="ace-param-item">
-                                                    <div className="ace-param-top">
-                                                        <span className="ace-param-lbl">
-                                                            <i className="fas fa-person-chalkboard text-teal"></i> Kompetensi Instruktur & Kualitas Modul
-                                                        </span>
-                                                        <span className="ace-param-val">96%</span>
+                                                {/* Card B: Compact Horizontal Star Distribution */}
+                                                <div className="ace-eval-card">
+                                                    <div className="ace-eval-card-title">
+                                                        <i className="fas fa-chart-simple text-amber-500"></i>
+                                                        <span>Distribusi Rating Bintang</span>
                                                     </div>
-                                                    <div className="ace-param-bar">
-                                                        <div className="ace-param-bar-fill" style={{ width: "96%" }}></div>
-                                                    </div>
-                                                </div>
-
-                                                <div className="ace-param-item">
-                                                    <div className="ace-param-top">
-                                                        <span className="ace-param-lbl">
-                                                            <i className="fas fa-thumbs-up text-teal"></i> Rekomendasi Pelatihan bagi Pegawai Lain
-                                                        </span>
-                                                        <span className="ace-param-val">97%</span>
-                                                    </div>
-                                                    <div className="ace-param-bar">
-                                                        <div className="ace-param-bar-fill" style={{ width: "97%" }}></div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* 2. Feedback Feed Section */}
-                                    <div className="ace-review-feed-section">
-                                        <div className="ace-review-feed-header">
-                                            <h6 className="ace-rfh-title">
-                                                <i className="fas fa-comments text-teal"></i>
-                                                <span>Umpan Balik & Masukan Pegawai ({filteredReviews.length})</span>
-                                            </h6>
-
-                                            <div className="d-flex align-items-center gap-2">
-                                                {/* Filter pills */}
-                                                <div className="ace-rfh-filter-pills">
-                                                    <button
-                                                        type="button"
-                                                        className={`ace-rfh-pill ${reviewRatingFilter === "all" ? "active" : ""}`}
-                                                        onClick={() => setReviewRatingFilter("all")}
-                                                    >
-                                                        Semua
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className={`ace-rfh-pill ${reviewRatingFilter === "5" ? "active" : ""}`}
-                                                        onClick={() => setReviewRatingFilter("5")}
-                                                    >
-                                                        5 Bintang
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className={`ace-rfh-pill ${reviewRatingFilter === "4" ? "active" : ""}`}
-                                                        onClick={() => setReviewRatingFilter("4")}
-                                                    >
-                                                        4 Bintang
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className={`ace-rfh-pill ${reviewRatingFilter === "below4" ? "active" : ""}`}
-                                                        onClick={() => setReviewRatingFilter("below4")}
-                                                    >
-                                                        &lt; 4 Bintang
-                                                    </button>
-                                                </div>
-
-                                                {/* Quick Search in reviews */}
-                                                <div className="ace-search-input-wrapper" style={{ maxWidth: "220px", minWidth: "160px" }}>
-                                                    <i className="fas fa-search ace-search-icon"></i>
-                                                    <input
-                                                        type="text"
-                                                        className="ace-search-input py-1"
-                                                        style={{ fontSize: "0.775rem" }}
-                                                        placeholder="Cari ulasan..."
-                                                        value={reviewSearch}
-                                                        onChange={(e) => setReviewSearch(e.target.value)}
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Reviews Cards Feed */}
-                                        {filteredReviews.length === 0 ? (
-                                            <div className="ace-empty-feedback-card">
-                                                <div className="ace-empty-fb-icon">
-                                                    <i className="fas fa-comment-dots"></i>
-                                                </div>
-                                                <div className="fw-semibold text-dark">
-                                                    {evaluation.reviews?.length > 0
-                                                        ? "Tidak ada ulasan sesuai filter yang dipilih"
-                                                        : "Belum Ada Masukan atau Ulasan Pegawai"}
-                                                </div>
-                                                <div className="small text-muted" style={{ maxWidth: "460px" }}>
-                                                    {evaluation.reviews?.length > 0
-                                                        ? "Coba atur ulang filter bintang atau kata kunci pencarian Anda."
-                                                        : "Kuesioner evaluasi kepuasan peserta diklat diisi secara langsung oleh pegawai setelah menyelesaikan Post-Test pelatihan ini."}
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className="ace-review-feed-grid">
-                                                {filteredReviews.map((rev) => (
-                                                    <div key={rev.id} className="ace-review-card">
-                                                        <div>
-                                                            <div className="ace-review-card-head">
-                                                                <div className="ace-rc-author">
-                                                                    <img
-                                                                        src={rev.avatar || "/images/placeholders/default-avatar.svg"}
-                                                                        alt={rev.full_name}
-                                                                        className="ace-rc-avatar"
-                                                                        onError={(e) => {
-                                                                            e.target.src = "/images/placeholders/default-avatar.svg";
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: rev.avatar,
-                                                                            name: rev.full_name || "Pegawai DPD RI",
-                                                                            role: "Pegawai DPD RI",
-                                                                        })}
-                                                                    />
-                                                                    <div>
-                                                                        <div className="ace-rc-author-name">{rev.full_name || "Pegawai DPD RI"}</div>
-                                                                        <div className="ace-rc-date">
-                                                                            <i className="far fa-calendar-alt me-1"></i>{rev.date || "-"}
-                                                                        </div>
+                                                    <div className="ace-stars-dist-list">
+                                                        {[5, 4, 3, 2, 1].map((rating) => {
+                                                            const count = evaluation.rating_distribution?.[rating] || 0;
+                                                            const total = evaluation.total_reviews || 1;
+                                                            const pct = Math.round((count / total) * 100);
+                                                            return (
+                                                                <div key={rating} className="ace-star-row">
+                                                                    <div className="ace-star-lbl">
+                                                                        <span>{rating}</span>
+                                                                        <i className="fas fa-star text-warning" style={{ fontSize: "0.7rem" }}></i>
+                                                                    </div>
+                                                                    <div className="ace-star-progress">
+                                                                        <div
+                                                                            className="ace-star-progress-bar"
+                                                                            style={{ width: `${pct}%` }}
+                                                                        ></div>
+                                                                    </div>
+                                                                    <div className="ace-star-stat">
+                                                                        {count} ({pct}%)
                                                                     </div>
                                                                 </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
 
-                                                                <div className="ace-rc-stars">
-                                                                    {[1, 2, 3, 4, 5].map((s) => (
-                                                                        <i
-                                                                            key={s}
-                                                                            className={`${s <= (rev.rating || 5) ? "fas" : "far"} fa-star`}
-                                                                        ></i>
-                                                                    ))}
-                                                                </div>
+                                                {/* Card C: Relevance to Setjen DPD RI Work & Mandate */}
+                                                <div className="ace-eval-card">
+                                                    <div className="ace-eval-card-title">
+                                                        <i className="fas fa-landmark text-teal"></i>
+                                                        <span>Standar Penilaian Penyelenggaraan Diklat</span>
+                                                    </div>
+                                                    <div className="ace-eval-params-list">
+                                                        <div className="ace-param-item">
+                                                            <div className="ace-param-top">
+                                                                <span className="ace-param-lbl">
+                                                                    <i className="fas fa-bullseye text-teal"></i> Relevansi dengan Tugas & Fungsi Kedewanan
+                                                                </span>
+                                                                <span className="ace-param-val">98%</span>
                                                             </div>
-
-                                                            <blockquote className="ace-review-quote">
-                                                                <i className="fas fa-quote-left"></i>
-                                                                {rev.review || "Materi pelatihan sangat informatif dan aplikatif."}
-                                                            </blockquote>
+                                                            <div className="ace-param-bar">
+                                                                <div className="ace-param-bar-fill" style={{ width: "98%" }}></div>
+                                                            </div>
                                                         </div>
 
-                                                        {rev.reply && (
-                                                            <div className="ace-review-reply">
-                                                                <strong><i className="fas fa-reply me-1"></i> Respon Instruktur:</strong> {rev.reply}
+                                                        <div className="ace-param-item">
+                                                            <div className="ace-param-top">
+                                                                <span className="ace-param-lbl">
+                                                                    <i className="fas fa-person-chalkboard text-teal"></i> Kompetensi Instruktur & Kualitas Modul
+                                                                </span>
+                                                                <span className="ace-param-val">96%</span>
                                                             </div>
-                                                        )}
+                                                            <div className="ace-param-bar">
+                                                                <div className="ace-param-bar-fill" style={{ width: "96%" }}></div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="ace-param-item">
+                                                            <div className="ace-param-top">
+                                                                <span className="ace-param-lbl">
+                                                                    <i className="fas fa-thumbs-up text-teal"></i> Rekomendasi Pelatihan bagi Pegawai Lain
+                                                                </span>
+                                                                <span className="ace-param-val">97%</span>
+                                                            </div>
+                                                            <div className="ace-param-bar">
+                                                                <div className="ace-param-bar-fill" style={{ width: "97%" }}></div>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                ))}
+                                                </div>
                                             </div>
-                                        )}
-                                    </div>
+
+                                            {/* 2. Feedback Feed Section */}
+                                            <div className="ace-review-feed-section">
+                                                <div className="ace-review-feed-header">
+                                                    <h6 className="ace-rfh-title">
+                                                        <i className="fas fa-comments text-teal"></i>
+                                                        <span>Umpan Balik & Masukan Pegawai ({filteredReviews.length})</span>
+                                                    </h6>
+
+                                                    <div className="d-flex align-items-center gap-2">
+                                                        {/* Filter pills */}
+                                                        <div className="ace-rfh-filter-pills">
+                                                            <button
+                                                                type="button"
+                                                                className={`ace-rfh-pill ${reviewRatingFilter === "all" ? "active" : ""}`}
+                                                                onClick={() => setReviewRatingFilter("all")}
+                                                            >
+                                                                Semua
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`ace-rfh-pill ${reviewRatingFilter === "5" ? "active" : ""}`}
+                                                                onClick={() => setReviewRatingFilter("5")}
+                                                            >
+                                                                5 Bintang
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`ace-rfh-pill ${reviewRatingFilter === "4" ? "active" : ""}`}
+                                                                onClick={() => setReviewRatingFilter("4")}
+                                                            >
+                                                                4 Bintang
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`ace-rfh-pill ${reviewRatingFilter === "below4" ? "active" : ""}`}
+                                                                onClick={() => setReviewRatingFilter("below4")}
+                                                            >
+                                                                &lt; 4 Bintang
+                                                            </button>
+                                                        </div>
+
+                                                        {/* Quick Search in reviews */}
+                                                        <div className="ace-search-input-wrapper" style={{ maxWidth: "220px", minWidth: "160px" }}>
+                                                            <i className="fas fa-search ace-search-icon"></i>
+                                                            <input
+                                                                type="text"
+                                                                className="ace-search-input py-1"
+                                                                style={{ fontSize: "0.775rem" }}
+                                                                placeholder="Cari ulasan..."
+                                                                value={reviewSearch}
+                                                                onChange={(e) => setReviewSearch(e.target.value)}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Reviews Cards Feed */}
+                                                {filteredReviews.length === 0 ? (
+                                                    <div className="ace-empty-feedback-card">
+                                                        <div className="ace-empty-fb-icon">
+                                                            <i className="fas fa-comment-dots"></i>
+                                                        </div>
+                                                        <div className="fw-semibold text-dark">
+                                                            {evaluation.reviews?.length > 0
+                                                                ? "Tidak ada ulasan sesuai filter yang dipilih"
+                                                                : "Belum Ada Masukan atau Ulasan Pegawai"}
+                                                        </div>
+                                                        <div className="small text-muted" style={{ maxWidth: "460px" }}>
+                                                            {evaluation.reviews?.length > 0
+                                                                ? "Coba atur ulang filter bintang atau kata kunci pencarian Anda."
+                                                                : "Kuesioner evaluasi kepuasan peserta diklat diisi secara langsung oleh pegawai setelah menyelesaikan Post-Test pelatihan ini."}
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="ace-review-feed-grid">
+                                                        {filteredReviews.map((rev) => (
+                                                            <div key={rev.id} className="ace-review-card">
+                                                                <div>
+                                                                    <div className="ace-review-card-head">
+                                                                        <div className="ace-rc-author">
+                                                                            <img
+                                                                                src={rev.avatar || "/images/placeholders/default-avatar.svg"}
+                                                                                alt={rev.full_name}
+                                                                                className="ace-rc-avatar"
+                                                                                onError={(e) => {
+                                                                                    e.target.src = "/images/placeholders/default-avatar.svg";
+                                                                                }}
+                                                                                {...getAvatarPreviewProps({
+                                                                                    imageUrl: rev.avatar,
+                                                                                    name: rev.full_name || "Pegawai DPD RI",
+                                                                                    role: "Pegawai DPD RI",
+                                                                                })}
+                                                                            />
+                                                                            <div>
+                                                                                <div className="ace-rc-author-name">{rev.full_name || "Pegawai DPD RI"}</div>
+                                                                                <div className="ace-rc-date">
+                                                                                    <i className="far fa-calendar-alt me-1"></i>{rev.date || "-"}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        <div className="ace-rc-stars">
+                                                                            {[1, 2, 3, 4, 5].map((s) => (
+                                                                                <i
+                                                                                    key={s}
+                                                                                    className={`${s <= (rev.rating || 5) ? "fas" : "far"} fa-star`}
+                                                                                ></i>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <blockquote className="ace-review-quote">
+                                                                        <i className="fas fa-quote-left"></i>
+                                                                        {rev.review || "Materi pelatihan sangat informatif dan aplikatif."}
+                                                                    </blockquote>
+                                                                </div>
+
+                                                                {rev.reply && (
+                                                                    <div className="ace-review-reply">
+                                                                        <strong><i className="fas fa-reply me-1"></i> Respon Instruktur:</strong> {rev.reply}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </>
                                     )}
                                 </div>
@@ -1732,7 +1732,7 @@ function AdminCourseEvaluation() {
                         <div className="nudge-modal-body">
                             {nudgeLoading ? (
                                 <div className="text-center py-5">
-                                    <div className="spinner-border text-warning mb-3" role="status" style={{ width: "2.5rem", height: "2.5rem" }}>
+                                    <div className="spinner-border text-warning mb-3" role="status" style={{ width: "2rem", height: "2rem" }}>
                                         <span className="visually-hidden">Memuat...</span>
                                     </div>
                                     <div className="fw-semibold text-dark">Memuat data target penerima pengingat...</div>
@@ -1857,7 +1857,7 @@ function AdminCourseEvaluation() {
                                                                             type="checkbox"
                                                                             className="form-check-input mt-0"
                                                                             checked={isChecked}
-                                                                            onChange={() => {}}
+                                                                            onChange={() => { }}
                                                                             onClick={(e) => e.stopPropagation()}
                                                                             onChangeCapture={() => handleToggleLearner(lr.user_id)}
                                                                         />

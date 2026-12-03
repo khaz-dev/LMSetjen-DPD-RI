@@ -1143,7 +1143,13 @@ function AdminCourseEdit() {
             setLanguage(c.language || "Bahasa Indonesia");
             setCourseDuration(c.course_duration || "");
             setTotalJamPelatihan(c.total_jam_pelatihan !== undefined && c.total_jam_pelatihan !== null ? c.total_jam_pelatihan : "");
-            setTargetAudience(c.target_audience || "internal");
+            setTargetAudience(
+                c.target_audience === "pegawai"
+                    ? "internal"
+                    : c.target_audience === "public"
+                        ? "umum"
+                        : (c.target_audience || "internal")
+            );
             setPlatformStatus(c.platform_status || "Published");
             setImage(c.image || "");
             setImageUrlInput(c.image || "");
@@ -3579,7 +3585,8 @@ function AdminCourseEdit() {
                                                     onChange={(e) => setTargetAudience(e.target.value)}
                                                 >
                                                     <option value="internal">Pegawai Internal DPD RI</option>
-                                                    <option value="public">Publik / Umum</option>
+                                                    <option value="asn">Khusus ASN (Internal & Instansi Lain)</option>
+                                                    <option value="umum">Publik / Umum</option>
                                                 </select>
                                                 <div className="form-text text-muted" style={{ fontSize: "0.68rem", marginTop: "2px" }}>
                                                     Lingkup hak akses pengguna

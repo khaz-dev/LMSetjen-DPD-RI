@@ -328,7 +328,7 @@ function Courses() {
                                         </div>
                                     </div>
 
-                                    {/* 2.5 Monev Informative Banner for Published Courses */}
+                                    {/* 2 Monev Informative Banner for Published Courses */}
                                     {metrics.publishedCourses > 0 && (
                                         <div className="courses-monev-info-banner">
                                             <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">

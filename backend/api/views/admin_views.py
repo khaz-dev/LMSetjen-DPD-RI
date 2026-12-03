@@ -364,6 +364,8 @@ class AdminCourseDirectEditAPIView(APIView):
             aud = data['target_audience']
             if aud == 'pegawai':
                 aud = 'internal'
+            elif aud == 'public':
+                aud = 'umum'
             course.target_audience = aud
         if 'platform_status' in data and data['platform_status']:
             course.platform_status = data['platform_status']

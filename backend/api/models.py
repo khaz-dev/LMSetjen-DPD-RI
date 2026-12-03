@@ -3251,6 +3251,17 @@ class Country(models.Model):
     def __str__(self):
         return self.name
 
+def _generate_unique_short_id(model_cls, field_name, length=6, alphabet="1234567890"):
+    """Generate a collision-free ShortUUID value for 6-digit numeric unique fields."""
+    import shortuuid
+    su = shortuuid.ShortUUID(alphabet=alphabet)
+    for _ in range(50):
+        candidate = su.random(length=length)
+        if not model_cls.objects.filter(**{field_name: candidate}).exists():
+            return candidate
+    return su.random(length=min(20, length + 4))
+
+
 class Quiz(models.Model):
     QUIZ_TYPE_CHOICES = (
         ('quiz', 'Kuis'),
@@ -3291,6 +3302,11 @@ class Quiz(models.Model):
     def total_questions(self):
         return self.questions.count()
 
+    def save(self, *args, **kwargs):
+        if not self.quiz_id or Quiz.objects.filter(quiz_id=self.quiz_id).exclude(pk=self.pk).exists():
+            self.quiz_id = _generate_unique_short_id(Quiz, "quiz_id")
+        super().save(*args, **kwargs)
+
 class QuizQuestion(models.Model):
     quiz = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name="questions")
     variant = models.ForeignKey('Variant', on_delete=models.SET_NULL, null=True, blank=True, related_name="quiz_questions", verbose_name="Modul Terkait")
@@ -3308,6 +3324,11 @@ class QuizQuestion(models.Model):
     def correct_answer(self):
         return self.choices.filter(is_correct=True).first()
 
+    def save(self, *args, **kwargs):
+        if not self.question_id or QuizQuestion.objects.filter(question_id=self.question_id).exclude(pk=self.pk).exists():
+            self.question_id = _generate_unique_short_id(QuizQuestion, "question_id")
+        super().save(*args, **kwargs)
+
 class QuizChoice(models.Model):
     question = models.ForeignKey(QuizQuestion, on_delete=models.CASCADE, related_name="choices")
     choice_text = models.CharField(max_length=500)
@@ -3324,6 +3345,8 @@ class QuizChoice(models.Model):
         return f"{status} {self.choice_text} ({self.point_weight} pts)"
 
     def save(self, *args, **kwargs):
+        if not self.choice_id or QuizChoice.objects.filter(choice_id=self.choice_id).exclude(pk=self.pk).exists():
+            self.choice_id = _generate_unique_short_id(QuizChoice, "choice_id")
         # Ensure only one correct answer per question if is_correct is set
         if self.is_correct:
             if self.pk:

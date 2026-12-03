@@ -1215,7 +1215,13 @@ function CourseEdit() {
                                                 label="Target Peserta & Akses"
                                                 name="target_audience"
                                                 type="select"
-                                                value={courseData?.target_audience === "pegawai" ? "internal" : (courseData?.target_audience || "internal")}
+                                                value={
+                                                    courseData?.target_audience === "pegawai"
+                                                        ? "internal"
+                                                        : courseData?.target_audience === "public"
+                                                            ? "umum"
+                                                            : (courseData?.target_audience || "internal")
+                                                }
                                                 onChange={handleCourseInputChange}
                                                 options={COURSE_AUDIENCE_OPTIONS}
                                                 required
