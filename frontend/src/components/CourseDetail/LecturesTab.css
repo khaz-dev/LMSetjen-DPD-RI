@@ -35,6 +35,27 @@
     flex-shrink: 0 !important;
 }
 
+@media (max-width: 575.98px) {
+    .curriculum-tab-topbar {
+        flex-wrap: wrap !important;
+        row-gap: 0.45rem !important;
+    }
+
+    .curriculum-heading-title {
+        white-space: normal !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+
+    .curriculum-count-badge {
+        margin-left: 0 !important;
+        flex-shrink: 1 !important;
+        white-space: normal !important;
+        max-width: 100% !important;
+        text-align: left !important;
+    }
+}
+
 /* Mini Progress Indicator */
 .curriculum-mini-progress {
     display: inline-flex;

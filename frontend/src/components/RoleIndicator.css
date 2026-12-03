@@ -587,6 +587,16 @@
   }
 }
 
+@media (max-width: 991.98px) {
+  .user-menu .role-dropdown-menu.compact,
+  .navbar .role-dropdown-menu.compact {
+    left: 0 !important;
+    right: auto !important;
+    transform: none !important;
+    max-width: calc(100vw - 40px) !important;
+  }
+}
+
 /* ============================================================================
    ANIMATION & TRANSITIONS
    =========================================================================== */

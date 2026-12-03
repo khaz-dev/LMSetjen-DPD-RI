@@ -721,7 +721,7 @@
 
 .student-header-content.expanded-state {
     animation: expandStudentHeader 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-    max-height: 400px;
+    max-height: 900px;
     opacity: 1;
     visibility: visible;
 }
@@ -739,7 +739,7 @@
 
 .student-header-content.expanded-visual {
     animation: none;
-    max-height: 400px;
+    max-height: none;
     opacity: 1;
     visibility: visible;
 }
@@ -756,7 +756,7 @@
     100% {
         opacity: 1;
         transform: translateY(0);
-        max-height: 400px;
+        max-height: 900px;
         padding-top: 1.15rem;
         padding-bottom: 0.9rem;
     }
@@ -766,7 +766,7 @@
     0% {
         opacity: 1;
         transform: translateY(0);
-        max-height: 400px;
+        max-height: 900px;
         padding-top: 1.15rem;
         padding-bottom: 0.9rem;
     }
@@ -869,5 +869,39 @@
     .student-collapsed-name {
         min-width: 0;
         max-width: 100%;
+        font-size: 0.85rem;
+    }
+
+    .student-header-collapsed {
+        padding: 0.5rem 0.65rem;
+    }
+
+    .student-header-collapsed > .d-flex {
+        gap: 0.5rem !important;
+    }
+
+    .student-header-collapsed > .d-flex > .min-w-0 {
+        flex: 1 1 0%;
+        min-width: 0;
+    }
+
+    .student-header-collapsed .flex-shrink-0 {
+        gap: 0.375rem !important;
+    }
+
+    .student-header-collapsed .btn-student-cta,
+    .student-header-collapsed .btn-student-ghost {
+        min-width: 34px !important;
+        width: 34px !important;
+        min-height: 34px !important;
+        height: 34px !important;
+        padding: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+
+    .student-header-collapsed .btn-student-cta i {
+        margin-right: 0 !important;
     }
 }

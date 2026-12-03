@@ -1734,9 +1734,30 @@
     }
 
     .user-menu {
+        position: relative !important;
         justify-content: flex-start;
         padding-top: 0.5rem;
         border-top: 1px solid #f1f5f9;
+    }
+
+    .base-header .user-menu .nav-item.dropdown,
+    .base-header .user-menu .in-app-noti-wrapper {
+        position: static !important;
+    }
+
+    .base-header .dropdown-menu,
+    .base-header .dropdown-menu.show,
+    .base-header .in-app-noti-dropdown {
+        position: fixed !important;
+        top: calc(var(--navbar-height, 60px) + 8px) !important;
+        left: 16px !important;
+        right: 16px !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: calc(100vw - 32px) !important;
+        max-height: calc(100dvh - var(--navbar-height, 60px) - 24px) !important;
+        overflow-y: auto !important;
+        z-index: 1090 !important;
     }
 }
 

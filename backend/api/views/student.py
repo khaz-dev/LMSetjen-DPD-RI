@@ -3053,6 +3053,7 @@ class StudentCertificateEligibilityAPIView(APIView):
             has_evaluation_completed = enrollment.has_completed_evaluation()
             evaluation = None
             if has_evaluation_completed:
+                related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
                 eval_obj = api_models.KirkpatrickEvaluation.objects.filter(course_id__in=related_course_ids, user=user).first()
                 if eval_obj:
                     evaluation = api_serializer.KirkpatrickEvaluationSerializer(eval_obj).data

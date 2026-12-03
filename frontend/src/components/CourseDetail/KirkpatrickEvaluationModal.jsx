@@ -267,11 +267,13 @@ function KirkpatrickEvaluationModal({
                         </div>
                         <button
                             type="button"
-                            className="btn-close kirkpatrick-close-btn"
+                            className="kirkpatrick-close-btn"
                             onClick={onClose}
                             disabled={submitting}
                             aria-label="Tutup formulir evaluasi"
-                        ></button>
+                        >
+                            <i className="fas fa-times" aria-hidden="true"></i>
+                        </button>
                     </div>
 
                     {/* Scale Legend Bar - Keterangan Makna Singkatan Skala Likert */}
