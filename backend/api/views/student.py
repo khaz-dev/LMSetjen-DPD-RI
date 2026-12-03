@@ -1,4 +1,5 @@
 from urllib3.exceptions import InsecureRequestWarning
+from api.avatar_utils import resolve_profile_avatar_url
 from django.shortcuts import render, redirect
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
@@ -3518,9 +3519,32 @@ def _build_certificate_payload(certificate, request=None):
         else:
             image_url = f'/api/v1/student/certificate-image/{certificate.certificate_id}/'
 
-    # Student name
+    # Student name & ASN credentials
     student_name = certificate.user.full_name if (certificate.user and certificate.user.full_name) else (certificate.user.username if certificate.user else 'Peserta Pelatihan')
+    student_nip = getattr(certificate.user, 'nip', '') or '' if certificate.user else ''
+    student_position = ''
+    student_organization_unit = ''
+    try:
+        profile = getattr(certificate.user, 'profile', None) if certificate.user else None
+        if profile and getattr(profile, 'position', None):
+            student_position = getattr(profile.position, 'name', None) or getattr(profile.position, 'title', None) or str(profile.position)
+        if profile and getattr(profile, 'organization_unit', None):
+            student_organization_unit = getattr(profile.organization_unit, 'name', None) or str(profile.organization_unit)
+    except Exception:
+        pass
+
     instructor_name = certificate.course.teacher.full_name if (certificate.course and certificate.course.teacher and certificate.course.teacher.full_name) else 'Instruktur DPD RI'
+
+    template_config_data = None
+    try:
+        if cert_course:
+            cfg = api_models.CertificateTemplateConfig.get_template_for_course(cert_course.course_id)
+        else:
+            cfg = api_models.CertificateTemplateConfig.get_active_config()
+        if cfg:
+            template_config_data = api_serializer.CertificateTemplateConfigSerializer(cfg, context={'request': request}).data
+    except Exception:
+        template_config_data = None
 
     is_valid = bool(certificate.is_valid and certificate.integrity_status != 'rejected')
     status_str = 'valid' if is_valid else ('revoked' if not certificate.is_valid else 'rejected')
@@ -3530,8 +3554,13 @@ def _build_certificate_payload(certificate, request=None):
         'formatted_certificate_id': certificate.get_formatted_certificate_id(),
         'validation_token': certificate.validation_token,
         'validation_url': f"/certificate/validate/{certificate.validation_token}/",
+        'course_id': cert_course.course_id if cert_course else None,
+        'date': certificate.date.isoformat() if certificate.date else None,
         'student_name': student_name,
         'student_email': certificate.user.email if certificate.user and certificate.user.email else '',
+        'student_nip': student_nip,
+        'student_position': student_position,
+        'student_organization_unit': student_organization_unit,
         'course_title': certificate.course.title if certificate.course else 'Kursus DPD RI',
         'course_slug': certificate.course.slug if certificate.course else '',
         'instructor_name': instructor_name,
@@ -3540,10 +3569,13 @@ def _build_certificate_payload(certificate, request=None):
         'course_level': certificate.course.level if certificate.course else 'Semua Level',
         'course_category': certificate.course.category.title if certificate.course and certificate.course.category else 'General',
         'total_jam_pelatihan': cert_jp,
+        'predicate': getattr(certificate, 'predicate', None),
+        'final_score': getattr(certificate, 'final_score', None),
         'integrity_status': certificate.integrity_status,
         'is_valid': is_valid,
         'status': status_str,
-        'image_file_url': image_url
+        'image_file_url': image_url,
+        'template_config': template_config_data,
     }
 
 
@@ -5064,12 +5096,7 @@ class CourseLeaderboardAPIView(APIView):
                 level_icon = "fas fa-seedling"
                 level_color = "#64748b"
 
-            avatar_url = None
-            try:
-                if hasattr(user, 'profile') and user.profile and user.profile.image:
-                    avatar_url = user.profile.image.url if hasattr(user.profile.image, "url") else str(user.profile.image)
-            except Exception:
-                avatar_url = None
+            avatar_url = resolve_profile_avatar_url(user=user, request=request)
 
             prof = getattr(user, 'profile', None)
             full_display_name = getattr(user, 'full_name', '') or (getattr(prof, 'full_name', '') if prof else '') or user.get_full_name() or user.username

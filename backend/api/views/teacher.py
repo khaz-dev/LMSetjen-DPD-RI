@@ -1,5 +1,6 @@
 # Trigger auto-reload for in-memory throttle cache reset
 from urllib3.exceptions import InsecureRequestWarning
+from api.avatar_utils import resolve_profile_avatar_url
 from django.shortcuts import render, redirect
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
@@ -307,7 +308,7 @@ class TeacherSummaryAPIView(generics.ListAPIView):
                 user = User.objects.get(id=course.user_id)
                 student = {
                     "full_name": user.profile.full_name,
-                    "image": user.profile.image.url if user.profile.image else None,
+                    "image": resolve_profile_avatar_url(profile=user.profile),
                     "country": user.profile.country,
                     "date": course.date
                 }
@@ -663,11 +664,7 @@ class TeacherStudentsListAPIView(viewsets.ViewSet):
                     if profile:
                         full_name = profile.full_name or None
                         country = profile.country or None
-                        if profile.image:
-                            try:
-                                image_url = str(profile.image)
-                            except Exception:
-                                image_url = None
+                        image_url = resolve_profile_avatar_url(profile=profile, request=request)
                         if getattr(profile, 'organization_unit', None):
                             unit_kerja = profile.organization_unit.name
                         if getattr(profile, 'position', None):
@@ -2135,7 +2132,7 @@ class TeacherPendingVerificationsAPIView(APIView):
                 'user_id': std.id if std else None,
                 'student_name': std.full_name or std.username if std else "Peserta",
                 'student_email': std.email if std else "",
-                'student_image': std.profile.image.url if (std and hasattr(std, 'profile') and std.profile and std.profile.image) else None,
+                'student_image': resolve_profile_avatar_url(user=std, request=request) if std else None,
                 'course_id': e.course.course_id or str(e.course.id),
                 'course_title': e.course.title,
                 'integrity_status': e.integrity_status,

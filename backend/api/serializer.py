@@ -6,6 +6,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from userauths.models import Profile, User, Admin, OrganizationUnit, Position
 from django.conf import settings
+from api.avatar_utils import resolve_profile_avatar_url
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
@@ -226,32 +227,7 @@ class UserSerializer(serializers.ModelSerializer):
         ]
     
     def get_image(self, obj):
-        try:
-            profile = getattr(obj, 'profile', None)
-            if profile and profile.image:
-                try:
-                    url = profile.image.url
-                except Exception:
-                    url = str(profile.image)
-                if url:
-                    url_str = str(url).strip()
-                    if url_str and url_str not in ('default-user.jpg', 'default.jpg', 'placeholder.jpg', '/media/default-user.jpg'):
-                        if url_str.startswith('http://') or url_str.startswith('https://') or url_str.startswith('data:image/'):
-                            return url_str
-                        if not url_str.startswith('/'):
-                            url_str = f"/media/{url_str}"
-                        request = self.context.get('request')
-                        if request:
-                            return request.build_absolute_uri(url_str)
-                        return url_str
-            # Fallback to default avatar from external CMB API if user hasn't uploaded a local LMS photo
-            if profile and getattr(profile, 'external_avatar', None):
-                ext_url = str(profile.external_avatar).strip()
-                if ext_url.startswith('http://') or ext_url.startswith('https://'):
-                    return ext_url
-        except Exception:
-            return None
-        return None
+        return resolve_profile_avatar_url(user=obj, request=self.context.get('request'))
 
     def get_external_avatar(self, obj):
         try:
@@ -401,6 +377,14 @@ class ProfileSerializer(serializers.ModelSerializer):
             if not representation.get('phone'):
                 representation['phone'] = getattr(instance.user, 'phone', '') or ''
             representation['is_internal'] = getattr(instance.user, 'is_internal', False)
+
+        # Fallback to external_avatar when no manual LMS photo is uploaded
+        resolved_image = resolve_profile_avatar_url(
+            profile=instance,
+            request=self.context.get('request'),
+        )
+        if resolved_image and not representation.get('image'):
+            representation['image'] = resolved_image
 
         return representation
     
@@ -710,6 +694,13 @@ class TeacherSerializer(serializers.ModelSerializer):
             data['pekerjaan'] = getattr(instance.user, 'pekerjaan', '') or ''
             data['provinsi'] = getattr(instance.user, 'provinsi', '') or ''
             data['kota_kabupaten'] = getattr(instance.user, 'kota_kabupaten', '') or ''
+            if not data.get('image'):
+                fallback_img = resolve_profile_avatar_url(
+                    user=instance.user,
+                    request=self.context.get('request'),
+                )
+                if fallback_img:
+                    data['image'] = fallback_img
         return data
 
 
@@ -752,6 +743,13 @@ class BasicTeacherSerializer(serializers.ModelSerializer):
             data['jenis_jabatan'] = getattr(instance.user, 'jenis_jabatan', '') or ''
             data['golongan'] = getattr(instance.user, 'golongan', '') or ''
             data['kelas_jabatan'] = getattr(instance.user, 'kelas_jabatan', '') or ''
+            if not data.get('image'):
+                fallback_img = resolve_profile_avatar_url(
+                    user=instance.user,
+                    request=self.context.get('request'),
+                )
+                if fallback_img:
+                    data['image'] = fallback_img
         return data
 
 
@@ -1497,33 +1495,13 @@ class ReviewSerializer(serializers.ModelSerializer):
                 'jenis_jabatan': obj.user.jenis_jabatan,
             }
             
-            # Try to get image from related Profile
+            # Try to get image from related Profile (uploaded LMS photo -> synced external_avatar)
             try:
                 profile = Profile.objects.get(user=obj.user)
-                if profile.image:
-                    # ✨ PHASE 11.10: Convert relative image URLs to absolute + cache-busting
-                    image_str = str(profile.image)
-                    request = self.context.get('request')
-                    
-                    # Check if already absolute URL
-                    if image_str.startswith('http://') or image_str.startswith('https://'):
-                        user_data['image'] = image_str
-                    elif request:
-                        # Convert relative path to absolute URL with cache-busting timestamp
-                        if not image_str.startswith('/'):
-                            image_str = f"/media/{image_str}"
-                        from datetime import datetime
-                        timestamp = int(datetime.now().timestamp() * 1000) // 3600000  # Cache-bust per hour
-                        absolute_url = request.build_absolute_uri(image_str)
-                        user_data['image'] = f"{absolute_url}?v={timestamp}"
-                    else:
-                        # Fallback if no request context
-                        if not image_str.startswith('/'):
-                            user_data['image'] = f"/media/{image_str}"
-                        else:
-                            user_data['image'] = image_str
-                else:
-                    user_data['image'] = None
+                user_data['image'] = resolve_profile_avatar_url(
+                    profile=profile,
+                    request=self.context.get('request'),
+                )
             except Profile.DoesNotExist:
                 user_data['image'] = None
             except Exception as e:
@@ -2018,12 +1996,7 @@ def get_approver_detail_for_course(course_obj):
     else:
         name = user.username or user.email
 
-    avatar = None
-    if profile and getattr(profile, 'image', None):
-        try:
-            avatar = profile.image.url
-        except Exception:
-            avatar = None
+    avatar = resolve_profile_avatar_url(profile=profile)
 
     approval_date = course_obj.approval_date
     if not approval_date and getattr(course_obj, 'parent_course', None):
@@ -3344,36 +3317,10 @@ class InstructorRequestDetailSerializer(serializers.ModelSerializer):
     )
     
     def get_user_image(self, obj):
-        """✨ PHASE X+6: Convert user profile image to absolute URL with cache busting"""
+        """Resolve user profile image (uploaded LMS photo -> synced external_avatar)"""
         if not obj.user:
             return None
-        
-        try:
-            profile = Profile.objects.get(user=obj.user)
-            if profile.image:
-                image_str = str(profile.image)
-                request = self.context.get('request')
-                
-                # Check if already absolute URL
-                if image_str.startswith('http://') or image_str.startswith('https://'):
-                    return image_str
-                elif request:
-                    # Convert relative path to absolute URL with cache-busting
-                    if not image_str.startswith('/'):
-                        image_str = f"/media/{image_str}"
-                    from datetime import datetime
-                    timestamp = int(datetime.now().timestamp() * 1000) // 3600000  # Cache-bust per hour
-                    absolute_url = request.build_absolute_uri(image_str)
-                    return f"{absolute_url}?v={timestamp}"
-                else:
-                    # Fallback if no request context
-                    if not image_str.startswith('/'):
-                        return f"/media/{image_str}"
-                    return image_str
-        except Profile.DoesNotExist:
-            pass
-        
-        return None
+        return resolve_profile_avatar_url(user=obj.user, request=self.context.get('request'))
     
     class Meta:
         model = api_models.InstructorRequest
@@ -3405,36 +3352,10 @@ class AdminInstructorRequestListSerializer(serializers.ModelSerializer):
     reviewed_by_name = serializers.CharField(source='reviewed_by.full_name', read_only=True, allow_null=True)
     
     def get_user_image(self, obj):
-        """✨ PHASE X+6: Convert user profile image to absolute URL with cache busting"""
+        """Resolve user profile image (uploaded LMS photo -> synced external_avatar)"""
         if not obj.user:
             return None
-        
-        try:
-            profile = Profile.objects.get(user=obj.user)
-            if profile.image:
-                image_str = str(profile.image)
-                request = self.context.get('request')
-                
-                # Check if already absolute URL
-                if image_str.startswith('http://') or image_str.startswith('https://'):
-                    return image_str
-                elif request:
-                    # Convert relative path to absolute URL with cache-busting
-                    if not image_str.startswith('/'):
-                        image_str = f"/media/{image_str}"
-                    from datetime import datetime
-                    timestamp = int(datetime.now().timestamp() * 1000) // 3600000  # Cache-bust per hour
-                    absolute_url = request.build_absolute_uri(image_str)
-                    return f"{absolute_url}?v={timestamp}"
-                else:
-                    # Fallback if no request context
-                    if not image_str.startswith('/'):
-                        return f"/media/{image_str}"
-                    return image_str
-        except Profile.DoesNotExist:
-            pass
-        
-        return None
+        return resolve_profile_avatar_url(user=obj.user, request=self.context.get('request'))
     
     class Meta:
         model = api_models.InstructorRequest
@@ -3619,18 +3540,10 @@ class Question_Answer_MessageSerializer(serializers.ModelSerializer):
         try:
             if obj.user:
                 profile = getattr(obj.user, 'profile', None)
-                image_url = None
-                if profile and profile.image:
-                    try:
-                        image_url = profile.image.url
-                    except Exception:
-                        raw_name = getattr(profile.image, 'name', '') or str(profile.image)
-                        if raw_name:
-                            image_url = f"/media/{raw_name}" if not raw_name.startswith(('/media/', 'http://', 'https://')) else raw_name
-                
-                request = self.context.get('request')
-                if request and image_url and not image_url.startswith(('http://', 'https://')):
-                    image_url = request.build_absolute_uri(image_url)
+                image_url = resolve_profile_avatar_url(
+                    profile=profile,
+                    request=self.context.get('request'),
+                )
 
                 return {
                     'user_id': obj.user.id,
@@ -3747,18 +3660,10 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
         try:
             if obj.user:
                 profile = getattr(obj.user, 'profile', None)
-                image_url = None
-                if profile and profile.image:
-                    try:
-                        image_url = profile.image.url
-                    except Exception:
-                        raw_name = getattr(profile.image, 'name', '') or str(profile.image)
-                        if raw_name:
-                            image_url = f"/media/{raw_name}" if not raw_name.startswith(('/media/', 'http://', 'https://')) else raw_name
-                
-                request = self.context.get('request')
-                if request and image_url and not image_url.startswith(('http://', 'https://')):
-                    image_url = request.build_absolute_uri(image_url)
+                image_url = resolve_profile_avatar_url(
+                    profile=profile,
+                    request=self.context.get('request'),
+                )
 
                 return {
                     'user_id': obj.user.id,
@@ -4077,16 +3982,13 @@ class RankedStudentSerializer(serializers.Serializer):
     
     def get_image(self, obj):
         """
-        Get image from Profile.
-        Returns relative path which will be converted to absolute URL in to_representation.
+        Get image from Profile (uploaded LMS photo -> synced external_avatar).
         """
         try:
-            # Check Profile.image
-            if obj.user and hasattr(obj.user, 'profile') and obj.user.profile and obj.user.profile.image:
-                return str(obj.user.profile.image)
-        except Exception as e:
+            if obj.user:
+                return resolve_profile_avatar_url(user=obj.user)
+        except Exception:
             pass
-        
         return None
     
     def to_representation(self, instance):
@@ -4232,9 +4134,7 @@ class RankedInstructorSerializer(serializers.Serializer):
     
     def get_image(self, obj):
         """
-        Get image from Profile or Teacher model.
-        Returns relative path which will be converted to absolute URL in to_representation.
-        ✨ PHASE 11.10: Check both Profile and Teacher image sources
+        Get image from Profile or Teacher model (uploaded photo -> synced external_avatar).
         """
         try:
             # Check Profile.image first (user uploads via profile endpoints)
@@ -4248,7 +4148,11 @@ class RankedInstructorSerializer(serializers.Serializer):
             # Also check User -> Teacher relationship
             if obj.user and hasattr(obj.user, 'teacher') and obj.user.teacher and obj.user.teacher.image:
                 return str(obj.user.teacher.image)
-        except Exception as e:
+
+            # Final fallback to synced external_avatar
+            if obj.user:
+                return resolve_profile_avatar_url(user=obj.user)
+        except Exception:
             pass
         
         return None
@@ -4744,18 +4648,10 @@ class ForumTopicMessageSerializer(serializers.ModelSerializer):
         try:
             if obj.user:
                 profile = getattr(obj.user, 'profile', None)
-                image_url = None
-                if profile and profile.image:
-                    try:
-                        image_url = profile.image.url
-                    except Exception:
-                        raw_name = getattr(profile.image, 'name', '') or str(profile.image)
-                        if raw_name:
-                            image_url = f"/media/{raw_name}" if not raw_name.startswith(('/media/', 'http://', 'https://')) else raw_name
-                
-                request = self.context.get('request')
-                if request and image_url and not image_url.startswith(('http://', 'https://')):
-                    image_url = request.build_absolute_uri(image_url)
+                image_url = resolve_profile_avatar_url(
+                    profile=profile,
+                    request=self.context.get('request'),
+                )
 
                 is_internal = bool(
                     getattr(obj.user, 'is_internal', False) or 
@@ -4905,12 +4801,7 @@ class AdminForumReportSerializer(serializers.ModelSerializer):
         if not obj.reporter:
             return None
         profile = getattr(obj.reporter, 'profile', None)
-        image_url = None
-        if profile and profile.image:
-            try:
-                image_url = profile.image.url
-            except Exception:
-                image_url = None
+        image_url = resolve_profile_avatar_url(profile=profile)
         full_name = getattr(obj.reporter, 'full_name', '') or obj.reporter.get_full_name() or obj.reporter.username
         return {
             'id': obj.reporter.id,
@@ -4931,12 +4822,7 @@ class AdminForumReportSerializer(serializers.ModelSerializer):
             return None
         
         user_profile = getattr(topic.user, 'profile', None) if topic.user else None
-        avatar_url = None
-        if user_profile and user_profile.image:
-            try:
-                avatar_url = user_profile.image.url
-            except Exception:
-                avatar_url = None
+        avatar_url = resolve_profile_avatar_url(profile=user_profile)
 
         category_title = 'Umum'
         if topic.category:
@@ -4976,12 +4862,7 @@ class AdminForumReportSerializer(serializers.ModelSerializer):
             return None
 
         user_profile = getattr(msg.user, 'profile', None) if msg.user else None
-        avatar_url = None
-        if user_profile and user_profile.image:
-            try:
-                avatar_url = user_profile.image.url
-            except Exception:
-                avatar_url = None
+        avatar_url = resolve_profile_avatar_url(profile=user_profile)
 
         author_name = 'Anonim'
         author_email = ''
@@ -5079,18 +4960,10 @@ class ForumTopicSerializer(serializers.ModelSerializer):
         try:
             if obj.user:
                 profile = getattr(obj.user, 'profile', None)
-                image_url = None
-                if profile and profile.image:
-                    try:
-                        image_url = profile.image.url
-                    except Exception:
-                        raw_name = getattr(profile.image, 'name', '') or str(profile.image)
-                        if raw_name:
-                            image_url = f"/media/{raw_name}" if not raw_name.startswith(('/media/', 'http://', 'https://')) else raw_name
-                
-                request = self.context.get('request')
-                if request and image_url and not image_url.startswith(('http://', 'https://')):
-                    image_url = request.build_absolute_uri(image_url)
+                image_url = resolve_profile_avatar_url(
+                    profile=profile,
+                    request=self.context.get('request'),
+                )
 
                 is_internal = bool(
                     getattr(obj.user, 'is_internal', False) or 

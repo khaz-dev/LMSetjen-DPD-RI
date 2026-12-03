@@ -9,6 +9,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from api import models as api_models
 from api import serializer as api_serializer
+from api.avatar_utils import resolve_profile_avatar_url
 
 
 def is_internal_setjen_user(user):
@@ -718,12 +719,7 @@ class ForumLeaderboardAPIView(generics.GenericAPIView):
         leaderboard_data = []
         for rank, user in enumerate(contributors, start=1):
             profile = getattr(user, 'profile', None)
-            avatar_url = ""
-            if profile and profile.image:
-                try:
-                    avatar_url = profile.image.url
-                except Exception:
-                    avatar_url = ""
+            avatar_url = resolve_profile_avatar_url(profile=profile, request=request) or ""
 
             full_name = ""
             if profile and profile.full_name:

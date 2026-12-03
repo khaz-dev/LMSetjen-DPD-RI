@@ -858,7 +858,7 @@ function QuizDescriptionEditor({ value = "", onChange, quizTitle = "Kuis" }) {
                 <div
                     className="modal fade show d-block"
                     tabIndex="-1"
-                    style={{ backgroundColor: "rgba(15, 23, 42, 0.65)", zIndex: 1070 }}
+                    style={{ backgroundColor: "rgba(15, 23, 42, 0.65)", zIndex: 2147483647 }}
                 >
                     <div className="modal-dialog modal-dialog-centered modal-lg">
                         <div className="modal-content shadow-lg border-0 rounded-3 overflow-hidden">

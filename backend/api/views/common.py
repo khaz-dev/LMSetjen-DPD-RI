@@ -1,4 +1,5 @@
 from urllib3.exceptions import InsecureRequestWarning
+from api.avatar_utils import resolve_profile_avatar_url
 from django.shortcuts import render, redirect
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
@@ -172,21 +173,8 @@ class TestimonialListAPIView(generics.GenericAPIView):
                 # ✨ PHASE 4.12.2: Determine if user is public (no NIP = not from Pegawai AWS Sync)
                 is_public_user = not (user and user.nip)
                 
-                # ✨ PHASE 11.10: Convert relative image URLs to absolute + cache-busting
-                image_url = None
-                if profile and profile.image:
-                    image_path = str(profile.image)
-                    # Check if already absolute URL
-                    if image_path.startswith('http://') or image_path.startswith('https://'):
-                        image_url = image_path
-                    else:
-                        # Convert relative path to absolute URL with cache-busting timestamp
-                        if not image_path.startswith('/'):
-                            image_path = f"/media/{image_path}"
-                        from datetime import datetime
-                        timestamp = int(datetime.now().timestamp() * 1000) // 3600000  # Cache-bust per hour
-                        absolute_url = request.build_absolute_uri(image_path)
-                        image_url = f"{absolute_url}?v={timestamp}"
+                # Resolve avatar (uploaded LMS photo -> synced external_avatar)
+                image_url = resolve_profile_avatar_url(profile=profile, request=request)
                 
                 testimonials_data.append({
                     'id': review.id,

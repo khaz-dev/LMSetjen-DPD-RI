@@ -1176,7 +1176,7 @@
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    z-index: 2147483647 !important;
+    z-index: 2147483646 !important;
     backdrop-filter: blur(8px) !important;
     -webkit-backdrop-filter: blur(8px) !important;
     padding: 1.5rem 1rem !important;
@@ -1203,7 +1203,7 @@
     max-height: 85vh !important;
     margin: auto !important;
     position: relative !important;
-    z-index: 2147483647 !important;
+    z-index: 2147483646 !important;
     display: flex !important;
     flex-direction: column !important;
     overflow: hidden !important;

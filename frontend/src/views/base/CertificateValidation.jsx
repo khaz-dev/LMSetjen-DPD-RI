@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import apiInstance from '../../utils/axios';
 import Toast from '../plugin/Toast';
 import { Helmet } from 'react-helmet-async';
+import html2canvas from 'html2canvas';
 import BaseHeader from '../partials/BaseHeader';
 import BaseFooter from '../partials/BaseFooter';
+import ModernCertificateDocument from '../../components/CourseDetail/ModernCertificateDocument';
+import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
 import './CertificateValidation.css';
 
 /**
@@ -20,8 +23,15 @@ function CertificateValidation() {
     const [error, setError] = useState(null);
     const [copiedId, setCopiedId] = useState(false);
     const [downloading, setDownloading] = useState(false);
-    const [imageError, setImageError] = useState(false);
     const [showPreviewModal, setShowPreviewModal] = useState(false);
+    const [activePage, setActivePage] = useState(1);
+    const [previewScale, setPreviewScale] = useState(0.24);
+    const [modalScale, setModalScale] = useState(0.55);
+
+    const stageRef = useRef(null);
+    const modalBodyRef = useRef(null);
+    const certPage1StagingRef = useRef(null);
+    const certPage2StagingRef = useRef(null);
 
     // Format verification inspection timestamp
     const [verifiedAt] = useState(() => {
@@ -106,7 +116,34 @@ function CertificateValidation() {
         return { label: level || 'Umum', tone: 'val-lvl-slate', icon: 'fa-book' };
     };
 
-    // Resolve full certificate image URL
+    const templateConfig = certificate?.template_config || null;
+    const isMultiPage = templateConfig?.page_count === 2;
+
+    const updateScales = useCallback(() => {
+        if (stageRef.current) {
+            const availableW = Math.max(200, stageRef.current.clientWidth - 16);
+            setPreviewScale(Math.max(0.15, Math.min(0.6, +(availableW / 1414).toFixed(4))));
+        }
+        if (modalBodyRef.current) {
+            const availableW = Math.max(280, modalBodyRef.current.clientWidth - 32);
+            const availableH = Math.max(200, modalBodyRef.current.clientHeight - 32);
+            const scale = Math.min(availableW / 1414, availableH / 1000);
+            setModalScale(Math.max(0.2, Math.min(0.9, +scale.toFixed(4))));
+        }
+    }, []);
+
+    useEffect(() => {
+        updateScales();
+        const handleResize = () => updateScales();
+        window.addEventListener('resize', handleResize);
+        const timer = setTimeout(updateScales, 120);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            clearTimeout(timer);
+        };
+    }, [updateScales, certificate, showPreviewModal, activePage]);
+
+    // Resolve fallback certificate image URL
     const imageUrl = useMemo(() => {
         if (!certificate) return null;
         let url = certificate.image_file_url;
@@ -152,42 +189,66 @@ function CertificateValidation() {
         }).catch(() => { });
     };
 
-    // Download certificate image
+    // Download certificate matching active ModernCertificateDocument design (PNG/PDF, 1 or 2 pages)
     const downloadCertificate = async () => {
-        if (!imageUrl) {
-            Toast().fire({
-                icon: 'warning',
-                title: 'File Gambar Belum Tersedia'
-            });
-            return;
-        }
+        if (!certificate) return;
 
         try {
             setDownloading(true);
-            const response = await fetch(imageUrl);
-            if (!response.ok) throw new Error('Download failed');
+            let page1Url = null;
+            let page2Url = null;
 
-            const blob = await response.blob();
-            const blobUrl = window.URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            const safeTitle = (certificate.course_title || 'Kursus')
-                .replace(/[^\w\s-]/gi, '')
-                .replace(/\s+/g, '_');
-            link.setAttribute('download', `Sertifikat_${safeTitle}_${certificate.certificate_id}.png`);
-            document.body.appendChild(link);
-            link.click();
-            link.parentNode.removeChild(link);
-            window.URL.revokeObjectURL(blobUrl);
+            if (certPage1StagingRef.current) {
+                const canvas1 = await html2canvas(certPage1StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    backgroundColor: '#ffffff',
+                    logging: false
+                });
+                page1Url = canvas1.toDataURL('image/png');
+            }
 
-            Toast().fire({
-                icon: 'success',
-                title: 'Unduhan Berhasil!',
-                text: 'Sertifikat tersimpan di perangkat Anda',
-                timer: 1800
+            if (isMultiPage && certPage2StagingRef.current) {
+                const canvas2 = await html2canvas(certPage2StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    backgroundColor: '#ffffff',
+                    logging: false
+                });
+                page2Url = canvas2.toDataURL('image/png');
+            }
+
+            if (!page1Url) {
+                page1Url = imageUrl;
+            }
+
+            if (!page1Url) {
+                Toast().fire({
+                    icon: 'warning',
+                    title: 'Berkas Sertifikat Belum Tersedia'
+                });
+                return;
+            }
+
+            await promptCertificateDownload({
+                imageUrl: page1Url,
+                imageUrls: page2Url ? [page1Url, page2Url] : [page1Url],
+                pageCount: isMultiPage ? 2 : 1,
+                courseId: certificate.course_id,
+                certificateId: certificate.formatted_certificate_id || certificate.certificate_id,
+                courseTitle: certificate.course_title || 'Kursus',
+                targetElement: document.querySelector('.val-modal-dialog') || document.body
             });
         } catch (e) {
-            window.open(imageUrl, '_blank');
+            console.error('Error downloading certificate:', e);
+            if (imageUrl) {
+                window.open(imageUrl, '_blank');
+            } else {
+                Toast().fire({
+                    icon: 'error',
+                    title: 'Gagal Mengunduh Sertifikat'
+                });
+            }
         } finally {
             setDownloading(false);
         }
@@ -337,39 +398,61 @@ function CertificateValidation() {
                                                 <i className="fas fa-shield-halved me-1 text-emerald"></i>
                                                 DOKUMEN DIGITAL RESMI
                                             </span>
-                                            <span className="val-cert-frame-zoom">
-                                                <i className="fas fa-magnifying-glass-plus"></i>
-                                            </span>
+                                            <div className="d-flex align-items-center gap-2">
+                                                {isMultiPage && (
+                                                    <div
+                                                        className="val-page-pills"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        role="tablist"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            className={`val-page-pill ${activePage === 1 ? 'active' : ''}`}
+                                                            onClick={() => setActivePage(1)}
+                                                            title="Halaman 1: Sertifikat Utama"
+                                                        >
+                                                            Hal 1
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className={`val-page-pill ${activePage === 2 ? 'active' : ''}`}
+                                                            onClick={() => setActivePage(2)}
+                                                            title="Halaman 2: Transkrip JP"
+                                                        >
+                                                            Hal 2
+                                                        </button>
+                                                    </div>
+                                                )}
+                                                <span className="val-cert-frame-zoom">
+                                                    <i className="fas fa-magnifying-glass-plus"></i>
+                                                </span>
+                                            </div>
                                         </div>
 
-                                        <div className="val-cert-img-container">
-                                            {imageUrl && !imageError ? (
-                                                <img
-                                                    src={imageUrl}
-                                                    alt={`Sertifikat ${certificate.course_title}`}
-                                                    className="val-cert-img"
-                                                    onError={() => setImageError(true)}
-                                                    loading="lazy"
-                                                />
-                                            ) : (
-                                                <div className="val-cert-svg-mockup">
-                                                    <div className="val-mockup-inner">
-                                                        <div className="val-mockup-top">
-                                                            <i className="fas fa-landmark text-teal me-1"></i>
-                                                            <span>SETJEN DPD RI</span>
-                                                        </div>
-                                                        <div className="val-mockup-seal">
-                                                            <i className="fas fa-award"></i>
-                                                        </div>
-                                                        <div className="val-mockup-heading">SERTIFIKAT KELULUSAN</div>
-                                                        <div className="val-mockup-title">{certificate.course_title}</div>
-                                                        <div className="val-mockup-student">{certificate.student_name}</div>
-                                                        <div className="val-mockup-id">
-                                                            {certificate.formatted_certificate_id || certificate.certificate_id}
-                                                        </div>
-                                                    </div>
+                                        <div className="val-cert-img-container" ref={stageRef}>
+                                            <div
+                                                className="val-cert-easel"
+                                                style={{
+                                                    width: `${Math.round(1414 * previewScale)}px`,
+                                                    height: `${Math.round(1000 * previewScale)}px`,
+                                                    position: 'relative'
+                                                }}
+                                            >
+                                                <div
+                                                    style={{
+                                                        transform: `scale(${previewScale})`,
+                                                        transformOrigin: 'top left',
+                                                        width: '1414px',
+                                                        height: '1000px'
+                                                    }}
+                                                >
+                                                    <ModernCertificateDocument
+                                                        certificate={certificate}
+                                                        templateConfig={templateConfig}
+                                                        activePage={activePage}
+                                                    />
                                                 </div>
-                                            )}
+                                            </div>
 
                                             {/* Hover Zoom Prompt */}
                                             <div className="val-cert-overlay">
@@ -650,26 +733,63 @@ function CertificateValidation() {
                                     {certificate.student_name} • {certificate.formatted_certificate_id || certificate.certificate_id}
                                 </small>
                             </div>
-                            <button
-                                type="button"
-                                className="val-modal-close"
-                                onClick={() => setShowPreviewModal(false)}
-                                title="Tutup (Esc)"
-                            >
-                                <i className="fas fa-times"></i>
-                            </button>
+                            <div className="d-flex align-items-center gap-2">
+                                {isMultiPage && (
+                                    <div className="val-page-pills" role="tablist">
+                                        <button
+                                            type="button"
+                                            className={`val-page-pill ${activePage === 1 ? 'active' : ''}`}
+                                            onClick={() => setActivePage(1)}
+                                        >
+                                            Halaman 1: Sertifikat
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`val-page-pill ${activePage === 2 ? 'active' : ''}`}
+                                            onClick={() => setActivePage(2)}
+                                        >
+                                            Halaman 2: Transkrip JP
+                                        </button>
+                                    </div>
+                                )}
+                                <button
+                                    type="button"
+                                    className="val-modal-close"
+                                    onClick={() => setShowPreviewModal(false)}
+                                    title="Tutup (Esc)"
+                                >
+                                    <i className="fas fa-times"></i>
+                                </button>
+                            </div>
                         </div>
 
-                        <div className="val-modal-body">
-                            {imageUrl ? (
-                                <img
-                                    src={imageUrl}
-                                    alt={`Sertifikat ${certificate.course_title}`}
-                                    className="val-modal-img"
-                                />
-                            ) : (
-                                <div className="val-modal-empty">Gambar sertifikat tidak tersedia</div>
-                            )}
+                        <div className="val-modal-body" ref={modalBodyRef}>
+                            <div
+                                style={{
+                                    width: `${Math.round(1414 * modalScale)}px`,
+                                    height: `${Math.round(1000 * modalScale)}px`,
+                                    position: 'relative',
+                                    boxShadow: '0 8px 28px rgba(0, 0, 0, 0.45)',
+                                    borderRadius: '4px',
+                                    overflow: 'hidden',
+                                    background: '#ffffff'
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        transform: `scale(${modalScale})`,
+                                        transformOrigin: 'top left',
+                                        width: '1414px',
+                                        height: '1000px'
+                                    }}
+                                >
+                                    <ModernCertificateDocument
+                                        certificate={certificate}
+                                        templateConfig={templateConfig}
+                                        activePage={activePage}
+                                    />
+                                </div>
+                            </div>
                         </div>
 
                         <div className="val-modal-footer">
@@ -680,7 +800,7 @@ function CertificateValidation() {
                                 disabled={downloading}
                             >
                                 <i className="fas fa-download me-2"></i>
-                                Unduh Gambar (PNG)
+                                {downloading ? 'Memproses...' : 'Unduh Dokumen (PDF / PNG)'}
                             </button>
                             <button
                                 type="button"
@@ -691,6 +811,39 @@ function CertificateValidation() {
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Hidden 1414x1000 Staging Area for Ultra-HD PDF/PNG Download */}
+            {certificate && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        left: '-9999px',
+                        top: 0,
+                        width: '1414px',
+                        height: '1000px',
+                        zIndex: -9999,
+                        overflow: 'hidden',
+                        pointerEvents: 'none',
+                        background: '#ffffff'
+                    }}
+                    aria-hidden="true"
+                >
+                    <ModernCertificateDocument
+                        ref={certPage1StagingRef}
+                        certificate={certificate}
+                        templateConfig={templateConfig}
+                        activePage={1}
+                    />
+                    {isMultiPage && (
+                        <ModernCertificateDocument
+                            ref={certPage2StagingRef}
+                            certificate={certificate}
+                            templateConfig={templateConfig}
+                            activePage={2}
+                        />
+                    )}
                 </div>
             )}
 

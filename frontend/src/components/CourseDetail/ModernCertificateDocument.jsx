@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode.react';
 import { moment } from '../../utils/dayjs';
 import { calculateCourseJP } from '../../utils/courseUtils';
@@ -118,6 +118,52 @@ const ModernCertificateDocument = React.forwardRef(({
     const certDate = certificate?.date
         ? moment(certificate.date).format('DD MMMM YYYY')
         : moment().format('DD MMMM YYYY');
+
+    // Dynamic typography sizing for long Name, Position/Unit, and Course Title
+    const getStudentNameFontSize = (name) => {
+        const len = (name || '').trim().length;
+        if (len > 60) return '28px';
+        if (len > 45) return '34px';
+        if (len > 32) return '42px';
+        return '50px';
+    };
+
+    const getCredentialFontSize = (text, isNonNip) => {
+        const len = (text || '').trim().length;
+        if (len > 120) return '11px';
+        if (len > 85) return '12.5px';
+        return isNonNip ? '14.5px' : '14px';
+    };
+
+    const getCourseTitleFontSize = (title) => {
+        const len = (title || '').trim().length;
+        if (len > 140) return '18px';
+        if (len > 100) return '21px';
+        if (len > 65) return '25px';
+        return '30px';
+    };
+
+    const credentialDisplayText = formattedNip ? secondaryCredential : primaryCredential;
+    const studentNameFontSize = getStudentNameFontSize(studentName);
+    const credentialFontSize = getCredentialFontSize(credentialDisplayText, !formattedNip);
+    const courseTitleFontSize = getCourseTitleFontSize(courseTitle);
+
+    // Auto-density guard: if content still exceeds 1000px container height, step up density level (0 -> 1 -> 2)
+    const contentRef = useRef(null);
+    const [densityLevel, setDensityLevel] = useState(0);
+
+    useLayoutEffect(() => {
+        setDensityLevel(0);
+    }, [studentName, credentialDisplayText, courseTitle, statementText, activePage, cfg.show_instructor_signature]);
+
+    useLayoutEffect(() => {
+        if (activePage === 2) return;
+        const el = contentRef.current;
+        if (!el) return;
+        if (el.scrollHeight > el.clientHeight + 2 && densityLevel < 2) {
+            setDensityLevel((prev) => Math.min(2, prev + 1));
+        }
+    }, [densityLevel, activePage, studentName, credentialDisplayText, courseTitle, statementText]);
 
     // QR validation URL
     const qrUrl = certificate?.qr_code_url || (validationToken ? `${window.location.origin}/certificate/validate/${validationToken}/` : window.location.href);
@@ -299,7 +345,10 @@ const ModernCertificateDocument = React.forwardRef(({
                 </div>
             ) : (
                 /* 📄 HALAMAN 1: SERTIFIKAT UTAMA */
-                <div className="modern-cert-content">
+                <div
+                    ref={contentRef}
+                    className={`modern-cert-content ${densityLevel === 1 ? 'cert-density-1' : densityLevel === 2 ? 'cert-density-2' : ''}`}
+                >
                 {/* 1. Official Kop Lembaga */}
                 <div className="modern-cert-header">
                     {showLogoLeft ? (
@@ -346,7 +395,12 @@ const ModernCertificateDocument = React.forwardRef(({
                 {/* 3. Recipient Section */}
                 <div className="modern-cert-recipient-area">
                     <p className="cert-awarded-to">Diberikan dengan penuh kehormatan kepada:</p>
-                    <h2 className="cert-student-name" style={{ color: primaryColor }}>{studentName}</h2>
+                    <h2
+                        className="cert-student-name"
+                        style={{ color: primaryColor, fontSize: studentNameFontSize }}
+                    >
+                        {studentName}
+                    </h2>
                     <div className="cert-name-ornament">
                         <div className="cert-name-line" style={{ background: `linear-gradient(90deg, transparent, ${accentColor})` }} />
                         <span className="cert-name-star" style={{ color: accentColor }}>✦</span>
@@ -365,8 +419,11 @@ const ModernCertificateDocument = React.forwardRef(({
                         ) : null}
 
                         <div className="cert-position-row">
-                            <span className={`cert-position-text ${!formattedNip ? 'cert-non-nip' : ''}`}>
-                                {formattedNip ? secondaryCredential : primaryCredential}
+                            <span
+                                className={`cert-position-text ${!formattedNip ? 'cert-non-nip' : ''}`}
+                                style={{ fontSize: credentialFontSize }}
+                            >
+                                {credentialDisplayText}
                             </span>
                         </div>
                     </div>
@@ -378,7 +435,12 @@ const ModernCertificateDocument = React.forwardRef(({
                         {statementText}
                     </p>
                     <div className="cert-course-title-box" style={{ borderLeftColor: accentColor, borderRightColor: accentColor }}>
-                        <h3 className="cert-course-title" style={{ color: primaryColor }}>“{courseTitle}”</h3>
+                        <h3
+                            className="cert-course-title"
+                            style={{ color: primaryColor, fontSize: courseTitleFontSize }}
+                        >
+                            “{courseTitle}”
+                        </h3>
                     </div>
                     <div className="cert-meta-badges">
                         <span className="cert-meta-chip" title="Beban Pembelajaran ASN (UU No. 20/2023 Pasal 49)">
