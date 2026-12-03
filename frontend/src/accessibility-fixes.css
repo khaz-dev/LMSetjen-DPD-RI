@@ -55,7 +55,7 @@ textarea::placeholder {
 input:disabled,
 textarea:disabled,
 select:disabled,
-button:disabled {
+button:not(.btn):disabled {
   color: #767676 !important; /* Contrast: 4.5:1 exactly ✅ */
 }
 
