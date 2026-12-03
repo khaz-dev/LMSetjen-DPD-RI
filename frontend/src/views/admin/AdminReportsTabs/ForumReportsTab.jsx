@@ -40,6 +40,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     const [showCategoryModal, setShowCategoryModal] = useState(false);
     const [editingCategory, setEditingCategory] = useState(null);
     const [savingCategory, setSavingCategory] = useState(false);
+    const [categoryFormError, setCategoryFormError] = useState({ summary: "", fields: {} });
     const [categoryForm, setCategoryForm] = useState({
         title: "",
         slug: "",
@@ -384,8 +385,85 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     // =========================================================================
     // CATEGORY MANAGEMENT ACTIONS
     // =========================================================================
+    const CATEGORY_FIELD_LABELS = {
+        name: "Nama Rumpun Forum",
+        title: "Nama Rumpun Forum",
+        slug: "Slug URL",
+        description: "Deskripsi Ruang Lingkup",
+        icon: "Ikon Rumpun",
+        badge_color: "Warna Identitas Badge",
+        order: "Urutan Tampilan",
+        is_active: "Status Aktif",
+    };
+
+    const parseCategoryApiError = (error) => {
+        if (!error.response) {
+            return {
+                summary: "Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.",
+                fields: {},
+            };
+        }
+
+        const { status, data } = error.response;
+        const fields = {};
+        const messages = [];
+
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+            Object.entries(data).forEach(([key, val]) => {
+                if (key === "detail" || key === "error" || key === "message") {
+                    const text = Array.isArray(val) ? val[0] : String(val);
+                    if (text) messages.push(text);
+                    return;
+                }
+                const fieldKey = key === "title" ? "name" : key;
+                const fieldMsg = Array.isArray(val) ? val[0] : String(val);
+                if (fieldMsg) {
+                    fields[fieldKey] = fieldMsg;
+                    const label = CATEGORY_FIELD_LABELS[fieldKey] || fieldKey;
+                    messages.push(`${label}: ${fieldMsg}`);
+                }
+            });
+        } else if (typeof data === "string" && data.trim()) {
+            messages.push(data.trim());
+        }
+
+        if (messages.length === 0) {
+            if (status === 401) {
+                messages.push("Sesi login Anda telah berakhir. Silakan login ulang.");
+            } else if (status === 403) {
+                messages.push("Akses ditolak. Hanya Administrator atau Staff yang dapat mengelola rumpun forum.");
+            } else if (status === 404) {
+                messages.push("Endpoint atau data rumpun forum tidak ditemukan di server.");
+            } else if (status >= 500) {
+                messages.push(`Terjadi gangguan pada server (HTTP ${status}). Silakan coba beberapa saat lagi.`);
+            } else {
+                messages.push(`Gagal menyimpan rumpun forum (HTTP ${status}).`);
+            }
+        }
+
+        return {
+            summary: messages.join(" • "),
+            fields,
+        };
+    };
+
+    const updateCategoryField = (field, value, errorKey = field) => {
+        setCategoryForm((prev) => ({ ...prev, [field]: value }));
+        if (categoryFormError.fields[errorKey] || categoryFormError.summary) {
+            setCategoryFormError((prev) => {
+                const nextFields = { ...prev.fields };
+                delete nextFields[errorKey];
+                return {
+                    summary: Object.keys(nextFields).length > 0 ? prev.summary : "",
+                    fields: nextFields,
+                };
+            });
+        }
+    };
+
     const handleOpenCreateCategory = () => {
         setEditingCategory(null);
+        setCategoryFormError({ summary: "", fields: {} });
         setCategoryForm({
             title: "",
             slug: "",
@@ -400,6 +478,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
     const handleOpenEditCategory = (cat) => {
         setEditingCategory(cat);
+        setCategoryFormError({ summary: "", fields: {} });
         setCategoryForm({
             title: cat.name || cat.title || "",
             slug: cat.slug || "",
@@ -414,20 +493,50 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
     const handleSaveCategory = async (e) => {
         e.preventDefault();
-        if (!categoryForm.title.trim()) {
-            Toast().fire({ icon: "warning", title: "Nama Rumpun Forum wajib diisi!" });
+        const trimmedName = categoryForm.title.trim();
+        const trimmedSlug = categoryForm.slug.trim();
+        const parsedOrder = Number(categoryForm.order);
+        const clientFields = {};
+
+        if (!trimmedName) {
+            clientFields.name = "Nama Rumpun Forum wajib diisi.";
+        } else if (trimmedName.length > 150) {
+            clientFields.name = "Nama Rumpun Forum maksimal 150 karakter.";
+        }
+
+        if (trimmedSlug) {
+            if (!/^[a-zA-Z0-9_-]+$/.test(trimmedSlug)) {
+                clientFields.slug = "Slug URL hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).";
+            } else if (trimmedSlug.length > 150) {
+                clientFields.slug = "Slug URL maksimal 150 karakter.";
+            }
+        }
+
+        if (categoryForm.order !== "" && (Number.isNaN(parsedOrder) || parsedOrder < 0)) {
+            clientFields.order = "Urutan tampilan tidak boleh bernilai negatif.";
+        }
+
+        if (Object.keys(clientFields).length > 0) {
+            const summary = Object.values(clientFields).join(" • ");
+            setCategoryFormError({ summary, fields: clientFields });
+            Toast().fire({
+                icon: "warning",
+                title: "Data Rumpun Belum Valid",
+                text: summary,
+            });
             return;
         }
 
         try {
             setSavingCategory(true);
+            setCategoryFormError({ summary: "", fields: {} });
             const payload = {
-                title: categoryForm.title.trim(),
-                slug: categoryForm.slug.trim() || undefined,
+                name: trimmedName,
+                ...(trimmedSlug ? { slug: trimmedSlug } : {}),
                 description: categoryForm.description.trim(),
-                icon: categoryForm.icon,
+                icon: categoryForm.icon.trim() || "fas fa-folder",
                 badge_color: categoryForm.badge_color,
-                order: parseInt(categoryForm.order, 10) || 0,
+                order: Math.max(0, parseInt(categoryForm.order, 10) || 0),
                 is_active: Boolean(categoryForm.is_active),
             };
 
@@ -444,8 +553,13 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             console.error("Error saving category:", error);
-            const msg = error.response?.data?.title?.[0] || error.response?.data?.slug?.[0] || error.response?.data?.error || "Gagal menyimpan rumpun forum";
-            Toast().fire({ icon: "error", title: msg });
+            const parsedError = parseCategoryApiError(error);
+            setCategoryFormError(parsedError);
+            Toast().fire({
+                icon: "error",
+                title: editingCategory ? "Gagal Memperbarui Rumpun Forum" : "Gagal Menambahkan Rumpun Forum",
+                text: parsedError.summary,
+            });
         } finally {
             setSavingCategory(false);
         }
@@ -1346,8 +1460,18 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                             ></button>
                         </div>
 
-                        <form onSubmit={handleSaveCategory} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+                        <form onSubmit={handleSaveCategory} noValidate style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
                             <div style={{ padding: "1.25rem", overflowY: "auto", flex: 1 }}>
+                                {categoryFormError.summary && (
+                                    <div className="alert alert-danger py-2 px-3 mb-3 small d-flex align-items-start gap-2" role="alert">
+                                        <i className="fas fa-circle-exclamation mt-1 flex-shrink-0"></i>
+                                        <div>
+                                            <div className="fw-bold">Gagal menyimpan rumpun forum:</div>
+                                            <div>{categoryFormError.summary}</div>
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* Pratinjau Badge Real-time */}
                                 <div className="p-3 mb-3 rounded-3 text-center border" style={{ backgroundColor: "#f8fafc" }}>
                                     <div className="small text-muted mb-1 fw-bold">Pratinjau Tampilan Badge Rumpun di Forum:</div>
@@ -1366,12 +1490,16 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                     </label>
                                     <input
                                         type="text"
-                                        className="form-control form-control-sm"
+                                        className={`form-control form-control-sm ${categoryFormError.fields.name ? "is-invalid" : ""}`}
                                         placeholder="Contoh: Tata Usaha & Kepegawaian, Riset Parlemen..."
                                         value={categoryForm.title}
-                                        onChange={(e) => setCategoryForm({ ...categoryForm, title: e.target.value })}
+                                        onChange={(e) => updateCategoryField("title", e.target.value, "name")}
+                                        maxLength={150}
                                         required
                                     />
+                                    {categoryFormError.fields.name && (
+                                        <div className="invalid-feedback">{categoryFormError.fields.name}</div>
+                                    )}
                                 </div>
 
                                 <div className="row g-2 mb-3">
@@ -1381,11 +1509,19 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                         </label>
                                         <input
                                             type="text"
-                                            className="form-control form-control-sm"
+                                            className={`form-control form-control-sm ${categoryFormError.fields.slug ? "is-invalid" : ""}`}
                                             placeholder="Otomatis jika dikosongkan"
                                             value={categoryForm.slug}
-                                            onChange={(e) => setCategoryForm({ ...categoryForm, slug: e.target.value })}
+                                            onChange={(e) => updateCategoryField("slug", e.target.value, "slug")}
+                                            maxLength={150}
                                         />
+                                        {categoryFormError.fields.slug ? (
+                                            <div className="invalid-feedback">{categoryFormError.fields.slug}</div>
+                                        ) : (
+                                            <div className="form-text" style={{ fontSize: "0.7rem" }}>
+                                                Gunakan huruf, angka, <code>-</code>, atau <code>_</code>.
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="col-md-6">
                                         <label className="form-label small fw-bold text-dark">
@@ -1393,10 +1529,14 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                         </label>
                                         <input
                                             type="number"
-                                            className="form-control form-control-sm"
+                                            min={0}
+                                            className={`form-control form-control-sm ${categoryFormError.fields.order ? "is-invalid" : ""}`}
                                             value={categoryForm.order}
-                                            onChange={(e) => setCategoryForm({ ...categoryForm, order: e.target.value })}
+                                            onChange={(e) => updateCategoryField("order", e.target.value, "order")}
                                         />
+                                        {categoryFormError.fields.order && (
+                                            <div className="invalid-feedback">{categoryFormError.fields.order}</div>
+                                        )}
                                     </div>
                                 </div>
 
@@ -1405,12 +1545,15 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                         Deskripsi Ruang Lingkup
                                     </label>
                                     <textarea
-                                        className="form-control form-control-sm"
+                                        className={`form-control form-control-sm ${categoryFormError.fields.description ? "is-invalid" : ""}`}
                                         rows={2}
                                         placeholder="Jelaskan topik materi, kompetensi, atau unit kerja yang tercakup dalam rumpun ini..."
                                         value={categoryForm.description}
-                                        onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
+                                        onChange={(e) => updateCategoryField("description", e.target.value, "description")}
                                     ></textarea>
+                                    {categoryFormError.fields.description && (
+                                        <div className="invalid-feedback">{categoryFormError.fields.description}</div>
+                                    )}
                                 </div>
 
                                 {/* Pilihan Warna Badge */}

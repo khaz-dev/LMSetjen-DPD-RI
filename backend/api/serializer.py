@@ -4654,18 +4654,62 @@ class ForumCategorySerializer(serializers.ModelSerializer):
             'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'topics_count', 'posts_count']
+        extra_kwargs = {
+            'name': {
+                'error_messages': {
+                    'required': 'Nama rumpun forum wajib diisi.',
+                    'blank': 'Nama rumpun forum tidak boleh kosong.',
+                    'max_length': 'Nama rumpun forum maksimal 150 karakter.',
+                }
+            },
+            'slug': {
+                'required': False,
+                'allow_blank': True,
+                'error_messages': {
+                    'invalid': 'Slug URL hanya boleh berisi huruf, angka, tanda hubung (-), atau garis bawah (_).',
+                    'unique': 'Slug URL tersebut sudah digunakan oleh rumpun forum lain.',
+                    'max_length': 'Slug URL maksimal 150 karakter.',
+                }
+            },
+            'order': {
+                'error_messages': {
+                    'min_value': 'Urutan tampilan tidak boleh bernilai negatif.',
+                    'invalid': 'Urutan tampilan harus berupa angka.',
+                }
+            },
+        }
+
+    def validate_name(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            raise serializers.ValidationError('Nama rumpun forum wajib diisi.')
+        return cleaned
+
+    def _generate_unique_slug(self, name, exclude_id=None):
+        from django.utils.text import slugify
+        base_slug = slugify(name or 'rumpun') or 'rumpun'
+        slug = base_slug
+        counter = 1
+        qs = api_models.ForumCategory.objects.all()
+        if exclude_id is not None:
+            qs = qs.exclude(id=exclude_id)
+        while qs.filter(slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+        return slug
 
     def create(self, validated_data):
-        from django.utils.text import slugify
         if not validated_data.get('slug'):
-            base_slug = slugify(validated_data.get('name', 'rumpun'))
-            slug = base_slug
-            counter = 1
-            while api_models.ForumCategory.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            validated_data['slug'] = slug
+            validated_data['slug'] = self._generate_unique_slug(validated_data.get('name', 'rumpun'))
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if 'slug' in validated_data and not validated_data.get('slug'):
+            validated_data['slug'] = instance.slug or self._generate_unique_slug(
+                validated_data.get('name', instance.name),
+                exclude_id=instance.id
+            )
+        return super().update(instance, validated_data)
 
 
 class ForumTopicMessageSerializer(serializers.ModelSerializer):

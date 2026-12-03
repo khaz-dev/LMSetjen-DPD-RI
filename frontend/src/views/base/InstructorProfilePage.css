@@ -39,6 +39,18 @@ body.instructor-theme section.instructor-hero-banner,
     will-change: padding, box-shadow;
 }
 
+/* Container inside Hero Banner - aligned with .header-container (1400px, 1.25rem padding) */
+.instructor-profile-wrapper .instructor-hero-banner > .container,
+.instructor-hero-banner > .container {
+    width: 100%;
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+    box-sizing: border-box;
+}
+
 /* ==========================================================================
    STICKY & COMPACT STATE (Triggered on Scroll Down)
    Fixed positioning pinned right beneath BaseHeader with zero layout shifts
@@ -511,9 +523,17 @@ body.instructor-theme section.instructor-hero-banner.is-stuck,
 /* ==========================================================================
    2. MAIN CONTENT & TWO-COLUMN LAYOUT
    ========================================================================== */
+.instructor-profile-wrapper .instructor-content-container,
 .instructor-content-container {
+    width: 100%;
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
     padding-top: 1.5rem;
     padding-bottom: 2.5rem;
+    box-sizing: border-box;
 }
 
 .instructor-sidebar-stack {
