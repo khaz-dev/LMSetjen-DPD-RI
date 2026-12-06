@@ -58,6 +58,156 @@ const convertEmbedUrlToViewable = (fileUrl, videoType) => {
     return fileUrl;
 };
 
+// Helper: format numeric score/weight cleanly without trailing .00
+const formatQuizNumber = (val, fallback = "0") => {
+    if (val === undefined || val === null || val === "") return fallback;
+    const num = Number(val);
+    if (isNaN(num)) return String(val);
+    return num.toFixed(2).replace(/\.00$/, "").replace(/(\.[0-9])0$/, "$1");
+};
+
+// Helper: compute maximum achievable points for weighted scoring quizzes
+const getWeightedQuizMaxPoints = (quiz) => {
+    if (!quiz || quiz.scoring_mode !== "weighted") return 100;
+    if (quiz.max_possible_points !== undefined && quiz.max_possible_points !== null && Number(quiz.max_possible_points) > 0) {
+        return Number(quiz.max_possible_points);
+    }
+
+    let displayCount = 0;
+    if (quiz.display_question_count !== undefined && quiz.display_question_count !== null && Number(quiz.display_question_count) > 0) {
+        displayCount = Number(quiz.display_question_count);
+    } else if (quiz.question_display_count !== undefined && quiz.question_display_count !== null && Number(quiz.question_display_count) > 0) {
+        displayCount = Number(quiz.question_display_count);
+    } else if (Array.isArray(quiz.blueprint_rules) && quiz.blueprint_rules.length > 0) {
+        displayCount = quiz.blueprint_rules.reduce((acc, r) => {
+            if (!r || typeof r !== "object") return acc;
+            const count = Number(r.question_count) || (Number(r.end_num) - Number(r.start_num) + 1) || 0;
+            return acc + (count > 0 ? count : 0);
+        }, 0);
+    }
+
+    const questions = quiz.questions || [];
+    if (questions.length > 0) {
+        const weights = questions.map((q) => {
+            const choices = q.choices || [];
+            if (choices.length === 0) return 0;
+            return Math.max(0, ...choices.map((c) => Number(c.point_weight || 0)));
+        });
+        const totalMax = weights.reduce((a, b) => a + b, 0);
+        if (displayCount > 0 && displayCount < questions.length) {
+            return Math.round((totalMax / questions.length) * displayCount);
+        }
+        return totalMax;
+    }
+
+    return 0;
+};
+
+// Shared renderer for quiz question & choice cards (adapts to standard vs weighted scoring)
+const renderQuizQuestions = (quiz, { cardBg = "bg-white", showHeader = false, hasRandomBank = false, questionDisplayCount = 0 } = {}) => {
+    const isWeighted = quiz?.scoring_mode === "weighted";
+    const questions = quiz?.questions || [];
+
+    return (
+        <div className="acrd-questions-list">
+            {showHeader && (
+                <div className="d-flex align-items-center justify-content-between mb-2">
+                    <span className="small text-muted fw-semibold">
+                        <i className="fas fa-list-ol me-1"></i> Daftar Pertanyaan ({questions.length} Butir Soal Tersimpan):
+                    </span>
+                    {hasRandomBank && (
+                        <span className="badge bg-teal-subtle text-teal border border-teal-subtle small">
+                            Diacak {questionDisplayCount} per Peserta
+                        </span>
+                    )}
+                </div>
+            )}
+            {questions.map((question, quIdx) => {
+                const choices = question.choices || [];
+                const maxQuestionWeight = isWeighted && choices.length > 0
+                    ? Math.max(0, ...choices.map((c) => Number(c.point_weight || 0)))
+                    : 0;
+
+                return (
+                    <div key={question.question_id || quIdx} className={`acrd-question-card mb-2 p-2 rounded border ${cardBg}`}>
+                        <div className="d-flex align-items-start gap-2 mb-2">
+                            <span className="badge bg-dark text-white flex-shrink-0" style={{ fontSize: "0.7rem", marginTop: "2px" }}>
+                                Soal {quIdx + 1}
+                            </span>
+                            <div className="fw-semibold small text-dark flex-grow-1">
+                                {question.question_text}
+                            </div>
+                            {isWeighted && (
+                                <span
+                                    className="badge flex-shrink-0"
+                                    style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "0.68rem" }}
+                                    title="Bobot poin tertinggi pada soal ini"
+                                >
+                                    <i className="fas fa-coins me-1"></i>Maks {formatQuizNumber(maxQuestionWeight)} Poin
+                                </span>
+                            )}
+                        </div>
+
+                        {choices.length > 0 ? (
+                            <div className="acrd-choices-grid">
+                                {choices.map((choice, cIdx) => {
+                                    const weight = Number(choice.point_weight || 0);
+                                    const isTopWeight = isWeighted && maxQuestionWeight > 0 && weight === maxQuestionWeight;
+                                    const hasPositiveWeight = isWeighted && weight > 0 && !isTopWeight;
+                                    const pillClass = isWeighted
+                                        ? (isTopWeight ? "weighted-top" : hasPositiveWeight ? "weighted-mid" : "")
+                                        : (choice.is_correct ? "correct" : "");
+
+                                    return (
+                                        <div
+                                            key={choice.choice_id || cIdx}
+                                            className={`acrd-choice-pill ${pillClass}`}
+                                        >
+                                            <span className="acrd-choice-letter">
+                                                {String.fromCharCode(65 + cIdx)}.
+                                            </span>
+                                            <span className="acrd-choice-text flex-grow-1">
+                                                {choice.choice_text}
+                                            </span>
+                                            {isWeighted ? (
+                                                <span
+                                                    className={`badge py-0 px-1 ms-1 ${isTopWeight ? "text-white" : hasPositiveWeight ? "" : "bg-light text-muted border"}`}
+                                                    style={{
+                                                        fontSize: "0.65rem",
+                                                        ...(isTopWeight
+                                                            ? { backgroundColor: "#d97706" }
+                                                            : hasPositiveWeight
+                                                                ? { backgroundColor: "#fef3c7", border: "1px solid #fde68a", color: "#92400e" }
+                                                                : {})
+                                                    }}
+                                                    title={isTopWeight ? "Pilihan dengan bobot poin tertinggi" : `Bobot ${formatQuizNumber(weight)} poin`}
+                                                >
+                                                    {isTopWeight && <i className="fas fa-star me-1"></i>}
+                                                    {formatQuizNumber(weight)} Poin
+                                                </span>
+                                            ) : (
+                                                choice.is_correct && (
+                                                    <span className="badge bg-success text-white py-0 px-1 ms-1" style={{ fontSize: "0.65rem" }}>
+                                                        <i className="fas fa-check me-0"></i> Kunci
+                                                    </span>
+                                                )
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <div className="text-muted small fst-italic ps-4">
+                                Belum ada pilihan jawaban untuk pertanyaan ini.
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+};
+
 // Helper: get standard embed URL for iframe players
 const getEmbedUrl = (url) => {
     if (!url) return "";
@@ -1191,6 +1341,8 @@ function AdminCourseReviewDetail() {
                                                                             const blueprintRules = Array.isArray(targetQuiz?.blueprint_rules) ? targetQuiz.blueprint_rules : [];
                                                                             const questionDisplayCount = parseInt(targetQuiz?.question_display_count || 0);
                                                                             const hasRandomBank = !isPrePost && questionDisplayCount > 0 && questionCount > 0;
+                                                                            const isQuizWeighted = targetQuiz?.scoring_mode === "weighted";
+                                                                            const targetQuizMaxPoints = isQuizWeighted ? getWeightedQuizMaxPoints(targetQuiz) : 100;
 
                                                                             const rawFile = lecture.file || lecture.youtubeLink || lecture.gdriveLink || lecture.uploadedFile || "";
                                                                             const fileUrl = rawFile.startsWith("http") || rawFile.startsWith("blob:") || rawFile.startsWith("data:")
@@ -1321,9 +1473,20 @@ function AdminCourseReviewDetail() {
                                                                                                         </span>
                                                                                                     )}
 
+                                                                                                    {isQuizWeighted && (
+                                                                                                        <span
+                                                                                                            className="badge small py-1"
+                                                                                                            style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a" }}
+                                                                                                            title="Mode Penilaian Bobot Poin: tiap pilihan memiliki bobot poin tersendiri"
+                                                                                                        >
+                                                                                                            <i className="fas fa-balance-scale me-1"></i> Bobot Poin
+                                                                                                        </span>
+                                                                                                    )}
+
                                                                                                     {targetQuiz?.passing_score !== undefined && (
                                                                                                         <span className="badge bg-light text-secondary border small py-1" title="Nilai Kelulusan Minimum">
-                                                                                                            <i className="fas fa-award text-success me-1"></i> Min Skor: {Number(targetQuiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1')}
+                                                                                                            <i className="fas fa-award text-success me-1"></i> Min Skor: {formatQuizNumber(targetQuiz.passing_score, "70")}
+                                                                                                            {isQuizWeighted && targetQuizMaxPoints > 0 ? ` / ${formatQuizNumber(targetQuizMaxPoints)} Poin` : ""}
                                                                                                         </span>
                                                                                                     )}
                                                                                                     {targetQuiz?.duration_minutes ? (
@@ -2083,47 +2246,7 @@ function AdminCourseReviewDetail() {
                                                                                             )}
 
                                                                                             {targetQuiz?.questions && targetQuiz.questions.length > 0 ? (
-                                                                                                <div className="acrd-questions-list">
-                                                                                                    {targetQuiz.questions.map((question, quIdx) => (
-                                                                                                        <div key={question.question_id || quIdx} className="acrd-question-card mb-2 p-2 rounded border bg-light">
-                                                                                                            <div className="d-flex align-items-start gap-2 mb-2">
-                                                                                                                <span className="badge bg-dark text-white flex-shrink-0" style={{ fontSize: "0.7rem", marginTop: "2px" }}>
-                                                                                                                    Soal {quIdx + 1}
-                                                                                                                </span>
-                                                                                                                <div className="fw-semibold small text-dark flex-grow-1">
-                                                                                                                    {question.question_text}
-                                                                                                                </div>
-                                                                                                            </div>
-
-                                                                                                            {question.choices && question.choices.length > 0 ? (
-                                                                                                                <div className="acrd-choices-grid">
-                                                                                                                    {question.choices.map((choice, cIdx) => (
-                                                                                                                        <div
-                                                                                                                            key={choice.choice_id || cIdx}
-                                                                                                                            className={`acrd-choice-pill ${choice.is_correct ? "correct" : ""}`}
-                                                                                                                        >
-                                                                                                                            <span className="acrd-choice-letter">
-                                                                                                                                {String.fromCharCode(65 + cIdx)}.
-                                                                                                                            </span>
-                                                                                                                            <span className="acrd-choice-text flex-grow-1">
-                                                                                                                                {choice.choice_text}
-                                                                                                                            </span>
-                                                                                                                            {choice.is_correct && (
-                                                                                                                                <span className="badge bg-success text-white py-0 px-1 ms-1" style={{ fontSize: "0.65rem" }}>
-                                                                                                                                    <i className="fas fa-check me-0"></i> Kunci
-                                                                                                                                </span>
-                                                                                                                            )}
-                                                                                                                        </div>
-                                                                                                                    ))}
-                                                                                                                </div>
-                                                                                                            ) : (
-                                                                                                                <div className="text-muted small fst-italic ps-4">
-                                                                                                                    Belum ada pilihan jawaban untuk pertanyaan ini.
-                                                                                                                </div>
-                                                                                                            )}
-                                                                                                        </div>
-                                                                                                    ))}
-                                                                                                </div>
+                                                                                                renderQuizQuestions(targetQuiz, { cardBg: "bg-light" })
                                                                                             ) : isPrePost ? (
                                                                                                 <div className="text-center py-3 text-muted small fst-italic bg-light rounded border">
                                                                                                     <i className="fas fa-info-circle me-1 text-primary"></i> Butir soal ujian ini ditarik dinamis dari modul kuis sumber berdasarkan aturan blueprint saat peserta memulai ujian.
@@ -2223,9 +2346,11 @@ function AdminCourseReviewDetail() {
                                                 const questionDisplayCount = parseInt(quiz.question_display_count || 0);
                                                 const hasRandomBank = quiz.quiz_type === "quiz" && questionDisplayCount > 0 && qCount > 0;
                                                 const totalBlueprintQuestions = blueprintRules.reduce((sum, r) => sum + (parseInt(r.question_count) || (parseInt(r.end_num) - parseInt(r.start_num) + 1) || 0), 0);
+                                                const isWeighted = quiz.scoring_mode === "weighted";
+                                                const weightedMaxPoints = isWeighted ? getWeightedQuizMaxPoints(quiz) : 100;
 
                                                 return (
-                                                    <div key={quizId} className="acrd-quiz-block mb-2">
+                                                    <div key={quizId} className={`acrd-quiz-block ${isWeighted ? "acrd-quiz-block--weighted" : ""} mb-2`}>
                                                         <div
                                                             className={`acrd-quiz-header ${isExpanded ? "expanded" : ""}`}
                                                             onClick={() => toggleQuiz(quizId)}
@@ -2255,6 +2380,15 @@ function AdminCourseReviewDetail() {
                                                                 </strong>
                                                             </div>
                                                             <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                                                                {isWeighted && (
+                                                                    <span
+                                                                        className="badge small py-1"
+                                                                        style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a" }}
+                                                                        title="Mode Penilaian Bobot Poin: tiap pilihan jawaban memiliki bobot poin tersendiri"
+                                                                    >
+                                                                        <i className="fas fa-balance-scale me-1"></i> Bobot Poin{weightedMaxPoints > 0 ? ` (Maks ${formatQuizNumber(weightedMaxPoints)})` : ""}
+                                                                    </span>
+                                                                )}
                                                                 {isPrePost ? (
                                                                     blueprintRules.length > 0 ? (
                                                                         <span className="badge small py-1" style={{ backgroundColor: "#fdf4ff", color: "#a21caf", border: "1px solid #f5d0fe" }} title={`Soal diundi acak dari ${blueprintRules.length} modul kuis sumber`}>
@@ -2302,7 +2436,10 @@ function AdminCourseReviewDetail() {
                                                                     </span>
                                                                     <span className="acrd-quiz-meta-item">
                                                                         <i className="fas fa-award text-warning"></i>
-                                                                        <span><strong>Min Kelulusan:</strong> Skor {quiz.passing_score !== undefined ? Number(quiz.passing_score).toFixed(2).replace(/\.00$/, '').replace(/(\.[0-9])0$/, '$1') : 70}</span>
+                                                                        <span>
+                                                                            <strong>Min Kelulusan:</strong> Skor {quiz.passing_score !== undefined ? formatQuizNumber(quiz.passing_score, "70") : 70}
+                                                                            {isWeighted && weightedMaxPoints > 0 ? ` / ${formatQuizNumber(weightedMaxPoints)} Poin` : ""}
+                                                                        </span>
                                                                     </span>
                                                                     <span className="acrd-quiz-meta-item">
                                                                         <i className="fas fa-clock text-info"></i>
@@ -2399,58 +2536,12 @@ function AdminCourseReviewDetail() {
 
                                                                 {/* Questions List */}
                                                                 {quiz.questions && quiz.questions.length > 0 ? (
-                                                                    <div className="acrd-questions-list">
-                                                                        <div className="d-flex align-items-center justify-content-between mb-2">
-                                                                            <span className="small text-muted fw-semibold">
-                                                                                <i className="fas fa-list-ol me-1"></i> Daftar Pertanyaan ({quiz.questions.length} Butir Soal Tersimpan):
-                                                                            </span>
-                                                                            {hasRandomBank && (
-                                                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle small">
-                                                                                    Diacak {questionDisplayCount} per Peserta
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        {quiz.questions.map((question, quIdx) => (
-                                                                            <div key={question.question_id || quIdx} className="acrd-question-card mb-2 p-2 rounded border bg-white">
-                                                                                <div className="d-flex align-items-start gap-2 mb-2">
-                                                                                    <span className="badge bg-dark text-white flex-shrink-0" style={{ fontSize: "0.7rem", marginTop: "2px" }}>
-                                                                                        Soal {quIdx + 1}
-                                                                                    </span>
-                                                                                    <div className="fw-semibold small text-dark flex-grow-1">
-                                                                                        {question.question_text}
-                                                                                    </div>
-                                                                                </div>
-
-                                                                                {/* Choices list */}
-                                                                                {question.choices && question.choices.length > 0 ? (
-                                                                                    <div className="acrd-choices-grid">
-                                                                                        {question.choices.map((choice, cIdx) => (
-                                                                                            <div
-                                                                                                key={choice.choice_id || cIdx}
-                                                                                                className={`acrd-choice-pill ${choice.is_correct ? "correct" : ""}`}
-                                                                                            >
-                                                                                                <span className="acrd-choice-letter">
-                                                                                                    {String.fromCharCode(65 + cIdx)}.
-                                                                                                </span>
-                                                                                                <span className="acrd-choice-text flex-grow-1">
-                                                                                                    {choice.choice_text}
-                                                                                                </span>
-                                                                                                {choice.is_correct && (
-                                                                                                    <span className="badge bg-success text-white py-0 px-1 ms-1" style={{ fontSize: "0.65rem" }}>
-                                                                                                        <i className="fas fa-check me-0"></i> Kunci
-                                                                                                    </span>
-                                                                                                )}
-                                                                                            </div>
-                                                                                        ))}
-                                                                                    </div>
-                                                                                ) : (
-                                                                                    <div className="text-muted small fst-italic ps-4">
-                                                                                        Belum ada pilihan jawaban untuk pertanyaan ini.
-                                                                                    </div>
-                                                                                )}
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
+                                                                    renderQuizQuestions(quiz, {
+                                                                        cardBg: "bg-white",
+                                                                        showHeader: true,
+                                                                        hasRandomBank,
+                                                                        questionDisplayCount
+                                                                    })
                                                                 ) : isPrePost ? (
                                                                     <div className="text-center py-3 text-muted small fst-italic bg-light rounded border">
                                                                         <i className="fas fa-info-circle me-1 text-primary"></i> Butir soal ujian ini ditarik dinamis dari modul kuis sumber berdasarkan aturan blueprint saat peserta memulai ujian.

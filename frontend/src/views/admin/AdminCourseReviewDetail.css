@@ -679,6 +679,23 @@
     color: #15803d;
 }
 
+.acrd-choice-pill.weighted-top {
+    background: #fffbeb;
+    border-color: #fcd34d;
+    color: #92400e;
+    font-weight: 500;
+}
+
+.acrd-choice-pill.weighted-mid {
+    background: #fefce8;
+    border-color: #fde68a;
+    color: #854d0e;
+}
+
+.acrd-quiz-block--weighted {
+    border-color: #fde68a;
+}
+
 .acrd-choice-letter {
     font-weight: 700;
     color: var(--acrd-teal-dark);
