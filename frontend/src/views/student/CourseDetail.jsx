@@ -10791,17 +10791,11 @@ function CourseDetail() {
                                                                             </div>
 
                                                                             <small className="quiz-intro-description">
-
                                                                                 {isPreTest
-
                                                                                     ? "Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus. Tidak ada syarat nilai kelulusan minimal."
-
                                                                                     : isPostTest
-
                                                                                         ? "Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum dan kuis kursus."
-
-                                                                                        : (selectedQuiz.description || "Uji pemahaman Anda tentang materi kursus")}
-
+                                                                                        : "Uji pemahaman Anda tentang materi kursus"}
                                                                             </small>
 
                                                                         </div>
