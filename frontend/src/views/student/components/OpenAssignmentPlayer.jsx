@@ -3,6 +3,7 @@ import useAxios from "../../../utils/useAxios";
 import Toast from "../../plugin/Toast";
 import UserData from "../../plugin/UserData";
 import LessonNavigationButtons from "../../../components/CourseDetail/LessonNavigationButtons";
+import { exitAllFullscreen } from "../../../utils/fullscreenUtils";
 
 const PLACEHOLDER_PHRASES = [
     "menyusul", "belum tahu", "tidak tahu", "gak tahu", "ga tahu",
@@ -152,13 +153,7 @@ function OpenAssignmentPlayer({ variantItem, courseTitle, studentName, onSubmitt
                 target.webkitRequestFullscreen();
             }
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen().catch((err) => {
-                    console.warn("[OpenAssignmentPlayer] Exit fullscreen error:", err);
-                });
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            }
+            exitAllFullscreen();
         }
     }, []);
 
@@ -745,38 +740,36 @@ function OpenAssignmentPlayer({ variantItem, courseTitle, studentName, onSubmitt
                                 )}
                             </div>
                             <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
+                                <button
+                                    type="submit"
+                                    className={`btn btn-sm py-1 px-3 fw-semibold d-inline-flex align-items-center gap-2 ${
+                                        hasUnsavedEdits ? "btn-warning text-dark" : "btn-primary"
+                                    }`}
+                                    disabled={submitting}
+                                    style={{ fontSize: "11.5px" }}
+                                >
+                                    {submitting ? (
+                                        <>
+                                            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                            <span>Memvalidasi &amp; Menyimpan...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className={`fas ${hasUnsavedEdits ? "fa-save" : "fa-paper-plane"}`}></i>
+                                            <span>
+                                                {hasUnsavedEdits
+                                                    ? "Simpan Perubahan Jawaban"
+                                                    : submitSuccess
+                                                    ? "Perbarui Jawaban"
+                                                    : "Kirim & Selesaikan Tugas Isian"}
+                                            </span>
+                                        </>
+                                    )}
+                                </button>
                                 <LessonNavigationButtons
                                     curriculumNav={curriculumNav}
                                     isCurrentCompleted={Boolean(submitSuccess || existingSubmission || variantItem?.is_completed || curriculumNav?.isCurrentCompleted)}
                                     compact={true}
-                                    renderMiddle={
-                                        <button
-                                            type="submit"
-                                            className={`btn btn-sm py-1 px-3 fw-semibold d-inline-flex align-items-center gap-2 ${
-                                                hasUnsavedEdits ? "btn-warning text-dark" : "btn-primary"
-                                            }`}
-                                            disabled={submitting}
-                                            style={{ fontSize: "11.5px" }}
-                                        >
-                                            {submitting ? (
-                                                <>
-                                                    <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                                    <span>Memvalidasi &amp; Menyimpan...</span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <i className={`fas ${hasUnsavedEdits ? "fa-save" : "fa-paper-plane"}`}></i>
-                                                    <span>
-                                                        {hasUnsavedEdits
-                                                            ? "Simpan Perubahan Jawaban"
-                                                            : submitSuccess
-                                                            ? "Perbarui Jawaban"
-                                                            : "Kirim & Selesaikan Tugas Isian"}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </button>
-                                    }
                                 />
                             </div>
                         </div>

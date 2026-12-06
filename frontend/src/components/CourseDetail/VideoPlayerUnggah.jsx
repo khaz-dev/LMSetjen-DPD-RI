@@ -7,6 +7,7 @@ import useAxios from "../../utils/useAxios"; // ✨ PHASE 4.143: For fetching co
 import UserData from "../../views/plugin/UserData"; // ✨ PHASE 4.144+: Get studentId
 import LessonCompletionQuestionModal from "./LessonCompletionQuestionModal"; // ✨ PHASE 4.143
 import LessonNavigationButtons from "./LessonNavigationButtons";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 import "./VideoPlayerUnggah.css";
 
 // ✨ PHASE 4.142: VideoPlayerUnggah - Standalone HTML5 uploaded video player
@@ -97,11 +98,40 @@ const VideoPlayerUnggah = forwardRef(({
         }
     }, [variantItem?.file]);
 
+    const prevFsElementRef = useRef(null);
+
     // ✨ Sinkronkan status fullscreen dengan Fullscreen API browser
     useEffect(() => {
+        const initialFs = document.fullscreenElement || document.webkitFullscreenElement || null;
+        prevFsElementRef.current = initialFs;
+        if (initialFs) {
+            setIsFullscreen(true);
+        }
+
         const handleFullscreenChange = () => {
-            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-            setIsFullscreen(isFs);
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+            const prevFsEl = prevFsElementRef.current;
+            prevFsElementRef.current = fsEl;
+
+            // Jika user masuk fullscreen lewat tombol bawaan <video>, alihkan ke containerRef
+            // agar overlay tombol Sebelumnya / Selanjutnya tetap tampil di mode fullscreen.
+            if (fsEl && videoRef.current && fsEl === videoRef.current && containerRef.current) {
+                if (prevFsEl === containerRef.current) {
+                    exitAllFullscreen();
+                    setIsFullscreen(false);
+                    return;
+                }
+
+                if (containerRef.current.requestFullscreen) {
+                    containerRef.current.requestFullscreen().catch(() => {});
+                } else if (containerRef.current.webkitRequestFullscreen) {
+                    containerRef.current.webkitRequestFullscreen();
+                }
+                setIsFullscreen(true);
+                return;
+            }
+
+            setIsFullscreen(Boolean(fsEl));
         };
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
@@ -277,13 +307,8 @@ const VideoPlayerUnggah = forwardRef(({
                     setIsFullscreen(true);
                 }
             } else {
-                if (document.fullscreenElement) {
-                    document.exitFullscreen();
-                    setIsFullscreen(false);
-                } else if (document.webkitFullscreenElement) {
-                    document.webkitExitFullscreen();
-                    setIsFullscreen(false);
-                }
+                exitAllFullscreen();
+                setIsFullscreen(false);
             }
         }
     };
@@ -644,30 +669,46 @@ const VideoPlayerUnggah = forwardRef(({
                             }
                         }}
                     >
-                        {/* Overlay Navigasi Kurikulum saat Fullscreen */}
-                        {isFullscreen && curriculumNav && (
+                        {/* Overlay Navigasi Kurikulum & Tombol Fullscreen (Pojok Kanan Atas - Transparan) */}
+                        {(isFullscreen || allowVideoAccess) && (
                             <div
                                 onClick={(e) => e.stopPropagation()}
+                                className="d-flex align-items-center gap-2 flex-wrap video-fullscreen-transparent-overlay"
                                 style={{
                                     position: "absolute",
                                     top: "14px",
                                     right: "14px",
                                     zIndex: 35,
-                                    background: "rgba(15, 23, 42, 0.78)",
-                                    backdropFilter: "blur(6px)",
-                                    padding: "6px 10px",
-                                    borderRadius: "8px",
-                                    border: "1px solid rgba(255, 255, 255, 0.16)",
-                                    opacity: mouseActive || !isPlaying ? 1 : 0.25,
+                                    background: "transparent",
+                                    padding: "0",
+                                    border: "none",
+                                    boxShadow: "none",
+                                    opacity: mouseActive || !isPlaying ? 1 : isFullscreen ? 0.25 : 0,
                                     transition: "opacity 0.25s ease",
                                 }}
                             >
-                                <LessonNavigationButtons
-                                    curriculumNav={curriculumNav}
-                                    isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
-                                    compact={true}
-                                    dark={true}
-                                />
+                                {isFullscreen && curriculumNav && (
+                                    <LessonNavigationButtons
+                                        curriculumNav={curriculumNav}
+                                        isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                                        compact={true}
+                                        dark={false}
+                                    />
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-secondary py-1 px-2 fw-semibold d-inline-flex align-items-center gap-1"
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleFullscreen();
+                                    }}
+                                    title={isFullscreen ? "Keluar Layar Penuh (Esc)" : "Layar Penuh"}
+                                    style={{ fontSize: "11.5px" }}
+                                >
+                                    <i className={`fas ${isFullscreen ? "fa-compress" : "fa-expand"}`} style={{ fontSize: "10px" }}></i>
+                                    <span>{isFullscreen ? "Keluar" : "Layar Penuh"}</span>
+                                </button>
                             </div>
                         )}
                         {/* Thin red progress bar at top of video - visible in both normal & fullscreen mode while restricted */}
@@ -730,6 +771,7 @@ const VideoPlayerUnggah = forwardRef(({
                             autoPlay={autoplay && (!seekPosition || seekPosition <= 0)}
                             tabIndex={allowVideoAccess ? 0 : -1}
                             controls={allowVideoAccess}
+                            controlsList={allowVideoAccess ? "nofullscreen" : undefined}
                             onSeeking={handleVideoSeeking}
                             onRateChange={handleRateChange}
                             onContextMenu={(e) => { if (!allowVideoAccess) e.preventDefault(); }}

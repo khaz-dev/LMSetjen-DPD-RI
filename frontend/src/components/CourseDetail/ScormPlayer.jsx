@@ -3,6 +3,7 @@ import { Tooltip, OverlayTrigger } from "react-bootstrap";
 import useAxios from "../../utils/useAxios";
 import Toast from "../../views/plugin/Toast";
 import LessonNavigationButtons from "./LessonNavigationButtons";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 
 const ScormPlayer = ({
   variantItem,
@@ -353,24 +354,13 @@ const ScormPlayer = ({
         }, "*");
       }
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().then(() => {
-          setFullscreen(false);
-          iframeRef.current?.contentWindow?.postMessage({
-            type: "SCORM_FULLSCREEN_CHANGE",
-            isFullscreen: false
-          }, "*");
-        }).catch(err => {
-          console.warn("[ScormPlayer] Exit fullscreen error:", err);
-        });
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
+      exitAllFullscreen().then(() => {
         setFullscreen(false);
         iframeRef.current?.contentWindow?.postMessage({
           type: "SCORM_FULLSCREEN_CHANGE",
           isFullscreen: false
         }, "*");
-      }
+      });
     }
   }, []);
 
@@ -619,12 +609,12 @@ const ScormPlayer = ({
           width: '100%',
           aspectRatio: (!fullscreen && !isH5p) ? '1020 / 658' : undefined,
           height: fullscreen
-            ? 'calc(100vh - 96px)'
+            ? 'auto'
             : (isH5p
                 ? (contentHeight ? `${contentHeight}px` : 'auto')
                 : `${calculatedScormHeight}px`),
           minHeight: fullscreen
-            ? 'calc(100vh - 96px)'
+            ? 0
             : (isH5p
                 ? (contentHeight ? `${contentHeight}px` : '500px')
                 : `${calculatedScormHeight}px`),

@@ -510,7 +510,7 @@ const PdfRenderer = ({
         >
             {/* Bright Toolbar */}
             <div className="pdf-toolbar">
-                <div className="d-flex align-items-center gap-1">
+                <div className="d-flex align-items-center gap-1" style={{ minWidth: 0 }}>
                     <button
                         type="button"
                         className={`pdf-toolbar-btn ${sidebarOpen ? "active" : ""}`}
@@ -553,7 +553,7 @@ const PdfRenderer = ({
                 </div>
 
                 {/* Zoom & Extras */}
-                <div className="d-flex align-items-center gap-1">
+                <div className="d-flex align-items-center gap-1 ms-auto flex-shrink-0">
                     <button
                         type="button"
                         className="pdf-toolbar-btn"

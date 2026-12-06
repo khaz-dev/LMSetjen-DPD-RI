@@ -10,6 +10,7 @@ import PptxRenderer from '../Common/PptxRenderer';
 import PdfRenderer from '../Common/PdfRenderer';
 import LessonCompletionQuestionModal from './LessonCompletionQuestionModal';
 import LessonNavigationButtons from './LessonNavigationButtons';
+import { exitAllFullscreen } from '../../utils/fullscreenUtils';
 import './VideoPlayerUnggah.css';
 
 /**
@@ -80,11 +81,7 @@ const NonVideoMediaViewer = forwardRef(({
                 target.webkitRequestFullscreen().catch(() => { });
             }
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen().catch(() => { });
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen().catch(() => { });
-            }
+            exitAllFullscreen();
         }
     };
 
@@ -626,7 +623,7 @@ const NonVideoMediaViewer = forwardRef(({
             </div>
 
             {/* Konten Penampil Media */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: '#f8fafc', color: '#1e293b', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: '#f8fafc', color: '#1e293b', overflow: 'hidden' }}>
                 {isYouTube && youtubeId && (
                     <div style={{ flex: 1, minHeight: '500px', position: 'relative' }}>
                         <iframe
@@ -837,7 +834,7 @@ const NonVideoMediaViewer = forwardRef(({
                 )}
 
                 {isPresentation && (
-                    <div style={{ flex: 1, minHeight: '520px', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ flex: 1, minHeight: isFullscreen ? 0 : '520px', display: 'flex', flexDirection: 'column', overflow: isFullscreen ? 'hidden' : undefined }}>
                         {rawFile.includes('docs.google.com/presentation') ? (
                             <iframe
                                 src={rawFile.replace('/edit', '/embed').replace('/view', '/embed')}
@@ -861,7 +858,7 @@ const NonVideoMediaViewer = forwardRef(({
                 )}
 
                 {isExternalLink && (
-                    <div className="flex-grow-1 d-flex flex-column w-100" style={{ minHeight: isFullscreen ? 'calc(100vh - 120px)' : '520px' }}>
+                    <div className="flex-grow-1 d-flex flex-column w-100" style={{ minHeight: isFullscreen ? 0 : '520px', overflow: isFullscreen ? 'hidden' : undefined }}>
                         <div className="p-2 bg-light border-bottom d-flex align-items-center justify-content-between px-3 flex-wrap gap-2">
                             <div className="d-flex align-items-center gap-2 overflow-hidden me-2">
                                 <span className="badge text-white px-2 py-1" style={{ backgroundColor: '#7c3aed', fontSize: '11px' }}>
@@ -884,12 +881,12 @@ const NonVideoMediaViewer = forwardRef(({
                                 </a>
                             </div>
                         </div>
-                        <div className="flex-grow-1 position-relative w-100" style={{ minHeight: isFullscreen ? 'calc(100vh - 170px)' : '480px', backgroundColor: '#f8fafc' }}>
+                        <div className="flex-grow-1 position-relative w-100" style={{ minHeight: isFullscreen ? 0 : '480px', backgroundColor: '#f8fafc' }}>
                             <iframe
                                 src={getApiUrl(`course/web-preview/?url=${encodeURIComponent(fileUrl)}`)}
                                 title={variantItem?.title || "Halaman Web Pembelajaran"}
                                 className="w-100 h-100 border-0"
-                                style={{ minHeight: isFullscreen ? 'calc(100vh - 170px)' : '480px', display: 'block' }}
+                                style={{ minHeight: isFullscreen ? 0 : '480px', display: 'block' }}
                                 sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads"
                                 allow="fullscreen"
                                 loading="lazy"
