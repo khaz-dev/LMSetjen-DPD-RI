@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import html2canvas from 'html2canvas';
 import apiInstance from '../../utils/axios';
 import Toast from '../plugin/Toast';
 import { Helmet } from 'react-helmet-async';
 import BaseHeader from '../partials/BaseHeader';
 import BaseFooter from '../partials/BaseFooter';
+import ModernCertificateDocument from '../../components/CourseDetail/ModernCertificateDocument';
+import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
 import logoSetjenWebP from '../../assets/logo/logo-setjen-dpd.webp';
 import logoSetjenPNG from '../../assets/logo/logo-setjen-dpd.png';
 import './CertificateVerify.css';
@@ -25,6 +28,15 @@ function CertificateVerify() {
     const [singleError, setSingleError] = useState(null);
     const [copiedId, setCopiedId] = useState(false);
 
+    // --- State Live Preview Modal ---
+    const [showPreviewModal, setShowPreviewModal] = useState(false);
+    const [previewActivePage, setPreviewActivePage] = useState(1);
+    const [previewScale, setPreviewScale] = useState(0.55);
+    const [downloadingPreview, setDownloadingPreview] = useState(false);
+    const previewStageRef = useRef(null);
+    const previewPage1StagingRef = useRef(null);
+    const previewPage2StagingRef = useRef(null);
+
     // --- State Bulk Check ---
     const [bulkInput, setBulkInput] = useState('');
     const [bulkLoading, setBulkLoading] = useState(false);
@@ -43,9 +55,84 @@ function CertificateVerify() {
                 minute: '2-digit'
             }) + ' WIB';
         } catch (e) {
-            return 'Hari ini';
+            return '';
         }
     });
+
+    // Keep live preview modal responsively scaled
+    useEffect(() => {
+        if (!showPreviewModal) return;
+        const updateScale = () => {
+            if (previewStageRef.current) {
+                const availW = previewStageRef.current.clientWidth - 32;
+                const scale = Math.max(0.22, Math.min(0.65, +(availW / 1414).toFixed(3)));
+                setPreviewScale(scale);
+            }
+        };
+        updateScale();
+        const t = setTimeout(updateScale, 100);
+        window.addEventListener('resize', updateScale);
+        return () => {
+            clearTimeout(t);
+            window.removeEventListener('resize', updateScale);
+        };
+    }, [showPreviewModal, previewActivePage, singleResult]);
+
+    const normalizedPreviewCert = useMemo(() => {
+        if (!singleResult) return null;
+        return {
+            ...singleResult,
+            date: singleResult.date || singleResult.completion_date || singleResult.issued_date
+        };
+    }, [singleResult]);
+
+    const handleDownloadPreviewCert = async () => {
+        if (!normalizedPreviewCert) return;
+        setDownloadingPreview(true);
+        try {
+            const pageCount = singleResult?.template_config?.page_count || 1;
+            let page1Url = singleResult?.image_file_url || null;
+            let page2Url = null;
+
+            await new Promise((resolve) => setTimeout(resolve, 250));
+            if (previewPage1StagingRef.current) {
+                const canvas1 = await html2canvas(previewPage1StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    logging: false,
+                    backgroundColor: '#ffffff'
+                });
+                page1Url = canvas1.toDataURL('image/png');
+            }
+            if (pageCount === 2 && previewPage2StagingRef.current) {
+                const canvas2 = await html2canvas(previewPage2StagingRef.current, {
+                    scale: 1,
+                    useCORS: true,
+                    logging: false,
+                    backgroundColor: '#ffffff'
+                });
+                page2Url = canvas2.toDataURL('image/png');
+            }
+
+            await promptCertificateDownload({
+                imageUrl: page1Url,
+                page2Url,
+                pageCount,
+                certificateId: singleResult.formatted_certificate_id || singleResult.certificate_id,
+                courseTitle: singleResult.course_title || 'Sertifikat',
+                targetElement: document.body
+            });
+        } catch (err) {
+            console.error('Error downloading verified certificate:', err);
+            Toast().fire({
+                icon: 'error',
+                title: 'Unduhan Gagal',
+                text: 'Gagal memproses unduhan sertifikat.'
+            });
+        } finally {
+            setDownloadingPreview(false);
+        }
+    };
 
     // Check if query is provided in URL params
     useEffect(() => {
@@ -508,17 +595,17 @@ function CertificateVerify() {
                                                     Buka Lembar Sertifikat & QR Code
                                                 </Link>
                                             )}
-                                            {singleResult.image_file_url && (
-                                                <a
-                                                    href={singleResult.image_file_url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="cv-btn-secondary"
-                                                >
-                                                    <i className="fas fa-image me-1"></i>
-                                                    Pratinjau Gambar
-                                                </a>
-                                            )}
+                                            <button
+                                                type="button"
+                                                className="cv-btn-secondary"
+                                                onClick={() => {
+                                                    setPreviewActivePage(1);
+                                                    setShowPreviewModal(true);
+                                                }}
+                                            >
+                                                <i className="fas fa-image me-1"></i>
+                                                Pratinjau Gambar
+                                            </button>
                                             <button
                                                 type="button"
                                                 className="cv-btn-ghost ms-auto"
@@ -783,6 +870,186 @@ function CertificateVerify() {
                     </div>
                 </section>
             </main>
+
+            {/* Live Certificate Preview Modal (Light Mode, Page 1 & Page 2) */}
+            {showPreviewModal && normalizedPreviewCert && (
+                <div
+                    onClick={() => setShowPreviewModal(false)}
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        background: 'rgba(15, 23, 42, 0.45)',
+                        backdropFilter: 'blur(6px)',
+                        zIndex: 99999,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1.25rem'
+                    }}
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            background: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '14px',
+                            width: '100%',
+                            maxWidth: '940px',
+                            maxHeight: '92vh',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            overflow: 'hidden',
+                            boxShadow: '0 24px 54px -12px rgba(15, 23, 42, 0.22)'
+                        }}
+                    >
+                        {/* Header */}
+                        <div
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '0.75rem',
+                                padding: '0.85rem 1.25rem',
+                                background: '#ffffff',
+                                borderBottom: '1px solid #e2e8f0'
+                            }}
+                        >
+                            <div>
+                                <div className="d-flex align-items-center gap-2">
+                                    <i className="fas fa-award text-warning"></i>
+                                    <span className="fw-bold text-dark">Pratinjau Sertifikat Terverifikasi</span>
+                                </div>
+                                <small className="text-muted font-monospace">
+                                    {normalizedPreviewCert.formatted_certificate_id || normalizedPreviewCert.certificate_id}
+                                </small>
+                            </div>
+
+                            {normalizedPreviewCert?.template_config?.page_count === 2 && (
+                                <div className="d-flex align-items-center gap-1 p-1 bg-light rounded-pill border">
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${previewActivePage === 1 ? 'btn-teal fw-bold text-white' : 'btn-outline-secondary border-0'}`}
+                                        onClick={() => setPreviewActivePage(1)}
+                                    >
+                                        <i className="fas fa-certificate me-1"></i> Halaman 1
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${previewActivePage === 2 ? 'btn-teal fw-bold text-white' : 'btn-outline-secondary border-0'}`}
+                                        onClick={() => setPreviewActivePage(2)}
+                                    >
+                                        <i className="fas fa-list-check me-1"></i> Halaman 2 (Transkrip JP)
+                                    </button>
+                                </div>
+                            )}
+
+                            <div className="d-flex align-items-center gap-2">
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-teal d-inline-flex align-items-center gap-1"
+                                    onClick={handleDownloadPreviewCert}
+                                    disabled={downloadingPreview}
+                                >
+                                    {downloadingPreview ? (
+                                        <>
+                                            <span className="spinner-border spinner-border-sm"></span>
+                                            <span>Memproses...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className="fas fa-download"></i>
+                                            <span>Unduh HD</span>
+                                        </>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center"
+                                    onClick={() => setShowPreviewModal(false)}
+                                    style={{ width: '32px', height: '32px', padding: 0 }}
+                                    title="Tutup"
+                                >
+                                    <i className="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Body Stage (Light Mode) */}
+                        <div
+                            ref={previewStageRef}
+                            style={{
+                                padding: '1.25rem',
+                                overflowY: 'auto',
+                                background: 'linear-gradient(145deg, #f8fafc 0%, #f1f5f9 60%, #ecfdf5 100%)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                minHeight: '340px'
+                            }}
+                        >
+                            <div
+                                style={{
+                                    width: `${Math.round(1414 * previewScale)}px`,
+                                    height: `${Math.round(1000 * previewScale)}px`,
+                                    position: 'relative',
+                                    borderRadius: '8px',
+                                    overflow: 'hidden',
+                                    background: '#ffffff',
+                                    boxShadow: '0 14px 36px -6px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08)',
+                                    flexShrink: 0
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        transform: `scale(${previewScale})`,
+                                        transformOrigin: 'top left',
+                                        width: '1414px',
+                                        height: '1000px'
+                                    }}
+                                >
+                                    <ModernCertificateDocument
+                                        certificate={normalizedPreviewCert}
+                                        templateConfig={normalizedPreviewCert.template_config}
+                                        activePage={previewActivePage}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Hidden Offscreen Staging for 1 & 2-Page HD Export */}
+                        <div
+                            style={{
+                                position: 'fixed',
+                                left: '-9999px',
+                                top: 0,
+                                width: '1414px',
+                                height: '1000px',
+                                zIndex: -9999,
+                                overflow: 'hidden',
+                                pointerEvents: 'none',
+                                background: '#ffffff'
+                            }}
+                            aria-hidden="true"
+                        >
+                            <ModernCertificateDocument
+                                ref={previewPage1StagingRef}
+                                certificate={normalizedPreviewCert}
+                                templateConfig={normalizedPreviewCert.template_config}
+                                activePage={1}
+                            />
+                            {normalizedPreviewCert?.template_config?.page_count === 2 && (
+                                <ModernCertificateDocument
+                                    ref={previewPage2StagingRef}
+                                    certificate={normalizedPreviewCert}
+                                    templateConfig={normalizedPreviewCert.template_config}
+                                    activePage={2}
+                                />
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <BaseFooter />
         </div>

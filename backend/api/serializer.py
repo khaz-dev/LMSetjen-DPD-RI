@@ -1229,6 +1229,7 @@ class VariantSerializer(serializers.ModelSerializer):
 # Q&A serializers removed - Course forum available in each course detail page
 
 class CertificateSerializer(serializers.ModelSerializer):
+    course_id = serializers.CharField(source='course.course_id', read_only=True, default='')
     course_title = serializers.CharField(source='course.title', read_only=True)
     course_slug = serializers.CharField(source='course.slug', read_only=True, default='')
     course_level = serializers.CharField(source='course.level', read_only=True, default='')
@@ -1249,7 +1250,7 @@ class CertificateSerializer(serializers.ModelSerializer):
 
     class Meta:
         fields = [
-            'id', 'course', 'user', 'enrollment', 'certificate_id', 'formatted_certificate_id',
+            'id', 'course', 'course_id', 'user', 'enrollment', 'certificate_id', 'formatted_certificate_id',
             'validation_token', 'is_valid', 'integrity_status', 'date', 'course_title', 'course_slug', 'course_level',
             'course_category', 'course_image', 'student_name', 'student_nip', 'student_position', 'student_organization_unit',
             'instructor_name', 'qr_code_url', 'image_file_url', 'pdf_file_url', 'total_jam_pelatihan', 'predicate', 'final_score', 'created_at', 'updated_at'
@@ -1709,15 +1710,19 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
         
         course = obj.course
         
-        # Calculate total_jam_pelatihan (JP) from all curriculum items
-        total_seconds = 0
-        for variant in course.curriculum.all():
-            for item in variant.variant_items.all():
-                if item.duration:
-                    total_seconds += int(item.duration.total_seconds())
-        
-        # 1 JP = 2700 seconds (45 minutes)
-        total_jp = math.ceil(total_seconds / 2700) if total_seconds > 0 else 0
+        # Prioritize explicitly configured total_jam_pelatihan on Course Info;
+        # only fall back to calculating from curriculum item durations if unset/0
+        explicit_jp = getattr(course, 'total_jam_pelatihan', None)
+        if explicit_jp is not None and int(explicit_jp) > 0:
+            total_jp = int(explicit_jp)
+        else:
+            total_seconds = 0
+            for variant in course.curriculum.all():
+                for item in variant.variant_items.all():
+                    if item.duration:
+                        total_seconds += int(item.duration.total_seconds())
+            # 1 JP = 2700 seconds (45 minutes)
+            total_jp = math.ceil(total_seconds / 2700) if total_seconds > 0 else 0
         
         # Serialize quizzes for student quiz tab
         quizzes = []

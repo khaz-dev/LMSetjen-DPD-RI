@@ -102,12 +102,20 @@ const ModernCertificateDocument = React.forwardRef(({
         secondaryCredential = 'Sekretariat Jenderal Dewan Perwakilan Daerah Republik Indonesia';
     }
 
-    // Resolve course title & metadata
-    const targetCourseObj = certificate?.course || course?.course || certificate || course;
+    // Resolve course title & metadata (guard against certificate.course being a numeric PK from CertificateSerializer)
+    const certCourseObj = (certificate?.course && typeof certificate.course === 'object') ? certificate.course : null;
+    const propCourseObj = (course?.course && typeof course.course === 'object')
+        ? course.course
+        : ((course && typeof course === 'object') ? course : null);
+    const targetCourseObj = certCourseObj || propCourseObj || certificate;
     const courseTitle = targetCourseObj?.title || certificate?.course_title || 'Program Pelatihan Kompetensi';
-    const computedJP = calculateCourseJP(targetCourseObj);
-    const totalJP = computedJP > 0 ? computedJP : (certificate?.total_jam_pelatihan || 2);
-    const categoryName = targetCourseObj?.category?.title || certificate?.course_category || 'Pelatihan Mandiri Digital';
+    const explicitCourseJP = Number(targetCourseObj?.total_jam_pelatihan) || Number(certificate?.total_jam_pelatihan) || 0;
+    const computedJP = explicitCourseJP > 0 ? explicitCourseJP : calculateCourseJP(targetCourseObj);
+    const totalJP = computedJP > 0 ? computedJP : 2;
+    const rawCategory = targetCourseObj?.category?.title
+        || (typeof targetCourseObj?.category === 'string' ? targetCourseObj.category : null)
+        || (typeof certificate?.course_category === 'string' ? certificate.course_category : certificate?.course_category?.title);
+    const categoryName = rawCategory || 'Pelatihan Mandiri Digital';
     const instructorName = targetCourseObj?.teacher?.full_name || certificate?.instructor_name || 'Fasilitator & Instruktur';
 
     // Resolve certificate ID

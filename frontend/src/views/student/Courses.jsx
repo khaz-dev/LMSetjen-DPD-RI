@@ -759,7 +759,7 @@ function Courses() {
                                                                         <span>Tinjau Materi</span>
                                                                     </Link>
                                                                     <Link
-                                                                        to="/student/sertifikat-kursus/"
+                                                                        to="/student/sertifikat/"
                                                                         className="btn-cert-shortcut"
                                                                         title="Lihat Sertifikat Kursus"
                                                                     >
@@ -912,7 +912,7 @@ function Courses() {
                                                                         <span>Tinjau</span>
                                                                     </Link>
                                                                     <Link
-                                                                        to="/student/sertifikat-kursus/"
+                                                                        to="/student/sertifikat/"
                                                                         className="btn-cert-shortcut"
                                                                         title="Lihat Sertifikat Kursus"
                                                                     >

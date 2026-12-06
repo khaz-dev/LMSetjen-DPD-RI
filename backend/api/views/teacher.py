@@ -2628,6 +2628,7 @@ class TeacherCourseCertificateTemplateAPIView(APIView):
                 'level': course.level,
                 'category': course.category.title if course.category else 'Umum',
                 'teacher_name': course.teacher.full_name if course.teacher else '',
+                'total_jam_pelatihan': course.total_jam_pelatihan,
             }
         }
         return Response(data, status=status.HTTP_200_OK)
@@ -2759,6 +2760,20 @@ class TeacherCourseCertificateTemplateAPIView(APIView):
 
         template.save()
 
+        # Sync immediately to published/parent version ONLY when edited directly by Admin
+        is_admin_user = (
+            getattr(request.user, 'is_admin', False)
+            or getattr(request.user, 'is_staff', False)
+            or getattr(request.user, 'is_superuser', False)
+        )
+        is_admin_direct = str(data.get('is_admin_direct', '')).lower() in ('true', '1', 'yes')
+        if is_admin_user and is_admin_direct:
+            if not course.is_published_version:
+                for pub in course.published_copies.filter(is_published_version=True):
+                    course.sync_certificate_template_to(pub)
+            elif course.parent_course:
+                course.sync_certificate_template_to(course.parent_course)
+
         effective = api_models.CertificateTemplateConfig.get_template_for_course(course)
         return Response({
             'message': 'Konfigurasi template sertifikat kursus berhasil disimpan.',
@@ -2789,6 +2804,14 @@ class TeacherCourseCertificateTemplateResetAPIView(APIView):
         if template:
             template.use_system_default = True
             template.save()
+
+        is_admin_direct = str(request.data.get('is_admin_direct', '')).lower() in ('true', '1', 'yes')
+        if is_admin and is_admin_direct:
+            if not course.is_published_version:
+                for pub in course.published_copies.filter(is_published_version=True):
+                    course.sync_certificate_template_to(pub)
+            elif course.parent_course:
+                course.sync_certificate_template_to(course.parent_course)
 
         default_config = api_models.CertificateTemplateConfig.get_active_config()
         return Response({

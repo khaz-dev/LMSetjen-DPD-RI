@@ -9240,7 +9240,7 @@ body.modern-course-active {
     align-items: center !important;
     justify-content: center !important;
     padding: 1.25rem !important;
-    background: linear-gradient(145deg, #022c22 0%, #064e3b 40%, #0f172a 100%) !important;
+    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 55%, #ecfdf5 100%) !important;
     min-height: 420px !important;
     position: relative !important;
 }
@@ -9249,7 +9249,7 @@ body.modern-course-active {
     position: relative !important;
     cursor: zoom-in !important;
     border-radius: 8px !important;
-    box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+    box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08) !important;
     transition: transform 0.25s ease, box-shadow 0.25s ease !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -9275,7 +9275,7 @@ body.modern-course-active {
 
 .cert-gallery-easel:hover {
     transform: translateY(-2px) scale(1.008) !important;
-    box-shadow: 0 20px 45px -5px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(217, 119, 6, 0.35) !important;
+    box-shadow: 0 18px 38px -6px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(13, 148, 136, 0.35) !important;
 }
 
 .certificate-image-wrapper .certificate-image {
@@ -9293,14 +9293,15 @@ body.modern-course-active {
     position: absolute !important;
     bottom: 12px !important;
     right: 14px !important;
-    background: rgba(15, 23, 42, 0.8) !important;
+    background: rgba(255, 255, 255, 0.94) !important;
     backdrop-filter: blur(4px) !important;
-    color: #f8fafc !important;
+    color: #0f172a !important;
     font-size: 0.72rem !important;
     font-weight: 600 !important;
-    padding: 3px 9px !important;
+    padding: 4px 10px !important;
     border-radius: 20px !important;
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1) !important;
     opacity: 0 !important;
     transition: opacity 0.2s ease !important;
     pointer-events: none !important;
@@ -9361,8 +9362,8 @@ body.modern-course-active {
 .cert-lightbox-backdrop {
     position: fixed !important;
     inset: 0 !important;
-    background: rgba(15, 23, 42, 0.88) !important;
-    backdrop-filter: blur(8px) !important;
+    background: rgba(15, 23, 42, 0.45) !important;
+    backdrop-filter: blur(6px) !important;
     z-index: 99999 !important;
     display: flex !important;
     align-items: center !important;
@@ -9382,15 +9383,15 @@ body.modern-course-active {
 }
 
 .cert-lightbox-container {
-    background: #0f172a !important;
-    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
     border-radius: 12px !important;
     overflow: hidden !important;
     max-width: 95vw !important;
     max-height: 92vh !important;
     display: flex !important;
     flex-direction: column !important;
-    box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7) !important;
+    box-shadow: 0 24px 54px -12px rgba(15, 23, 42, 0.22) !important;
 }
 
 .cert-lightbox-header {
@@ -9398,8 +9399,9 @@ body.modern-course-active {
     align-items: center !important;
     justify-content: space-between !important;
     padding: 0.75rem 1.25rem !important;
-    background: #1e293b !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    color: #0f172a !important;
 }
 
 .cert-lightbox-body {
@@ -9408,7 +9410,7 @@ body.modern-course-active {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    background: #022c22 !important;
+    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 60%, #ecfdf5 100%) !important;
 }
 
 .cert-lightbox-easel {
@@ -9416,7 +9418,7 @@ body.modern-course-active {
     border-radius: 8px !important;
     overflow: hidden !important;
     background: #ffffff !important;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
+    box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08) !important;
     display: block !important;
 }
 

@@ -3064,15 +3064,20 @@ function CourseDetail() {
     const fetchCertificateTemplateConfig = useCallback(async () => {
         try {
             const targetCourseId = course?.course?.course_id || course?.course_id;
-            if (!targetCourseId) return;
-            const endpoint = `/certificate/template-config/?course_id=${targetCourseId}`;
+            if (!targetCourseId) return null;
+            const endpoint = `/certificate/template-config/?course_id=${targetCourseId}&_t=${Date.now()}`;
             const res = await apiInstance.get(endpoint);
             if (res.data) {
                 setCertTemplateConfig(res.data);
+                if (res.data.page_count !== 2) {
+                    setCertActivePage(1);
+                }
+                return res.data;
             }
         } catch (e) {
             console.error("Failed to load course certificate template config:", e);
         }
+        return null;
     }, [course]);
 
     // ✨ PHASE 4.146: Check for existing certificate and template config when course loads
@@ -9985,7 +9990,10 @@ function CourseDetail() {
 
                                                                     className="btn btn-xs btn-outline-teal d-inline-flex align-items-center gap-1"
 
-                                                                    onClick={() => setCertRegenerateTrigger(prev => prev + 1)}
+                                                                    onClick={async () => {
+                                                                        await fetchCertificateTemplateConfig();
+                                                                        setCertRegenerateTrigger(prev => prev + 1);
+                                                                    }}
 
                                                                     title="Render ulang sertifikat dengan standar desain dan resolusi Ultra-HD terbaru"
 
@@ -10171,7 +10179,7 @@ function CourseDetail() {
 
                                                                         <i className="fas fa-award text-amber fs-5"></i>
 
-                                                                        <span className="text-white fw-bold">
+                                                                        <span className="text-dark fw-bold">
                                                                             {certTemplateConfig?.page_count === 2
                                                                                 ? (certActivePage === 1 ? 'Sertifikat Kelulusan Resmi (Halaman 1 dari 2)' : 'Transkrip Materi & JP (Halaman 2 dari 2)')
                                                                                 : 'Sertifikat Kelulusan Resmi Setjen DPD RI'}
@@ -10180,17 +10188,17 @@ function CourseDetail() {
                                                                     </div>
 
                                                                     {certTemplateConfig?.page_count === 2 && (
-                                                                        <div className="d-flex align-items-center gap-1.5 p-1 bg-black bg-opacity-50 rounded-pill border border-secondary">
+                                                                        <div className="d-flex align-items-center gap-1.5 p-1 bg-light rounded-pill border">
                                                                             <button
                                                                                 type="button"
-                                                                                className={`btn btn-xs ${certActivePage === 1 ? 'btn-teal fw-bold text-white' : 'btn-outline-light'}`}
+                                                                                className={`btn btn-xs ${certActivePage === 1 ? 'btn-teal fw-bold text-white' : 'btn-outline-secondary border-0'}`}
                                                                                 onClick={() => setCertActivePage(1)}
                                                                             >
                                                                                 <i className="fas fa-certificate me-1"></i> Halaman 1
                                                                             </button>
                                                                             <button
                                                                                 type="button"
-                                                                                className={`btn btn-xs ${certActivePage === 2 ? 'btn-teal fw-bold text-white' : 'btn-outline-light'}`}
+                                                                                className={`btn btn-xs ${certActivePage === 2 ? 'btn-teal fw-bold text-white' : 'btn-outline-secondary border-0'}`}
                                                                                 onClick={() => setCertActivePage(2)}
                                                                             >
                                                                                 <i className="fas fa-list-check me-1"></i> Halaman 2 (Transkrip)
@@ -10220,7 +10228,7 @@ function CourseDetail() {
 
                                                                             type="button"
 
-                                                                            className="btn btn-sm btn-outline-light d-inline-flex align-items-center justify-content-center"
+                                                                            className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center"
 
                                                                             onClick={() => setIsCertFullscreen(false)}
 

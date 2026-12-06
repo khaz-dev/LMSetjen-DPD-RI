@@ -672,6 +672,8 @@ class AdminCourseDirectEditAPIView(APIView):
                 # If curriculum was updated, smart-sync to preserve progress
                 if curriculum_updated:
                     course._copy_content_to(pub, clear_target=False)
+                else:
+                    course.sync_certificate_template_to(pub)
 
         elif course.parent_course:
             parent = course.parent_course
@@ -727,6 +729,8 @@ class AdminCourseDirectEditAPIView(APIView):
 
             if curriculum_updated:
                 course._copy_content_to(parent, clear_target=False)
+            else:
+                course.sync_certificate_template_to(parent)
 
         course.refresh_from_db()
         serializer = api_serializer.CourseEditSerializer(course)

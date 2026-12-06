@@ -40,24 +40,28 @@ function CertificateTab({
     const certificateRef = useRef();
 
     // Fetch active certificate template config (cascading course vs system default)
-    useEffect(() => {
-        const fetchTemplateConfig = async () => {
-            try {
-                const targetCourseId = course?.course?.course_id || course?.course_id;
-                const endpoint = targetCourseId 
-                    ? `/certificate/template-config/?course_id=${targetCourseId}` 
-                    : '/certificate/template-config/';
-                const res = await apiInstance.get(endpoint);
-                if (res.data) {
-                    setTemplateConfig(res.data);
-                    if (onTemplateConfigLoaded) {
-                        onTemplateConfigLoaded(res.data);
-                    }
+    const fetchTemplateConfig = async () => {
+        try {
+            const targetCourseId = course?.course?.course_id || course?.course_id;
+            const cacheBuster = `_t=${Date.now()}`;
+            const endpoint = targetCourseId
+                ? `/certificate/template-config/?course_id=${targetCourseId}&${cacheBuster}`
+                : `/certificate/template-config/?${cacheBuster}`;
+            const res = await apiInstance.get(endpoint);
+            if (res.data) {
+                setTemplateConfig(res.data);
+                if (onTemplateConfigLoaded) {
+                    onTemplateConfigLoaded(res.data);
                 }
-            } catch (e) {
-                console.error('Failed to load certificate template config:', e);
+                return res.data;
             }
-        };
+        } catch (e) {
+            console.error('Failed to load certificate template config:', e);
+        }
+        return null;
+    };
+
+    useEffect(() => {
         fetchTemplateConfig();
     }, [course, onTemplateConfigLoaded]);
 
@@ -155,8 +159,11 @@ function CertificateTab({
             if (!certificateRef.current) return;
             setGenerating(true);
 
-            // Wait a brief tick for fonts/logos to fully render in staging container
-            await new Promise(resolve => setTimeout(resolve, 300));
+            // Always fetch the latest template config before rendering so instructor updates (Page 1 & Page 2) take effect immediately
+            await fetchTemplateConfig();
+
+            // Wait for React state flush and fonts/logos to fully render in staging container
+            await new Promise(resolve => setTimeout(resolve, 400));
 
             const certificateElement = certificateRef.current;
             const userId = UserData()?.user_id;

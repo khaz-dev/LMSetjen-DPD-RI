@@ -509,6 +509,7 @@ function CourseCertificateStudio({ courseId, courseData = null, isAdmin = false,
         try {
             const payload = new FormData();
             payload.append("use_system_default", useSystemDefault ? "true" : "false");
+            payload.append("is_admin_direct", isAdmin ? "true" : "false");
 
             if (!useSystemDefault) {
                 const ignoredKeys = [
@@ -637,7 +638,9 @@ function CourseCertificateStudio({ courseId, courseData = null, isAdmin = false,
         }).then(async (result) => {
             if (result.isConfirmed) {
                 try {
-                    const res = await apiInstance.post(`teacher/course/${course_id}/certificate-template/reset/`);
+                    const res = await apiInstance.post(`teacher/course/${course_id}/certificate-template/reset/`, {
+                        is_admin_direct: isAdmin
+                    });
                     setUseSystemDefault(true);
                     if (systemDefaultData) {
                         setFormData(prev => ({
@@ -693,6 +696,16 @@ function CourseCertificateStudio({ courseId, courseData = null, isAdmin = false,
         }
     };
 
+    const effectiveCourseForPreview = {
+        ...(course || {}),
+        ...(courseData || {}),
+        total_jam_pelatihan: courseData?.total_jam_pelatihan ?? course?.total_jam_pelatihan
+    };
+    const resolvedPreviewJP = Number(effectiveCourseForPreview?.total_jam_pelatihan) || 16;
+    const resolvedCategoryTitle = typeof effectiveCourseForPreview?.category === "string"
+        ? effectiveCourseForPreview.category
+        : (effectiveCourseForPreview?.category?.title || (typeof course?.category === "string" ? course.category : null) || "Teknis & Fungsional");
+
     // Dynamic Dummy Certificate for Live Preview
     const dummyCertificate = {
         id: 999,
@@ -703,10 +716,11 @@ function CourseCertificateStudio({ courseId, courseData = null, isAdmin = false,
         student_nip: previewRoleMode === "asn" ? "199701182025061001" : "",
         student_position: previewRoleMode === "asn" ? "Penata Kelola Sistem dan Teknologi Informasi" : "",
         student_organization_unit: previewRoleMode === "asn" ? "Subbagian Administrasi Keanggotaan" : "",
-        course_title: course?.title || "Program Diklat Pengembangan Kompetensi Aparatur",
-        course_category: course?.category || "Teknis & Fungsional",
-        instructor_name: course?.teacher_name || userData?.full_name || "Instruktur Pengampu Kursus",
-        total_jp: 16,
+        course_title: effectiveCourseForPreview?.title || "Program Diklat Pengembangan Kompetensi Aparatur",
+        course_category: resolvedCategoryTitle,
+        instructor_name: effectiveCourseForPreview?.teacher_name || userData?.full_name || "Instruktur Pengampu Kursus",
+        total_jam_pelatihan: resolvedPreviewJP,
+        total_jp: resolvedPreviewJP,
         date: "07 November 2026"
     };
 
@@ -1001,7 +1015,7 @@ function CourseCertificateStudio({ courseId, courseData = null, isAdmin = false,
                                                     >
                                                         <ModernCertificateDocument
                                                             certificate={dummyCertificate}
-                                                            course={course}
+                                                            course={effectiveCourseForPreview}
                                                             templateConfig={previewConfig}
                                                             activePage={useSystemDefault ? 1 : previewActivePage}
                                                         />

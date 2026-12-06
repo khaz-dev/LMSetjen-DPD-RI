@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
+import html2canvas from "html2canvas";
 
 import BaseHeader from "../partials/BaseHeader";
 import Footer from "../partials/Footer";
@@ -12,6 +13,7 @@ import apiInstance from "../../utils/axios";
 import { useSidebarCollapse } from "./Partials/useSidebarCollapse";
 import { usePageCache } from "../../utils/usePageCache";
 import { promptCertificateDownload } from "../../utils/certificateDownloadHelper";
+import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
 
 import "./SertifikatKursus.css";
 
@@ -31,6 +33,15 @@ function SertifikatKursus() {
     const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'list'
     const [copiedId, setCopiedId] = useState(null);
     const [imageLoadErrors, setImageLoadErrors] = useState({});
+    const [previewTemplateConfig, setPreviewTemplateConfig] = useState(null);
+    const [previewActivePage, setPreviewActivePage] = useState(1);
+    const [modalStageScale, setModalStageScale] = useState(0.55);
+    const [downloadStaging, setDownloadStaging] = useState(null);
+
+    const modalStageRef = useRef(null);
+    const downloadPage1Ref = useRef(null);
+    const downloadPage2Ref = useRef(null);
+    const hasRefetchedRef = useRef(false);
 
     const isCollapsed = useSidebarCollapse();
     const userData = UserData();
@@ -65,12 +76,63 @@ function SertifikatKursus() {
         }
     );
 
-    // Sync cached data to state
+    // Sync cached data to state and always refresh in background on mount
     useEffect(() => {
         if (cachedCertificates) {
             setCertificates(cachedCertificates);
         }
     }, [cachedCertificates]);
+
+    useEffect(() => {
+        if (!hasRefetchedRef.current && userData?.user_id) {
+            hasRefetchedRef.current = true;
+            refetch();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [userData?.user_id]);
+
+    // Load active template config whenever preview modal opens
+    useEffect(() => {
+        if (!previewModalCert) {
+            setPreviewTemplateConfig(null);
+            setPreviewActivePage(1);
+            return;
+        }
+        setPreviewActivePage(1);
+        const targetCourseId = previewModalCert.course_id || previewModalCert.course;
+        if (!targetCourseId) return;
+        let cancelled = false;
+        apiInstance
+            .get(`/certificate/template-config/?course_id=${targetCourseId}&_t=${Date.now()}`)
+            .then((res) => {
+                if (!cancelled && res.data) {
+                    setPreviewTemplateConfig(res.data);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [previewModalCert]);
+
+    // Keep modal certificate stage responsively scaled
+    useEffect(() => {
+        if (!previewModalCert) return;
+        const updateScale = () => {
+            if (modalStageRef.current) {
+                const availW = modalStageRef.current.clientWidth - 32;
+                const scale = Math.max(0.22, Math.min(0.62, +(availW / 1414).toFixed(3)));
+                setModalStageScale(scale);
+            }
+        };
+        updateScale();
+        const t = setTimeout(updateScale, 100);
+        window.addEventListener("resize", updateScale);
+        return () => {
+            clearTimeout(t);
+            window.removeEventListener("resize", updateScale);
+        };
+    }, [previewModalCert, previewActivePage, previewTemplateConfig]);
 
     // Format date in Indonesian locale
     const formatDate = (dateString) => {
@@ -122,7 +184,7 @@ function SertifikatKursus() {
         return { label: level || "Umum", tone: "level-slate", icon: "fa-book" };
     };
 
-    // Resolve full image URL for preview and download
+    // Resolve full image URL for preview and download (with cache-buster so updated PNGs reflect immediately)
     const getCertificateImageUrl = (cert) => {
         if (!cert) return null;
         let url = cert.image_file_url;
@@ -133,9 +195,11 @@ function SertifikatKursus() {
         if (url.startsWith("/")) {
             const apiBase = import.meta.env.VITE_API_BASE_URL || "http://localhost:8001";
             const origin = apiBase.startsWith("http") ? new URL(apiBase).origin : "";
-            return `${origin}${url}`;
+            url = `${origin}${url}`;
         }
-        return url;
+        const versionTag = encodeURIComponent(cert.updated_at || cert.id || "1");
+        const separator = url.includes("?") ? "&" : "?";
+        return `${url}${separator}v=${versionTag}`;
     };
 
     // Copy certificate ID with feedback
@@ -162,7 +226,7 @@ function SertifikatKursus() {
         });
     };
 
-    // Download certificate (PDF A4 Landscape or PNG)
+    // Download certificate (PDF A4 Landscape 1/2 pages or PNG Ultra-HD)
     const downloadCertificate = async (certificate, e) => {
         if (e) e.stopPropagation();
         if (!certificate?.id) {
@@ -173,25 +237,68 @@ function SertifikatKursus() {
             return;
         }
 
+        setDownloadingId(certificate.id);
         try {
-            const imageUrl = getCertificateImageUrl(certificate);
-            const userId = UserData()?.user_id;
+            const targetCourseId = certificate.course_id || certificate.course;
+            let tplConfig = previewModalCert?.id === certificate.id ? previewTemplateConfig : null;
+            if (!tplConfig && targetCourseId) {
+                try {
+                    const cfgRes = await apiInstance.get(
+                        `/certificate/template-config/?course_id=${targetCourseId}&_t=${Date.now()}`
+                    );
+                    if (cfgRes.data) tplConfig = cfgRes.data;
+                } catch (_) {}
+            }
 
+            const pageCount = tplConfig?.page_count || 1;
+            let page1Url = getCertificateImageUrl(certificate);
+            let page2Url = null;
+
+            // Render live ModernCertificateDocument into crisp PNGs (supports both Page 1 & Page 2)
+            setDownloadStaging({ cert: certificate, config: tplConfig });
+            await new Promise((resolve) => setTimeout(resolve, 350));
+
+            if (downloadPage1Ref.current) {
+                const canvas1 = await html2canvas(downloadPage1Ref.current, {
+                    scale: 1,
+                    useCORS: true,
+                    logging: false,
+                    backgroundColor: "#ffffff"
+                });
+                page1Url = canvas1.toDataURL("image/png");
+            }
+            if (pageCount === 2 && downloadPage2Ref.current) {
+                const canvas2 = await html2canvas(downloadPage2Ref.current, {
+                    scale: 1,
+                    useCORS: true,
+                    logging: false,
+                    backgroundColor: "#ffffff"
+                });
+                page2Url = canvas2.toDataURL("image/png");
+            }
+            setDownloadStaging(null);
+
+            const userId = UserData()?.user_id;
             await promptCertificateDownload({
-                imageUrl,
-                courseId: certificate.course_id,
+                imageUrl: page1Url,
+                page2Url,
+                pageCount,
+                courseId: targetCourseId,
                 userId,
                 certificateId: certificate.formatted_certificate_id || certificate.certificate_id,
                 courseTitle: certificate.course_title || "Kursus",
-                targetElement: document.querySelector('.cert-preview-modal') || document.body
+                targetElement: document.querySelector(".cert-preview-modal") || document.body
             });
         } catch (error) {
+            setDownloadStaging(null);
             console.error("Error downloading certificate:", error);
             Toast().fire({
                 icon: "error",
                 title: "Unduhan Gagal",
                 text: "Gagal memproses unduhan sertifikat."
             });
+        } finally {
+            setDownloadingId(null);
         }
     };
 
@@ -621,8 +728,8 @@ function SertifikatKursus() {
 
                                                     {/* Course Title */}
                                                     <h3 className="cert-card-title" title={cert.course_title}>
-                                                        {cert.course_slug ? (
-                                                            <Link to={`/student/courses/`}>
+                                                        {cert.enrollment ? (
+                                                            <Link to={`/student/courses/${cert.enrollment}/`}>
                                                                 {cert.course_title}
                                                             </Link>
                                                         ) : (
@@ -871,11 +978,29 @@ function SertifikatKursus() {
                                 <h3 className="cert-modal-title">
                                     {previewModalCert.course_title}
                                 </h3>
-                                <div className="cert-modal-id-line">
+                                    <div className="cert-modal-id-line">
                                     <span className="text-muted">Nomor Surat: </span>
                                     <code>{previewModalCert.formatted_certificate_id || previewModalCert.certificate_id}</code>
                                 </div>
                             </div>
+                            {previewTemplateConfig?.page_count === 2 && (
+                                <div className="d-flex align-items-center gap-1 p-1 bg-white rounded-pill border">
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${previewActivePage === 1 ? "btn-teal fw-bold text-white" : "btn-outline-secondary border-0"}`}
+                                        onClick={() => setPreviewActivePage(1)}
+                                    >
+                                        <i className="fas fa-certificate me-1"></i> Halaman 1
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={`btn btn-xs ${previewActivePage === 2 ? "btn-teal fw-bold text-white" : "btn-outline-secondary border-0"}`}
+                                        onClick={() => setPreviewActivePage(2)}
+                                    >
+                                        <i className="fas fa-list-check me-1"></i> Halaman 2 (Transkrip JP)
+                                    </button>
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 className="cert-modal-close-btn"
@@ -886,30 +1011,36 @@ function SertifikatKursus() {
                             </button>
                         </div>
 
-                        {/* Modal Body: High Resolution Certificate Image */}
-                        <div className="cert-modal-body">
-                            {getCertificateImageUrl(previewModalCert) ? (
-                                <div className="cert-modal-image-wrap">
-                                    <img
-                                        src={getCertificateImageUrl(previewModalCert)}
-                                        alt={`Sertifikat ${previewModalCert.course_title}`}
-                                        className="cert-modal-img"
+                        {/* Modal Body: Live High-Fidelity Certificate Preview (Page 1 & Page 2) */}
+                        <div className="cert-modal-body" ref={modalStageRef}>
+                            <div
+                                style={{
+                                    width: `${Math.round(1414 * modalStageScale)}px`,
+                                    height: `${Math.round(1000 * modalStageScale)}px`,
+                                    position: "relative",
+                                    borderRadius: "8px",
+                                    overflow: "hidden",
+                                    background: "#ffffff",
+                                    boxShadow: "0 14px 36px -6px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08)",
+                                    flexShrink: 0
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        transform: `scale(${modalStageScale})`,
+                                        transformOrigin: "top left",
+                                        width: "1414px",
+                                        height: "1000px"
+                                    }}
+                                >
+                                    <ModernCertificateDocument
+                                        certificate={previewModalCert}
+                                        userData={userData}
+                                        templateConfig={previewTemplateConfig}
+                                        activePage={previewActivePage}
                                     />
                                 </div>
-                            ) : (
-                                <div className="cert-modal-fallback-card">
-                                    <i className="fas fa-award cert-fallback-icon text-amber"></i>
-                                    <h4 className="fw-bold mt-3 mb-2">{previewModalCert.course_title}</h4>
-                                    <p className="text-muted">Diberikan kepada:</p>
-                                    <h5 className="text-teal fw-bold">{previewModalCert.student_name || userData?.full_name}</h5>
-                                    <code className="d-block my-3 p-2 bg-light rounded text-dark fs-6">
-                                        {previewModalCert.formatted_certificate_id || previewModalCert.certificate_id}
-                                    </code>
-                                    <p className="text-muted small">
-                                        Tanggal Selesai: {formatFullDate(previewModalCert.date)}
-                                    </p>
-                                </div>
-                            )}
+                            </div>
                         </div>
 
                         {/* Modal Footer: Action Bar */}
@@ -963,6 +1094,41 @@ function SertifikatKursus() {
                             </div>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Hidden Offscreen Staging for 1 & 2-page HD PDF/PNG Export */}
+            {downloadStaging && (
+                <div
+                    style={{
+                        position: "fixed",
+                        left: "-9999px",
+                        top: 0,
+                        width: "1414px",
+                        height: "1000px",
+                        zIndex: -9999,
+                        overflow: "hidden",
+                        pointerEvents: "none",
+                        background: "#ffffff"
+                    }}
+                    aria-hidden="true"
+                >
+                    <ModernCertificateDocument
+                        ref={downloadPage1Ref}
+                        certificate={downloadStaging.cert}
+                        userData={userData}
+                        templateConfig={downloadStaging.config}
+                        activePage={1}
+                    />
+                    {downloadStaging.config?.page_count === 2 && (
+                        <ModernCertificateDocument
+                            ref={downloadPage2Ref}
+                            certificate={downloadStaging.cert}
+                            userData={userData}
+                            templateConfig={downloadStaging.config}
+                            activePage={2}
+                        />
+                    )}
                 </div>
             )}
 

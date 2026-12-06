@@ -953,6 +953,10 @@ class Course(models.Model):
                 print("[Content Copy] Copying course tags...")
                 target_course.tags.set(self.tags.all())
                 print(f"[Content Copy] [OK] Copied {self.tags.count()} tags")
+
+                # ✨ Sync CertificateTemplateConfig (Page 1 & Page 2)
+                self.sync_certificate_template_to(target_course)
+                print("[Content Copy] [OK] Synced certificate template config")
                 
                 print("[Content Copy] [DONE] ALL CONTENT COPIED SUCCESSFULLY")
                 
@@ -1007,6 +1011,55 @@ class Course(models.Model):
             print(f"[Submit] [OK] Published version remains UNCHANGED. Students see old content until admin approves.")
             
             return published, is_new
+
+    def sync_certificate_template_to(self, target_course):
+        """
+        Syncs CertificateTemplateConfig from self to target_course (draft <-> published).
+        If self has no custom CertificateTemplateConfig, sets target_course's template
+        to use_system_default=True (if one exists) so both stay consistent.
+        """
+        if not target_course or target_course.id == self.id:
+            return
+        source_tpl = CertificateTemplateConfig.objects.filter(course=self).first()
+        if not source_tpl:
+            target_tpl = CertificateTemplateConfig.objects.filter(course=target_course).first()
+            if target_tpl:
+                target_tpl.use_system_default = True
+                target_tpl.save()
+            return
+
+        target_tpl, _ = CertificateTemplateConfig.objects.get_or_create(
+            course=target_course,
+            defaults={
+                'template_name': source_tpl.template_name,
+                'use_system_default': source_tpl.use_system_default,
+                'is_active': source_tpl.is_active,
+            }
+        )
+
+        scalar_fields = [
+            'use_system_default', 'template_name', 'is_active',
+            'primary_color', 'accent_color', 'title_font', 'body_font',
+            'agency_sup', 'agency_main', 'agency_sub', 'show_logo_left',
+            'certificate_title', 'certificate_subtitle', 'statement_text',
+            'signatory_title', 'signatory_sub_title', 'signatory_name', 'signatory_nip',
+            'show_stamp', 'instructor_title', 'show_instructor_signature',
+            'show_gold_seal', 'show_watermark', 'show_bpsdm_logo',
+            'show_qr_code', 'show_predicate',
+            'page_count', 'second_page_title', 'second_page_subtitle',
+            'curriculum_table_data',
+        ]
+        for field in scalar_fields:
+            setattr(target_tpl, field, getattr(source_tpl, field))
+
+        file_fields = [
+            'pptx_template', 'custom_background', 'logo_left', 'logo_right',
+            'signatory_signature_image', 'stamp_image', 'instructor_signature_image',
+        ]
+        for field in file_fields:
+            setattr(target_tpl, field, getattr(source_tpl, field))
+
+        target_tpl.save()
     
     def restore_to_published(self):
         """
