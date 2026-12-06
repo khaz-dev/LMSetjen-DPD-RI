@@ -9439,12 +9439,12 @@ body.modern-course-active {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5) !important;
 }
 
-/* Certificate Standby Card */
+/* Certificate Standby Card (Light / Bright Mode) */
 .certificate-standby-card {
-    background: linear-gradient(135deg, #042f2e 0%, #0f172a 100%) !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: linear-gradient(135deg, #ffffff 0%, #f0fdfa 100%) !important;
+    border: 1px solid #e2e8f0 !important;
     border-radius: 12px !important;
-    box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.1) !important;
+    box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.05) !important;
     min-height: 380px !important;
     height: 100% !important;
     display: flex !important;
@@ -9466,9 +9466,9 @@ body.modern-course-active {
     width: 60px !important;
     height: 60px !important;
     border-radius: 50% !important;
-    background: rgba(245, 158, 11, 0.15) !important;
-    border: 2px solid rgba(245, 158, 11, 0.4) !important;
-    color: #f59e0b !important;
+    background: rgba(245, 158, 11, 0.12) !important;
+    border: 2px solid rgba(245, 158, 11, 0.35) !important;
+    color: #d97706 !important;
     font-size: 1.6rem !important;
     display: flex !important;
     align-items: center !important;
@@ -9479,13 +9479,13 @@ body.modern-course-active {
 .cert-standby-title {
     font-size: 1.15rem !important;
     font-weight: 700 !important;
-    color: #ffffff !important;
+    color: #0f172a !important;
     margin-bottom: 0.25rem !important;
 }
 
 .cert-standby-subtitle {
     font-size: 0.85rem !important;
-    color: rgba(255, 255, 255, 0.82) !important;
+    color: #475569 !important;
     line-height: 1.5 !important;
     margin-bottom: 0.5rem !important;
 }
@@ -9495,11 +9495,11 @@ body.modern-course-active {
     align-items: center !important;
     padding: 0.35rem 0.85rem !important;
     border-radius: 20px !important;
-    background: rgba(255, 255, 255, 0.1) !important;
-    color: #38bdf8 !important;
+    background: #f0fdfa !important;
+    color: #0f766e !important;
     font-size: 0.78rem !important;
     font-weight: 600 !important;
-    border: 1px solid rgba(56, 189, 248, 0.3) !important;
+    border: 1px solid #99f6e4 !important;
 }
 
 /* Certificate Sidebar Card (Right Column) */

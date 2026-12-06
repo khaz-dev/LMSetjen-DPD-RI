@@ -7,6 +7,7 @@ import UserData from "../../views/plugin/UserData";
 import Toast from "../../views/plugin/Toast";
 import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../utils/constants";
 import { getCourseCurriculumSummary } from "../../utils/courseUtils";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 import "./LecturesTab.css";
 
 const formatScoreValue = (val) => {
@@ -1306,14 +1307,7 @@ const LecturesTab = ({
             }
             setFullscreen(true);
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen();
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            } else if (document.msExitFullscreen) {
-                document.msExitFullscreen();
-            }
-            setFullscreen(false);
+            exitAllFullscreen().then(() => setFullscreen(false));
         }
     };
 
@@ -1731,6 +1725,12 @@ const LecturesTab = ({
                 course.curriculum.map((c, index) => {
                     // Check if Section is locked
                     const isSectionLocked = (() => {
+                        if (!isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
+                            return {
+                                locked: true,
+                                reason: "Selesaikan Pre-test diagnostik terlebih dahulu."
+                            };
+                        }
                         if (index === 0) return { locked: false, reason: "" };
                         // Check if all lessons, quizzes, and tests in all previous sections are completed
                         for (let prevIdx = 0; prevIdx < index; prevIdx++) {
@@ -1829,6 +1829,12 @@ const LecturesTab = ({
                                 const isPostTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test'));
 
                                 const lessonLockStatus = (() => {
+                                    if (!isItemPreTest && !isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
+                                        return {
+                                            locked: true,
+                                            reason: "Selesaikan Pre-test diagnostik terlebih dahulu."
+                                        };
+                                    }
                                     if (isSectionLocked.locked) {
                                         return { locked: true, reason: isSectionLocked.reason };
                                     }

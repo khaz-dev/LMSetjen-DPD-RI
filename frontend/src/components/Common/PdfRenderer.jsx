@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import apiInstance from "../../utils/axios";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 import "./PdfRenderer.css";
 
 // Configure PDF.js worker safely for Vite and browser environments
@@ -430,12 +431,7 @@ const PdfRenderer = ({
                 setIsFullscreen(true);
             }
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => { });
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-                setIsFullscreen(false);
-            }
+            exitAllFullscreen().then(() => setIsFullscreen(false));
         }
     };
 

@@ -3,6 +3,8 @@ import apiInstance from "../../utils/axios";
 import Toast from "../../views/plugin/Toast";
 import UserData from "../../views/plugin/UserData";
 import gameAudio from "../../utils/gameAudio";
+import LessonNavigationButtons from "./LessonNavigationButtons";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 import "./GamePlayer.css";
 
 const GAME_META = {
@@ -250,7 +252,8 @@ const GamePlayer = ({
     onGameCompleted,
     pretestRequired = false,
     hasCompletedPretest = true,
-    onStartPretest = null
+    onStartPretest = null,
+    curriculumNav = null
 }) => {
     const isPretestLocked = pretestRequired && !hasCompletedPretest;
     const userData = UserData();
@@ -332,11 +335,7 @@ const GamePlayer = ({
                 setIsFullscreen(prev => !prev);
             }
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen().catch(() => {});
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            }
+            exitAllFullscreen();
             setIsFullscreen(false);
         }
     };
@@ -360,11 +359,7 @@ const GamePlayer = ({
 
     const handleCloseArena = () => {
         if (document.fullscreenElement || document.webkitFullscreenElement) {
-            if (document.exitFullscreen) {
-                document.exitFullscreen().catch(() => {});
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            }
+            exitAllFullscreen();
         }
         setIsFullscreen(false);
         gameAudio.stopBGM();
@@ -1254,6 +1249,15 @@ const GamePlayer = ({
     const maxAttempts = activeGame.max_attempts || 3;
     const attemptsLeft = Math.max(0, maxAttempts - attemptsUsed);
     const hasAttempts = attemptsLeft > 0;
+    const isGameCompleted = Boolean(
+        submissionResult?.is_passed ||
+        submissionResult ||
+        activeGame?.user_is_passed ||
+        (activeGame?.user_attempts_count || 0) > 0 ||
+        (Array.isArray(activeGame?.attempts) && activeGame.attempts.length > 0) ||
+        (activeGame?.best_score ?? activeGame?.user_best_score ?? 0) >= 70 ||
+        curriculumNav?.isCurrentCompleted
+    );
 
     return (
         <div ref={arenaCardRef} className={`game-player-arena-card ${isFullscreen ? "is-fullscreen" : ""}`}>
@@ -1889,6 +1893,35 @@ const GamePlayer = ({
                     </div>
                 )}
             </div>
+
+            {/* Bottom Bar Navigasi Kurikulum (disembunyikan saat game sedang aktif dimainkan agar fokus) */}
+            {gameStage !== "playing" && curriculumNav && (
+                <div
+                    className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
+                    style={{ background: "#ffffff", borderColor: "#e2e8f0", fontSize: "11px", flexShrink: 0, zIndex: 10 }}
+                >
+                    <div className="text-muted d-flex align-items-center gap-1" style={{ flex: "1 1 220px", minWidth: 0 }}>
+                        {isGameCompleted ? (
+                            <>
+                                <i className="fas fa-check-circle text-success"></i>
+                                <span>Tantangan gamifikasi ini telah selesai. Anda dapat melanjutkan ke langkah berikutnya.</span>
+                            </>
+                        ) : (
+                            <>
+                                <i className="fas fa-gamepad text-teal"></i>
+                                <span>Selesaikan tantangan mini-game ini untuk membuka langkah pembelajaran selanjutnya.</span>
+                            </>
+                        )}
+                    </div>
+                    <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
+                        <LessonNavigationButtons
+                            curriculumNav={curriculumNav}
+                            isCurrentCompleted={isGameCompleted}
+                            compact={true}
+                        />
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

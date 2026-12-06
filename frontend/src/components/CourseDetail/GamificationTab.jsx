@@ -39,6 +39,7 @@ const GamificationTab = ({
     onGameCompleted = null,
     selectedGame = null,
     onSelectGame = null,
+    onGamesLoaded = null,
     refreshKey = 0
 }) => {
     const isPretestLocked = pretestRequired && !hasCompletedPretest;
@@ -79,10 +80,13 @@ const GamificationTab = ({
             const raw = res.data?.results || res.data;
             const fetched = Array.isArray(raw) ? raw : [];
             setGames(fetched);
+            if (onGamesLoaded) {
+                onGamesLoaded(fetched);
+            }
 
             // Keep selectedGame in GamePlayer updated with fresh attempts count & status
             if (selectedGame && onSelectGame) {
-                const refreshed = fetched.find(g => g.game_id === selectedGame.game_id);
+                const refreshed = fetched.find(g => String(g.game_id) === String(selectedGame.game_id));
                 if (refreshed) {
                     onSelectGame(refreshed);
                 }

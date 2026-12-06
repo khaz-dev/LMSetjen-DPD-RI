@@ -353,6 +353,7 @@ function CourseDetail() {
     // ✨ PHASE 4.86: Show/hide replaced with inline display based on variantItem
 
     const [variantItem, setVariantItem] = useState(null);
+    const [locallyCompletedIds, setLocallyCompletedIds] = useState([]);
 
     // ✨ Deskripsi Ringkas Materi Pelajaran & Petunjuk Kuis: state tersimpan di localStorage (Expanded by default)
     const [isLessonDescriptionExpanded, setIsLessonDescriptionExpanded] = useState(() => {
@@ -458,6 +459,7 @@ function CourseDetail() {
 
     // Gamification Selected Game for GamePlayer Arena
     const [selectedGame, setSelectedGame] = useState(null);
+    const [syncedCourseGames, setSyncedCourseGames] = useState(null);
     const [gamificationRefreshKey, setGamificationRefreshKey] = useState(0);
 
     const handleGameCompleted = async () => {
@@ -529,15 +531,25 @@ function CourseDetail() {
     const allRegularQuizzesPassed = regularQuizzes.length === 0 || regularQuizzes.every(q => q.is_passed);
 
     // Gamifikasi completion check: semua mini-game harus sudah dikerjakan/lulus
+    const isGameItemDone = (g) => Boolean(
+        g?.user_is_passed ||
+        (g?.user_attempts_count || 0) > 0 ||
+        (Array.isArray(g?.attempts) && g.attempts.length > 0) ||
+        (g?.best_score ?? g?.user_best_score ?? 0) >= 70
+    );
+
     const courseGames = useMemo(() => {
+        if (Array.isArray(syncedCourseGames) && syncedCourseGames.length > 0) {
+            return syncedCourseGames;
+        }
         const raw = course?.course?.games || course?.games || [];
         if (Array.isArray(raw)) return raw;
         if (raw && Array.isArray(raw.results)) return raw.results;
         return [];
-    }, [course]);
+    }, [course, syncedCourseGames]);
 
     const hasCourseGames = courseGames.length > 0;
-    const allGamesCompleted = !hasCourseGames || courseGames.every(g => Boolean(g.user_is_passed || (g.user_attempts_count || 0) > 0 || (Array.isArray(g.attempts) && g.attempts.length > 0)));
+    const allGamesCompleted = !hasCourseGames || courseGames.every(isGameItemDone);
 
     // Check if Post-Test is embedded in curriculum
     const isPostTestEmbedded = (() => {
@@ -1719,6 +1731,10 @@ function CourseDetail() {
     // may fail if course object is not yet loaded
 
     const handleMarkLessonAsCompletedCallback = useCallback((lessonId, isAutoComplete, courseIdParam) => {
+        if (lessonId) {
+            const idStr = String(lessonId);
+            setLocallyCompletedIds(prev => (prev.includes(idStr) ? prev : [...prev, idStr]));
+        }
 
         if (lecturesTabCompletionRef.current) {
 
@@ -2377,6 +2393,7 @@ function CourseDetail() {
                     }
                     return true;
                 } else if (attempts >= 35) {
+                    shouldRestoreFullscreenRef.current = false;
                     if (interval) clearInterval(interval);
                     return true;
                 }
@@ -2441,6 +2458,7 @@ function CourseDetail() {
                     }
                     return false;
                 } else if (attempts >= 35) {
+                    shouldRestoreFullscreenRef.current = false;
                     if (interval) clearInterval(interval);
                     return true;
                 }
@@ -2459,7 +2477,65 @@ function CourseDetail() {
                 if (interval) clearInterval(interval);
             };
         }
-    }, [variantItem?.variant_item_id, selectedQuiz?.quiz_id, activeTab]);
+
+        // 3. Jika berpindah ke Gamifikasi (activeTab === 'gamification' && selectedGame)
+        if (activeTab === 'gamification' && selectedGame) {
+            let attempts = 0;
+            let interval = null;
+            let rafId = null;
+
+            const tryRestoreGameFullscreen = () => {
+                attempts++;
+                const currentFs = document.fullscreenElement || document.webkitFullscreenElement;
+                if (!currentFs && attempts > 5) {
+                    shouldRestoreFullscreenRef.current = false;
+                    if (interval) clearInterval(interval);
+                    return true;
+                }
+                const gameEl = document.querySelector('.game-player-arena-card');
+                if (gameEl && shouldRestoreFullscreenRef.current) {
+                    if (currentFs === gameEl) {
+                        shouldRestoreFullscreenRef.current = false;
+                        if (interval) clearInterval(interval);
+                        return true;
+                    }
+                    if (gameEl.requestFullscreen) {
+                        gameEl.requestFullscreen().then(() => {
+                            shouldRestoreFullscreenRef.current = false;
+                            if (interval) clearInterval(interval);
+                        }).catch(() => {});
+                    } else if (gameEl.webkitRequestFullscreen) {
+                        gameEl.webkitRequestFullscreen();
+                        shouldRestoreFullscreenRef.current = false;
+                        if (interval) clearInterval(interval);
+                    }
+                    if (attempts >= 35) {
+                        shouldRestoreFullscreenRef.current = false;
+                        if (interval) clearInterval(interval);
+                        return true;
+                    }
+                    return false;
+                } else if (attempts >= 35) {
+                    shouldRestoreFullscreenRef.current = false;
+                    if (interval) clearInterval(interval);
+                    return true;
+                }
+                return false;
+            };
+
+            rafId = requestAnimationFrame(() => {
+                const done = tryRestoreGameFullscreen();
+                if (!done) {
+                    interval = setInterval(tryRestoreGameFullscreen, 80);
+                }
+            });
+
+            return () => {
+                if (rafId) cancelAnimationFrame(rafId);
+                if (interval) clearInterval(interval);
+            };
+        }
+    }, [variantItem?.variant_item_id, selectedQuiz?.quiz_id, selectedGame?.game_id, activeTab]);
 
     // Quick resume helper to jump straight to current pending lesson
 
@@ -4285,12 +4361,7 @@ function CourseDetail() {
 
         if (!shouldRestoreFullscreenRef.current) {
             if (document.fullscreenElement || document.webkitFullscreenElement) {
-                try {
-                    if (document.exitFullscreen) document.exitFullscreen();
-                    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-                } catch (e) {
-                    // Ignore exit fullscreen error
-                }
+                exitAllFullscreen();
             }
         }
 
@@ -4646,6 +4717,8 @@ function CourseDetail() {
         if (!itemToPlay) return;
 
         const isTargetQuiz = Boolean(itemToPlay.isQuiz || itemToPlay.quiz_id || itemToPlay.isPostTest);
+        const isTargetGame = Boolean(itemToPlay.isGamification);
+        const isTargetCert = Boolean(itemToPlay.isCertificate);
         const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
         const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
             document.fullscreenElement === inlineQuizContainerRef.current ||
@@ -4672,12 +4745,16 @@ function CourseDetail() {
 
             // 3. Jika lanjut ke Sertifikat Kelulusan
             if (itemToPlay.isCertificate) {
+                setShowQuizResult(false);
+                setSelectedQuiz(null);
                 setActiveTab('certificate');
                 return;
             }
 
             // 4. Jika lanjut ke Gamifikasi
             if (itemToPlay.isGamification) {
+                setShowQuizResult(false);
+                setSelectedQuiz(null);
                 setActiveTab('gamification');
                 const gamificationTabBtn = document.querySelector('#gamification-tab');
                 if (gamificationTabBtn && window.bootstrap?.Tab) {
@@ -4699,15 +4776,41 @@ function CourseDetail() {
             handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, true);
         };
 
-        if (wasInFullscreen) {
+        if (isTargetCert) {
+            shouldRestoreFullscreenRef.current = false;
+            if (wasInFullscreen) {
+                exitAllFullscreen().then(() => {
+                    executeTransition();
+                });
+                return;
+            }
+            executeTransition();
+            return;
+        }
+
+        const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        const isSameLessonPlayer = Boolean(
+            currentFsEl && (
+                (isTargetGame && currentFsEl.classList?.contains('game-player-arena-card')) ||
+                (!isTargetQuiz && !isTargetGame && isSameFullscreenPlayerContainer(currentFsEl, itemToPlay.raw || itemToPlay))
+            )
+        );
+
+        if (wasInFullscreen && !isSameLessonPlayer) {
             shouldRestoreFullscreenRef.current = true;
-            // Jika saat ini di dalam quiz fullscreen dan akan berpindah kontainer (misal ke lesson biasa),
-            // bridge terlebih dahulu ke documentElement SEBELUM quiz di-unmount agar browser tidak keluar fullscreen!
-            if (document.fullscreenElement && document.fullscreenElement !== document.documentElement && !(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)) {
+            const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
+                ? videoPlayerContainerRef.current
+                : document.documentElement;
+            if (
+                currentFsEl &&
+                currentFsEl !== bridgeTarget &&
+                currentFsEl !== document.documentElement &&
+                !(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)
+            ) {
                 try {
-                    const reqFs = document.documentElement.requestFullscreen
-                        ? document.documentElement.requestFullscreen()
-                        : (document.documentElement.webkitRequestFullscreen ? document.documentElement.webkitRequestFullscreen() : null);
+                    const reqFs = bridgeTarget.requestFullscreen
+                        ? bridgeTarget.requestFullscreen()
+                        : (bridgeTarget.webkitRequestFullscreen ? bridgeTarget.webkitRequestFullscreen() : null);
                     if (reqFs && typeof reqFs.then === 'function') {
                         reqFs.then(() => {
                             executeTransition();
@@ -4723,13 +4826,14 @@ function CourseDetail() {
         }
 
         executeTransition();
-    }, [autoNextPrompt, ensurePlayerVisible, quizzes, activeTab, handleQuizShow, handleStartPosttest]);
+    }, [autoNextPrompt, ensurePlayerVisible, quizzes, activeTab, handleQuizShow, handleStartPosttest, handleSelectGame]);
 
     // Navigasi manual Sebelumnya / Selanjutnya dari bottom bar player (normal & fullscreen)
     const handleNavigateCurriculumItem = useCallback((itemToPlay) => {
         if (!itemToPlay) return;
 
         const isTargetQuiz = Boolean(itemToPlay.isQuiz || itemToPlay.quiz_id || itemToPlay.isPreTest || itemToPlay.isPostTest);
+        const isTargetGame = Boolean(itemToPlay.isGamification);
         const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
         const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
             document.fullscreenElement === inlineQuizContainerRef.current ||
@@ -4737,6 +4841,19 @@ function CourseDetail() {
         ));
 
         const executeTransition = () => {
+            if (itemToPlay.isGamification) {
+                setShowQuizResult(false);
+                setSelectedQuiz(null);
+                setActiveTab('gamification');
+                const gamificationTabBtn = document.querySelector('#gamification-tab');
+                if (gamificationTabBtn && window.bootstrap?.Tab) {
+                    window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
+                }
+                if (itemToPlay.game) {
+                    handleSelectGame(itemToPlay.game);
+                }
+                return;
+            }
             if (itemToPlay.isPreTest) {
                 handleStartPretest();
                 return;
@@ -4771,14 +4888,15 @@ function CourseDetail() {
 
         const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
         const isSameLessonPlayer = Boolean(
-            !isTargetQuiz &&
-            currentFsEl &&
-            isSameFullscreenPlayerContainer(currentFsEl, itemToPlay.raw || itemToPlay)
+            currentFsEl && (
+                (isTargetGame && currentFsEl.classList?.contains('game-player-arena-card')) ||
+                (!isTargetQuiz && !isTargetGame && isSameFullscreenPlayerContainer(currentFsEl, itemToPlay.raw || itemToPlay))
+            )
         );
 
         if (wasInFullscreen && !isSameLessonPlayer) {
             shouldRestoreFullscreenRef.current = true;
-            const bridgeTarget = (!isTargetQuiz && videoPlayerContainerRef.current)
+            const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
                 ? videoPlayerContainerRef.current
                 : document.documentElement;
             if (
@@ -4847,17 +4965,42 @@ function CourseDetail() {
             if (it.isPostTest) return Boolean(hasCompletedPosttest);
             if (it.isQuiz) {
                 const matchedQuiz = (quizzes || []).find(q => String(q.quiz_id || q.id) === String(it.quiz_id)) || it.raw?.quiz_detail;
-                return Boolean(matchedQuiz?.is_passed || it.raw?.is_completed);
+                return Boolean(
+                    matchedQuiz?.is_passed ||
+                    it.raw?.is_completed ||
+                    locallyCompletedIds.includes(String(it.variant_item_id || it.id || ''))
+                );
             }
             return Boolean(
                 it.raw?.is_completed ||
-                course?.completed_lesson?.some(cl => String(cl.variant_item?.variant_item_id) === String(it.variant_item_id))
+                locallyCompletedIds.includes(String(it.variant_item_id || it.id || '')) ||
+                course?.completed_lesson?.some(cl => String(cl.variant_item?.variant_item_id ?? cl.variant_item_id ?? '') === String(it.variant_item_id))
             );
         };
 
-        const prevItem = currentIndex > 0 ? flattenedCurriculumItems[currentIndex - 1] : null;
+        const embeddedPostTestIdx = flattenedCurriculumItems.findIndex(it => it.isPostTest);
+        const lastPrePostItemIdx = embeddedPostTestIdx !== -1 ? embeddedPostTestIdx - 1 : flattenedCurriculumItems.length - 1;
+
+        let prevItem = currentIndex > 0 ? flattenedCurriculumItems[currentIndex - 1] : null;
+        if (hasCourseGames && courseGames.length > 0 && embeddedPostTestIdx !== -1 && currentIndex === embeddedPostTestIdx) {
+            prevItem = {
+                isGamification: true,
+                game: courseGames[courseGames.length - 1],
+                title: courseGames[courseGames.length - 1]?.title || "Gamifikasi Pembelajaran",
+            };
+        }
+
         let nextItem = currentIndex < flattenedCurriculumItems.length - 1 ? flattenedCurriculumItems[currentIndex + 1] : null;
-        if (!nextItem && currentIndex === flattenedCurriculumItems.length - 1 && !isPostTestEmbedded && hasPrePostTest && prePostQuiz) {
+        if (hasCourseGames && courseGames.length > 0 && currentIndex === lastPrePostItemIdx) {
+            const nextGame = courseGames.find(g => !(g.user_is_passed || (g.user_attempts_count || 0) > 0 || (Array.isArray(g.attempts) && g.attempts.length > 0))) || courseGames[0];
+            nextItem = {
+                isGamification: true,
+                game: nextGame,
+                title: nextGame?.title ? `Mini-Game: ${nextGame.title}` : "Tantangan Gamifikasi Materi",
+                sectionTitle: "Gamifikasi Pembelajaran",
+                file_type: "game",
+            };
+        } else if (!nextItem && currentIndex === flattenedCurriculumItems.length - 1 && !isPostTestEmbedded && hasPrePostTest && prePostQuiz) {
             nextItem = {
                 isPostTest: true,
                 isQuiz: true,
@@ -4903,7 +5046,67 @@ function CourseDetail() {
             onNext: nextItem && !isNextLocked ? () => handleNavigateCurriculumItem(nextItem) : null,
             isCurrentCompleted,
         };
-    }, [flattenedCurriculumItems, hasCompletedPretest, hasCompletedPosttest, quizzes, course?.completed_lesson, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
+    }, [flattenedCurriculumItems, hasCompletedPretest, hasCompletedPosttest, quizzes, course?.completed_lesson, locallyCompletedIds, hasCourseGames, courseGames, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
+
+    // Data navigasi kurikulum untuk Gamifikasi aktif
+    const gameCurriculumNav = useMemo(() => {
+        if (!selectedGame || courseGames.length === 0) return null;
+        const currentGameIdx = courseGames.findIndex(g => String(g.game_id) === String(selectedGame.game_id));
+        if (currentGameIdx === -1) return null;
+
+        const embeddedPostTestIdx = flattenedCurriculumItems.findIndex(it => it.isPostTest);
+        const lastLessonBeforePostTest = embeddedPostTestIdx > 0
+            ? flattenedCurriculumItems[embeddedPostTestIdx - 1]
+            : (flattenedCurriculumItems.length > 0 ? flattenedCurriculumItems[flattenedCurriculumItems.length - 1] : null);
+
+        const prevItem = currentGameIdx > 0
+            ? {
+                isGamification: true,
+                game: courseGames[currentGameIdx - 1],
+                title: courseGames[currentGameIdx - 1]?.title || "Mini-Game Sebelumnya",
+            }
+            : lastLessonBeforePostTest;
+
+        let nextItem = null;
+        if (currentGameIdx < courseGames.length - 1) {
+            nextItem = {
+                isGamification: true,
+                game: courseGames[currentGameIdx + 1],
+                title: courseGames[currentGameIdx + 1]?.title || "Mini-Game Selanjutnya",
+            };
+        } else if (embeddedPostTestIdx !== -1) {
+            nextItem = flattenedCurriculumItems[embeddedPostTestIdx];
+        } else if (hasPrePostTest && prePostQuiz) {
+            nextItem = {
+                isPostTest: true,
+                isQuiz: true,
+                quiz_id: prePostQuiz.quiz_id,
+                title: "Post-Test Evaluasi Akhir",
+                sectionTitle: "Uji Pemahaman & Kelulusan Akhir Kursus",
+                file_type: "quiz",
+                raw: { ...prePostQuiz, current_mode: 'post_test' }
+            };
+        }
+
+        const currentGame = courseGames[currentGameIdx] || selectedGame;
+        const isCurrentCompleted = isGameItemDone(selectedGame) || isGameItemDone(currentGame);
+        const isNextLocked = Boolean(nextItem?.isPostTest && !canTakePostTest);
+        const nextLockReason = isNextLocked
+            ? (postTestLockReason || "Selesaikan seluruh tantangan mini-game dan materi terlebih dahulu untuk membuka Post-test.")
+            : "";
+
+        return {
+            hasPrev: Boolean(prevItem),
+            prevItem,
+            onPrev: prevItem ? () => handleNavigateCurriculumItem(prevItem) : null,
+            hasNext: Boolean(nextItem),
+            nextItem,
+            isNextLocked,
+            nextLockReason,
+            onNext: nextItem && !isNextLocked ? () => handleNavigateCurriculumItem(nextItem) : null,
+            isCurrentCompleted,
+        };
+    }, [selectedGame, courseGames, flattenedCurriculumItems, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
 
     // Data navigasi kurikulum untuk player materi aktif
     const currentCurriculumNav = useMemo(() => {
@@ -4958,7 +5161,13 @@ function CourseDetail() {
                 };
             }
             if (isPost) {
-                const prevItem = flattenedCurriculumItems[flattenedCurriculumItems.length - 1] || null;
+                const prevItem = (hasCourseGames && courseGames.length > 0)
+                    ? {
+                        isGamification: true,
+                        game: courseGames[courseGames.length - 1],
+                        title: courseGames[courseGames.length - 1]?.title || "Gamifikasi Pembelajaran",
+                    }
+                    : (flattenedCurriculumItems[flattenedCurriculumItems.length - 1] || null);
                 const isCurrentCompleted = Boolean(hasCompletedPosttest || justCompletedInResult);
                 return {
                     hasPrev: Boolean(prevItem),
@@ -4976,7 +5185,7 @@ function CourseDetail() {
         }
 
         return buildCurriculumNavForIndex(currentIndex, justCompletedInResult);
-    }, [selectedQuiz, flattenedCurriculumItems, buildCurriculumNavForIndex, showQuizResult, quizResult, hasCompletedPretest, hasCompletedPosttest, handleNavigateCurriculumItem]);
+    }, [selectedQuiz, flattenedCurriculumItems, buildCurriculumNavForIndex, showQuizResult, quizResult, hasCompletedPretest, hasCompletedPosttest, hasCourseGames, courseGames, handleNavigateCurriculumItem]);
 
     // Memulai hitungan mundur jeda auto-next
     const startAutoNextCountdown = useCallback((currentTitle, nextItem, itemType = 'lesson') => {
@@ -5132,6 +5341,13 @@ function CourseDetail() {
 
         const isPreTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'pre_test'));
         const isPostTestEmbedded = (course.curriculum || []).some(s => (s.variant_items || s.items || []).some(it => it.item_type === 'post_test'));
+
+        // 0. PRIORITAS 0: Pre-Test Standalone (tidak disematkan di kurikulum dan belum selesai)
+        if (!isPreTestEmbedded && hasPrePostTest && !hasCompletedPretest && prePostQuiz) {
+            console.log('[InitialAutoFocus] Priority 0: Focusing on standalone Pre-Test');
+            handleStartPretest();
+            return;
+        }
 
         // 1. PRIORITAS 1: Materi Pelajaran atau Kuis pertama dalam kurikulum yang belum diselesaikan (Urutan paling atas ke paling akhir)
         let firstIncomplete = null;
@@ -11839,6 +12055,7 @@ function CourseDetail() {
                                                 pretestRequired={pretestRequired}
                                                 hasCompletedPretest={hasCompletedPretest}
                                                 onStartPretest={handleStartPretest}
+                                                curriculumNav={gameCurriculumNav}
                                             />
                                         </div>
                                     )}
@@ -12246,6 +12463,7 @@ function CourseDetail() {
                                                 onGameCompleted={handleGameCompleted}
                                                 selectedGame={selectedGame}
                                                 onSelectGame={handleSelectGame}
+                                                onGamesLoaded={setSyncedCourseGames}
                                                 refreshKey={gamificationRefreshKey}
                                             />
 
