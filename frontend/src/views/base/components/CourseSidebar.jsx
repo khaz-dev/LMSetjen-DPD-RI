@@ -610,10 +610,10 @@ const CourseSidebar = ({
                                 style={{ width: "52px", height: "52px", objectFit: "cover" }}
                                 onError={(e) => { e.target.src = '/images/placeholders/default-instructor.svg'; }}
                             />
-                            <div className="flex-grow-1 min-w-0">
-                                <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
-                                    <h6 className="mb-0 fw-bold text-dark text-truncate" style={{ fontSize: "0.94rem" }}>{course.teacher?.full_name}</h6>
-                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle py-0 px-2 rounded-pill" style={{ fontSize: "0.7rem" }}>
+                            <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                                <div className="d-flex align-items-center gap-2 flex-wrap mb-1" style={{ minWidth: 0 }}>
+                                    <h6 className="mb-0 fw-bold text-dark text-truncate mw-100" style={{ fontSize: "0.94rem", minWidth: 0 }}>{course.teacher?.full_name}</h6>
+                                    <span className="badge bg-teal-subtle text-teal border border-teal-subtle py-0 px-2 rounded-pill mw-100 text-truncate" style={{ fontSize: "0.7rem" }}>
                                         <i className="fas fa-check-circle me-1"></i>Instruktur Resmi
                                     </span>
                                 </div>
