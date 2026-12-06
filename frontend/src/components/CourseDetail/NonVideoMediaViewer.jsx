@@ -9,6 +9,7 @@ import Toast from '../../views/plugin/Toast';
 import PptxRenderer from '../Common/PptxRenderer';
 import PdfRenderer from '../Common/PdfRenderer';
 import LessonCompletionQuestionModal from './LessonCompletionQuestionModal';
+import LessonNavigationButtons from './LessonNavigationButtons';
 import './VideoPlayerUnggah.css';
 
 /**
@@ -27,7 +28,8 @@ const NonVideoMediaViewer = forwardRef(({
     courseId,
     course,
     seekPosition = 0,
-    onProgress
+    onProgress,
+    curriculumNav
 }, ref) => {
     const audioRef = useRef(null);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -939,7 +941,7 @@ const NonVideoMediaViewer = forwardRef(({
                     className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
                     style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
                 >
-                    <div className="text-muted">
+                    <div className="text-muted" style={{ flex: '1 1 220px', minWidth: 0 }}>
                         {isAudio ? (
                             <>
                                 <i className="fas fa-headphones me-1 text-teal"></i>
@@ -965,24 +967,34 @@ const NonVideoMediaViewer = forwardRef(({
                         )}
                     </div>
 
-                    {/* Tombol Aksi Selesaikan Modul (Khusus Audio disembunyikan karena selesai otomatis) */}
-                    {!isCompleted && !isAudio && (
-                        <button
-                            type="button"
-                            className={`btn btn-sm ${(isPdf || isPresentation) && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-0 px-2 fw-semibold`}
-                            onClick={handleMarkComplete}
-                            disabled={((isPdf || isPresentation) && !isDocReadyToComplete) || isCheckingQuestion}
-                            title={((isPdf || isPresentation) && !isDocReadyToComplete) ? `Waktu membaca tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
-                        >
-                            {isCheckingQuestion ? (
-                                <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
-                            ) : ((isPdf || isPresentation) && !isDocReadyToComplete) ? (
-                                <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
-                            ) : (
-                                <><i className="fas fa-check me-1"></i>Selesaikan Modul</>
-                            )}
-                        </button>
-                    )}
+                    {/* Tombol Navigasi & Aksi Selesaikan Modul */}
+                    <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
+                        <LessonNavigationButtons
+                            curriculumNav={curriculumNav}
+                            isCurrentCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
+                            compact={true}
+                            renderMiddle={
+                                !isCompleted && !isAudio ? (
+                                    <button
+                                        type="button"
+                                        className={`btn btn-sm ${(isPdf || isPresentation) && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
+                                        onClick={handleMarkComplete}
+                                        disabled={((isPdf || isPresentation) && !isDocReadyToComplete) || isCheckingQuestion}
+                                        title={((isPdf || isPresentation) && !isDocReadyToComplete) ? `Waktu membaca tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
+                                        style={{ fontSize: '11.5px' }}
+                                    >
+                                        {isCheckingQuestion ? (
+                                            <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
+                                        ) : ((isPdf || isPresentation) && !isDocReadyToComplete) ? (
+                                            <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
+                                        ) : (
+                                            <><i className="fas fa-check me-1"></i>Selesaikan Modul</>
+                                        )}
+                                    </button>
+                                ) : null
+                            }
+                        />
+                    </div>
                 </div>
             </div>
 

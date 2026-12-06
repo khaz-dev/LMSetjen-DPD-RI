@@ -905,6 +905,9 @@ function AdminCourseEdit() {
     // Helper to accurately detect content type from item attributes & file URL
     const detectItemContentType = (itm) => {
         if (!itm) return "video";
+        if (itm.item_type === "open_assignment" || itm.file_type === "open_assignment" || itm.content_type === "open_assignment") {
+            return "open_assignment";
+        }
         if (itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test" || itm.quiz_id || itm.quiz) {
             return "quiz";
         }
@@ -964,7 +967,7 @@ function AdminCourseEdit() {
         ) {
             return "video";
         }
-        if (itm.content_type && ["video", "document", "presentation", "audio", "scorm", "quiz"].includes(itm.content_type)) {
+        if (itm.content_type && ["video", "document", "presentation", "audio", "scorm", "quiz", "open_assignment"].includes(itm.content_type)) {
             return itm.content_type;
         }
         return "video";
@@ -1217,7 +1220,10 @@ function AdminCourseEdit() {
                                 duration: itm.duration || "",
                                 content_type: detectedType,
                                 file_type: itm.file_type || detectedType,
-                                item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test") ? itm.item_type : (detectedType === "quiz" ? "quiz" : "lesson"),
+                                item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test" || itm.item_type === "open_assignment")
+                                    ? itm.item_type
+                                    : (detectedType === "open_assignment" ? "open_assignment" : (detectedType === "quiz" ? "quiz" : "lesson")),
+                                open_assignment_questions: Array.isArray(itm.open_assignment_questions) ? itm.open_assignment_questions : [],
                                 quiz_id: itm.quiz_id || (itm.quiz && typeof itm.quiz === "object" ? itm.quiz.quiz_id : (itm.quiz || "")),
                                 learning_module_id: lmId,
                                 learning_module_info: lmInfo,
@@ -2388,11 +2394,12 @@ function AdminCourseEdit() {
                 });
             }
             items.forEach((itm, iIdx) => {
-                const isQuiz = itm.content_type === "quiz";
+                const isQuiz = itm.content_type === "quiz" || itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test";
+                const isOpenAssign = itm.content_type === "open_assignment" || itm.item_type === "open_assignment";
                 const hasFile = Boolean(itm.file || itm.scorm_file || itm.presentation_file);
                 const durStr = String(itm.duration || "").trim();
                 const hasDuration = Boolean(durStr && durStr !== "00:00:00" && durStr !== "0" && durStr !== "0:00");
-                if (!isQuiz && !hasFile) {
+                if (!isQuiz && !isOpenAssign && !hasFile) {
                     issues.push({
                         type: "missing_media",
                         level: "danger",
@@ -2402,7 +2409,7 @@ function AdminCourseEdit() {
                         message: `Materi "${itm.title || `Materi ${iIdx + 1}`}" di Bagian ${sIdx + 1} belum memiliki media (video/dokumen).`
                     });
                 }
-                if (!isQuiz && !hasDuration) {
+                if (!isQuiz && !isOpenAssign && !hasDuration) {
                     issues.push({
                         type: "missing_duration",
                         level: "warning",
@@ -2541,6 +2548,42 @@ function AdminCourseEdit() {
                     duration: "15:00",
                     content_type: "quiz",
                     item_type: "quiz",
+                    quiz_id: "",
+                    preview: false,
+                    order: sec.items.length
+                }
+            ];
+            return next;
+        });
+    };
+
+    const addOpenAssignmentItem = (secIndex) => {
+        setCurriculum(prev => {
+            const next = [...prev];
+            const sec = next[secIndex];
+            sec.items = [
+                ...sec.items,
+                {
+                    variant_item_id: null,
+                    title: `Tugas Isian ${sec.items.length + 1}`,
+                    description: "",
+                    file: "",
+                    duration: "",
+                    content_type: "open_assignment",
+                    file_type: "open_assignment",
+                    item_type: "open_assignment",
+                    open_assignment_questions: [
+                        {
+                            _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                            question_text: "",
+                            helper_text: "",
+                            is_required: true,
+                            min_words: 5,
+                            min_chars: 20,
+                            enable_ai_check: true,
+                            order: 1,
+                        }
+                    ],
                     quiz_id: "",
                     preview: false,
                     order: sec.items.length
@@ -3012,7 +3055,10 @@ function AdminCourseEdit() {
                                         duration: itm.duration || "",
                                         content_type: detectedType,
                                         file_type: itm.file_type || detectedType,
-                                        item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test") ? itm.item_type : (detectedType === "quiz" ? "quiz" : "lesson"),
+                                        item_type: (itm.item_type === "pre_test" || itm.item_type === "post_test" || itm.item_type === "open_assignment")
+                                            ? itm.item_type
+                                            : (detectedType === "open_assignment" ? "open_assignment" : (detectedType === "quiz" ? "quiz" : "lesson")),
+                                        open_assignment_questions: Array.isArray(itm.open_assignment_questions) ? itm.open_assignment_questions : [],
                                         quiz_id: itm.quiz_id || (itm.quiz && typeof itm.quiz === "object" ? itm.quiz.quiz_id : (itm.quiz || "")),
                                         learning_module_id: lmId,
                                         learning_module_info: lmInfo,
@@ -4277,8 +4323,9 @@ function AdminCourseEdit() {
                                                             const itemKey = `${secIdx}-${itmIdx}`;
                                                             const fileLower = (itm.file || "").toLowerCase();
                                                             const resolvedType = itm.content_type || detectItemContentType(itm);
-                                                            const isItemQuiz = resolvedType === "quiz" || itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test" || Boolean(itm.quiz_id);
-                                                            const isItemScorm = !isItemQuiz && (
+                                                            const isItemOpenAssignment = resolvedType === "open_assignment" || itm.item_type === "open_assignment" || itm.file_type === "open_assignment";
+                                                            const isItemQuiz = !isItemOpenAssignment && (resolvedType === "quiz" || itm.item_type === "quiz" || itm.item_type === "pre_test" || itm.item_type === "post_test" || Boolean(itm.quiz_id));
+                                                            const isItemScorm = !isItemQuiz && !isItemOpenAssignment && (
                                                                 resolvedType === "scorm" ||
                                                                 resolvedType === "h5p" ||
                                                                 itm.file_type === "scorm" ||
@@ -4288,16 +4335,16 @@ function AdminCourseEdit() {
                                                                 Boolean(itm.learning_module) ||
                                                                 (fileLower.endsWith(".zip") && !fileLower.includes("presentation") && !fileLower.includes("pdf"))
                                                             );
-                                                            const isItemDoc = !isItemQuiz && !isItemScorm && (resolvedType === "document" || itm.file_type === "document" || itm.file_type === "pdf" || fileLower.endsWith(".pdf") || fileLower.endsWith(".doc") || fileLower.endsWith(".docx"));
-                                                            const isItemPpt = !isItemQuiz && !isItemScorm && (resolvedType === "presentation" || itm.file_type === "presentation" || itm.file_type === "ppt" || fileLower.includes("presentation") || fileLower.endsWith(".pptx") || fileLower.endsWith(".ppt"));
-                                                            const isItemAudio = !isItemQuiz && !isItemScorm && (resolvedType === "audio" || itm.file_type === "audio" || fileLower.endsWith(".mp3") || fileLower.endsWith(".wav") || fileLower.endsWith(".ogg") || fileLower.endsWith(".m4a"));
-                                                            const isItemWebLink = !isItemQuiz && !isItemScorm && !isItemDoc && !isItemPpt && !isItemAudio && (
+                                                            const isItemDoc = !isItemQuiz && !isItemScorm && !isItemOpenAssignment && (resolvedType === "document" || itm.file_type === "document" || itm.file_type === "pdf" || fileLower.endsWith(".pdf") || fileLower.endsWith(".doc") || fileLower.endsWith(".docx"));
+                                                            const isItemPpt = !isItemQuiz && !isItemScorm && !isItemOpenAssignment && (resolvedType === "presentation" || itm.file_type === "presentation" || itm.file_type === "ppt" || fileLower.includes("presentation") || fileLower.endsWith(".pptx") || fileLower.endsWith(".ppt"));
+                                                            const isItemAudio = !isItemQuiz && !isItemScorm && !isItemOpenAssignment && (resolvedType === "audio" || itm.file_type === "audio" || fileLower.endsWith(".mp3") || fileLower.endsWith(".wav") || fileLower.endsWith(".ogg") || fileLower.endsWith(".m4a"));
+                                                            const isItemWebLink = !isItemQuiz && !isItemScorm && !isItemOpenAssignment && !isItemDoc && !isItemPpt && !isItemAudio && (
                                                                 resolvedType === "link" ||
                                                                 itm.file_type === "link" ||
                                                                 (Boolean(itm.file) && itm.file.startsWith("http") && !itm.file.includes("youtube.com") && !itm.file.includes("youtu.be") && !itm.file.includes("drive.google.com") && !['.mp4', '.webm', '.ogv', '.mov', '.avi', '.mkv'].some(ext => fileLower.endsWith(ext)))
                                                             );
-                                                            const isItemVideo = !isItemQuiz && !isItemDoc && !isItemPpt && !isItemAudio && !isItemScorm && !isItemWebLink;
-                                                            const effectiveBadgeType = isItemQuiz ? "quiz" : isItemScorm ? "scorm" : isItemDoc ? "document" : isItemPpt ? "presentation" : isItemAudio ? "audio" : isItemWebLink ? "link" : "video";
+                                                            const isItemVideo = !isItemQuiz && !isItemOpenAssignment && !isItemDoc && !isItemPpt && !isItemAudio && !isItemScorm && !isItemWebLink;
+                                                            const effectiveBadgeType = isItemOpenAssignment ? "open_assignment" : isItemQuiz ? "quiz" : isItemScorm ? "scorm" : isItemDoc ? "document" : isItemPpt ? "presentation" : isItemAudio ? "audio" : isItemWebLink ? "link" : "video";
                                                             const isPreviewOpen = Boolean(previewingItems[itemKey]);
                                                             const isUploading = Boolean(uploadingLecture[itemKey]);
                                                             const uploadProg = lectureUploadProgress[itemKey] || 0;
@@ -4348,6 +4395,11 @@ function AdminCourseEdit() {
                                                                                         <i className="fas fa-award text-primary"></i>
                                                                                         <span>Post-Test {secIdx + 1}.{itmIdx + 1}</span>
                                                                                     </>
+                                                                                ) : isItemOpenAssignment ? (
+                                                                                    <>
+                                                                                        <i className="fas fa-file-signature text-primary"></i>
+                                                                                        <span>Tugas Isian {secIdx + 1}.{itmIdx + 1}</span>
+                                                                                    </>
                                                                                 ) : isItemQuiz ? (
                                                                                     <>
                                                                                         <i className="fas fa-clipboard-check text-warning"></i>
@@ -4379,6 +4431,7 @@ function AdminCourseEdit() {
                                                                                     {isItemWebLink && <><i className="fas fa-globe text-primary"></i> Halaman Web</>}
                                                                                     {isItemScorm && <><i className="fas fa-boxes-stacked text-teal"></i> Modul SCORM</>}
                                                                                     {isItemQuiz && <><i className="fas fa-clipboard-question"></i> Kuis Terlampir</>}
+                                                                                    {isItemOpenAssignment && <><i className="fas fa-file-signature text-primary"></i> Tugas Isian ({(itm.open_assignment_questions || []).length} Soal)</>}
                                                                                 </span>
                                                                             )}
 
@@ -4473,7 +4526,21 @@ function AdminCourseEdit() {
                                                                                         const val = e.target.value;
                                                                                         updateLectureField(secIdx, itmIdx, "content_type", val);
                                                                                         updateLectureField(secIdx, itmIdx, "file_type", val);
-                                                                                        if (val === "quiz") {
+                                                                                        if (val === "open_assignment") {
+                                                                                            updateLectureField(secIdx, itmIdx, "item_type", "open_assignment");
+                                                                                            if (!Array.isArray(itm.open_assignment_questions) || itm.open_assignment_questions.length === 0) {
+                                                                                                updateLectureField(secIdx, itmIdx, "open_assignment_questions", [{
+                                                                                                    _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                                                                                    question_text: "",
+                                                                                                    helper_text: "",
+                                                                                                    is_required: true,
+                                                                                                    min_words: 5,
+                                                                                                    min_chars: 20,
+                                                                                                    enable_ai_check: true,
+                                                                                                    order: 1,
+                                                                                                }]);
+                                                                                            }
+                                                                                        } else if (val === "quiz") {
                                                                                             updateLectureField(secIdx, itmIdx, "item_type", "quiz");
                                                                                         } else {
                                                                                             updateLectureField(secIdx, itmIdx, "item_type", "lesson");
@@ -4491,6 +4558,7 @@ function AdminCourseEdit() {
                                                                                     <option value="audio">🎧 Audio Podcast</option>
                                                                                     <option value="scorm">📦 Modul SCORM 1.2 / Interaktif</option>
                                                                                     <option value="quiz">📝 Kuis Interaktif</option>
+                                                                                    <option value="open_assignment">✍️ Tugas Isian (Esai / Rencana Aksi)</option>
                                                                                 </select>
                                                                             </div>
 
@@ -4525,7 +4593,214 @@ function AdminCourseEdit() {
 
                                                                         {/* BARIS 2: SUMBER MEDIA (KIRI) & CATATAN/PETUNJUK (KANAN) */}
                                                                         <div className="row g-2 mb-2 align-items-center">
-                                                                            {isItemQuiz ? (
+                                                                            {isItemOpenAssignment ? (
+                                                                                <div className="col-12">
+                                                                                    <div className="p-3 bg-light rounded border" style={{ borderLeft: "4px solid #2563eb" }}>
+                                                                                        <div className="mb-3">
+                                                                                            <label className="ace-form-label mb-1" style={{ fontSize: "0.75rem" }}>
+                                                                                                <i className="fas fa-align-left text-primary me-1"></i>
+                                                                                                <span>Instruksi Umum Tugas Isian (Opsional)</span>
+                                                                                            </label>
+                                                                                            <textarea
+                                                                                                className="ace-textarea"
+                                                                                                rows={3}
+                                                                                                value={itm.description || ""}
+                                                                                                onChange={(e) => updateLectureField(secIdx, itmIdx, "description", e.target.value)}
+                                                                                                placeholder="Tuliskan instruksi umum atau petunjuk pengisian untuk peserta..."
+                                                                                            />
+                                                                                        </div>
+
+                                                                                        <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                                            <span className="fw-bold small text-primary">
+                                                                                                <i className="fas fa-question-circle me-1"></i>
+                                                                                                Daftar Pertanyaan Isian ({(itm.open_assignment_questions || []).length})
+                                                                                            </span>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                className="btn btn-primary btn-sm px-2 py-1"
+                                                                                                onClick={() => {
+                                                                                                    const qs = Array.isArray(itm.open_assignment_questions) ? [...itm.open_assignment_questions] : [];
+                                                                                                    qs.push({
+                                                                                                        _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                                                                                        question_text: "",
+                                                                                                        helper_text: "",
+                                                                                                        is_required: true,
+                                                                                                        min_words: 5,
+                                                                                                        min_chars: 20,
+                                                                                                        enable_ai_check: true,
+                                                                                                        order: qs.length + 1,
+                                                                                                    });
+                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                }}
+                                                                                            >
+                                                                                                <i className="fas fa-plus me-1"></i>Tambah Pertanyaan
+                                                                                            </button>
+                                                                                        </div>
+
+                                                                                        <div className="d-flex flex-column gap-2">
+                                                                                            {(itm.open_assignment_questions || []).map((q, qIdx) => (
+                                                                                                <div key={q.question_id || q._clientKey || `aoq-${qIdx}`} className="p-2 bg-white rounded border shadow-xs">
+                                                                                                    <div className="d-flex align-items-center justify-content-between mb-2">
+                                                                                                        <span className="badge bg-primary-subtle text-primary fw-bold">
+                                                                                                            Pertanyaan {qIdx + 1}
+                                                                                                        </span>
+                                                                                                        <div className="d-flex align-items-center gap-1">
+                                                                                                            <button
+                                                                                                                type="button"
+                                                                                                                className="btn btn-outline-secondary btn-sm py-0 px-1"
+                                                                                                                disabled={qIdx === 0}
+                                                                                                                onClick={() => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    [qs[qIdx - 1], qs[qIdx]] = [qs[qIdx], qs[qIdx - 1]];
+                                                                                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                                title="Geser ke atas"
+                                                                                                            >
+                                                                                                                <i className="fas fa-arrow-up small"></i>
+                                                                                                            </button>
+                                                                                                            <button
+                                                                                                                type="button"
+                                                                                                                className="btn btn-outline-secondary btn-sm py-0 px-1"
+                                                                                                                disabled={qIdx === (itm.open_assignment_questions || []).length - 1}
+                                                                                                                onClick={() => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    [qs[qIdx], qs[qIdx + 1]] = [qs[qIdx + 1], qs[qIdx]];
+                                                                                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                                title="Geser ke bawah"
+                                                                                                            >
+                                                                                                                <i className="fas fa-arrow-down small"></i>
+                                                                                                            </button>
+                                                                                                            <button
+                                                                                                                type="button"
+                                                                                                                className="btn btn-outline-danger btn-sm py-0 px-1"
+                                                                                                                disabled={(itm.open_assignment_questions || []).length <= 1}
+                                                                                                                onClick={() => {
+                                                                                                                    const qs = (itm.open_assignment_questions || []).filter((_, i) => i !== qIdx);
+                                                                                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                                title="Hapus pertanyaan"
+                                                                                                            >
+                                                                                                                <i className="fas fa-trash small"></i>
+                                                                                                            </button>
+                                                                                                        </div>
+                                                                                                    </div>
+                                                                                                    <div className="mb-2">
+                                                                                                        <input
+                                                                                                            type="text"
+                                                                                                            className="form-control form-control-sm mb-1"
+                                                                                                            placeholder="Pertanyaan utama (misal: Apa tujuan rencana aksi Anda?)"
+                                                                                                            value={q.question_text || ""}
+                                                                                                            onChange={(e) => {
+                                                                                                                const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                qs[qIdx] = { ...qs[qIdx], question_text: e.target.value };
+                                                                                                                updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                            }}
+                                                                                                        />
+                                                                                                        <input
+                                                                                                            type="text"
+                                                                                                            className="form-control form-control-sm text-muted"
+                                                                                                            placeholder="Petunjuk pengisian opsional..."
+                                                                                                            value={q.helper_text || ""}
+                                                                                                            onChange={(e) => {
+                                                                                                                const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                qs[qIdx] = { ...qs[qIdx], helper_text: e.target.value };
+                                                                                                                updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                            }}
+                                                                                                        />
+                                                                                                    </div>
+                                                                                                    <div className="d-flex align-items-center flex-wrap gap-3 small">
+                                                                                                        <label className="form-check form-check-inline m-0 d-flex align-items-center gap-1">
+                                                                                                            <input
+                                                                                                                type="checkbox"
+                                                                                                                className="form-check-input m-0"
+                                                                                                                checked={q.is_required !== false}
+                                                                                                                onChange={(e) => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    qs[qIdx] = { ...qs[qIdx], is_required: e.target.checked };
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                            />
+                                                                                                            <span>Wajib Diisi</span>
+                                                                                                        </label>
+                                                                                                        <label className="form-check form-check-inline m-0 d-flex align-items-center gap-1">
+                                                                                                            <input
+                                                                                                                type="checkbox"
+                                                                                                                className="form-check-input m-0"
+                                                                                                                checked={q.enable_ai_check !== false}
+                                                                                                                onChange={(e) => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    qs[qIdx] = { ...qs[qIdx], enable_ai_check: e.target.checked };
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                            />
+                                                                                                            <span>Validasi AI Relevansi</span>
+                                                                                                        </label>
+                                                                                                        <div className="d-flex align-items-center gap-1">
+                                                                                                            <span className="text-muted">Min. Kata:</span>
+                                                                                                            <input
+                                                                                                                type="number"
+                                                                                                                min="1"
+                                                                                                                max="200"
+                                                                                                                className="form-control form-control-sm py-0 px-1"
+                                                                                                                style={{ width: "60px" }}
+                                                                                                                value={q.min_words ?? 5}
+                                                                                                                onChange={(e) => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    qs[qIdx] = { ...qs[qIdx], min_words: Math.max(1, parseInt(e.target.value || "5", 10)) };
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                            />
+                                                                                                        </div>
+                                                                                                        <div className="d-flex align-items-center gap-1">
+                                                                                                            <span className="text-muted">Min. Karakter:</span>
+                                                                                                            <input
+                                                                                                                type="number"
+                                                                                                                min="5"
+                                                                                                                max="1000"
+                                                                                                                className="form-control form-control-sm py-0 px-1"
+                                                                                                                style={{ width: "68px" }}
+                                                                                                                value={q.min_chars ?? 20}
+                                                                                                                onChange={(e) => {
+                                                                                                                    const qs = [...(itm.open_assignment_questions || [])];
+                                                                                                                    qs[qIdx] = { ...qs[qIdx], min_chars: Math.max(5, parseInt(e.target.value || "20", 10)) };
+                                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                                }}
+                                                                                                            />
+                                                                                                        </div>
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            ))}
+                                                                                        </div>
+
+                                                                                        <div className="d-flex justify-content-end mt-3 pt-2 border-top">
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                className="btn btn-primary btn-sm px-2 py-1"
+                                                                                                onClick={() => {
+                                                                                                    const qs = Array.isArray(itm.open_assignment_questions) ? [...itm.open_assignment_questions] : [];
+                                                                                                    qs.push({
+                                                                                                        _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                                                                                        question_text: "",
+                                                                                                        helper_text: "",
+                                                                                                        is_required: true,
+                                                                                                        min_words: 5,
+                                                                                                        min_chars: 20,
+                                                                                                        enable_ai_check: true,
+                                                                                                        order: qs.length + 1,
+                                                                                                    });
+                                                                                                    updateLectureField(secIdx, itmIdx, "open_assignment_questions", qs);
+                                                                                                }}
+                                                                                            >
+                                                                                                <i className="fas fa-plus me-1"></i>Tambah Pertanyaan
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                </div>
+                                                                            ) : isItemQuiz ? (
                                                                                 <div className="col-12">
                                                                                     {itm.item_type === "pre_test" || itm.item_type === "post_test" ? (
                                                                                         <div className="p-2 bg-light rounded border" style={{ borderLeft: itm.item_type === "pre_test" ? "4px solid #ef4444" : "4px solid #3b82f6" }}>
@@ -4936,7 +5211,7 @@ function AdminCourseEdit() {
                                                                         )}
 
                                                                         {/* PERTANYAAN PENYELESAIAN PELAJARAN (LESSON COMPLETION QUESTION) */}
-                                                                        {!isItemQuiz && !isItemScorm && (
+                                                                        {!isItemQuiz && !isItemScorm && !isItemOpenAssignment && (
                                                                             <div className="mt-2 pt-2 border-top">
                                                                                 {itm.variant_item_id ? (
                                                                                     <LessonCompletionQuestionEditor
@@ -4994,6 +5269,15 @@ function AdminCourseEdit() {
                                                         >
                                                             <i className="fas fa-clipboard-question"></i>
                                                             <span>Tautkan Kuis</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                                                            onClick={() => addOpenAssignmentItem(secIdx)}
+                                                            style={{ fontSize: "0.8rem", padding: "0.35rem 0.75rem", borderRadius: "6px" }}
+                                                        >
+                                                            <i className="fas fa-file-signature"></i>
+                                                            <span>+ Tugas Isian</span>
                                                         </button>
                                                         <button
                                                             type="button"

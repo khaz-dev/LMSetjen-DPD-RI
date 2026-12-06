@@ -1167,7 +1167,9 @@ function AdminCourseReviewDetail() {
                                                                         {items.map((lecture, lIdx) => {
                                                                             const lectureId = lecture.variant_item_id || lecture.id || `lec-${lIdx}`;
                                                                             const isPreviewOpen = !!expandedLecturePreview[lectureId];
-                                                                            const isQuiz = lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz) || Boolean(lecture.quiz_detail);
+                                                                            const isOpenAssignment = lecture.item_type === "open_assignment" || lecture.file_type === "open_assignment";
+                                                                            const openQuestions = Array.isArray(lecture.open_assignment_questions) ? lecture.open_assignment_questions : [];
+                                                                            const isQuiz = !isOpenAssignment && (lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz) || Boolean(lecture.quiz_detail));
 
                                                                             const quizTargetId = lecture.quiz_id ||
                                                                                 (lecture.quiz && typeof lecture.quiz === 'object' ? (lecture.quiz.quiz_id || lecture.quiz.id) : lecture.quiz) ||
@@ -1202,13 +1204,13 @@ function AdminCourseReviewDetail() {
                                                                                 lecture.learning_module?.id ||
                                                                                 (typeof lecture.learning_module === "number" ? lecture.learning_module : null) ||
                                                                                 lecture.learning_module_id;
-                                                                            const isScorm = !isQuiz && (fileType === "scorm" || Boolean(scormModuleId) || Boolean(lecture.learning_module_info));
+                                                                            const isScorm = !isQuiz && !isOpenAssignment && (fileType === "scorm" || Boolean(scormModuleId) || Boolean(lecture.learning_module_info));
                                                                             const scormTitle = lecture.learning_module_info?.judul || lecture.title;
                                                                             const scormPlayerUrl = scormModuleId
                                                                                 ? `/modules/${scormModuleId}/player/`
                                                                                 : (lecture.learning_module_info?.player_url ? getImageUrl(lecture.learning_module_info.player_url) : null);
 
-                                                                            const isVideo = !isQuiz && !isScorm && (
+                                                                            const isVideo = !isQuiz && !isScorm && !isOpenAssignment && (
                                                                                 fileType === "video" ||
                                                                                 ['mp4', 'avi', 'mov', 'mkv', 'webm', 'ogv'].includes(ext) ||
                                                                                 fileLower.includes("youtube") ||
@@ -1270,7 +1272,16 @@ function AdminCourseReviewDetail() {
 
                                                                                         <div className="d-flex align-items-center gap-2 flex-shrink-0">
                                                                                             {/* Media Type Badge */}
-                                                                                            {isQuiz ? (
+                                                                                            {isOpenAssignment ? (
+                                                                                                <>
+                                                                                                    <span className="badge small py-1" style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>
+                                                                                                        <i className="fas fa-file-signature me-1"></i> Tugas Isian
+                                                                                                    </span>
+                                                                                                    <span className="badge bg-light text-dark border small py-1">
+                                                                                                        <i className="fas fa-list-ol text-primary me-1"></i> {openQuestions.length} Pertanyaan
+                                                                                                    </span>
+                                                                                                </>
+                                                                                            ) : isQuiz ? (
                                                                                                 <>
                                                                                                     {isPreTest ? (
                                                                                                         <span className="badge small py-1" style={{ backgroundColor: "#ede9fe", color: "#6d28d9", border: "1px solid #ddd6fe" }}>
@@ -1368,7 +1379,18 @@ function AdminCourseReviewDetail() {
                                                                                             )}
 
                                                                                             {/* Action buttons */}
-                                                                                            {isQuiz ? (
+                                                                                            {isOpenAssignment ? (
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={`btn btn-xs ${isPreviewOpen ? "btn-primary" : "btn-outline-primary"}`}
+                                                                                                    onClick={() => toggleLecturePreview(lectureId)}
+                                                                                                    style={{ fontSize: "0.75rem", padding: "2px 8px" }}
+                                                                                                    title={isPreviewOpen ? "Tutup Pratinjau Tugas Isian" : "Lihat Pertanyaan Tugas Isian"}
+                                                                                                >
+                                                                                                    <i className={`fas ${isPreviewOpen ? "fa-eye-slash" : "fa-eye"} me-1`}></i>
+                                                                                                    {isPreviewOpen ? "Tutup" : "Lihat Pertanyaan"}
+                                                                                                </button>
+                                                                                            ) : isQuiz ? (
                                                                                                 <div className="d-flex align-items-center gap-1">
                                                                                                     <button
                                                                                                         type="button"
@@ -1517,6 +1539,55 @@ function AdminCourseReviewDetail() {
                                                                                             )}
                                                                                         </div>
                                                                                     </div>
+
+                                                                                    {/* Inline Open Assignment (Tugas Isian) Preview */}
+                                                                                    {isPreviewOpen && isOpenAssignment && (
+                                                                                        <div className="mt-2 p-3 rounded bg-light border" style={{ borderLeft: "4px solid #2563eb" }}>
+                                                                                            {openQuestions.length === 0 ? (
+                                                                                                <div className="text-muted small">
+                                                                                                    <i className="fas fa-info-circle me-1"></i>
+                                                                                                    Belum ada pertanyaan yang ditambahkan pada Tugas Isian ini.
+                                                                                                </div>
+                                                                                            ) : (
+                                                                                                <div className="d-flex flex-column gap-2">
+                                                                                                    {openQuestions.map((oq, oqIdx) => (
+                                                                                                        <div key={oq.question_id || `oq-${oqIdx}`} className="p-3 bg-white rounded border shadow-xs">
+                                                                                                            <div className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                                                                                                                <div className="fw-semibold text-dark small">
+                                                                                                                    <span className="badge bg-primary text-white me-2">{oqIdx + 1}</span>
+                                                                                                                    {oq.question_text}
+                                                                                                                    {oq.is_required !== false && (
+                                                                                                                        <span className="text-danger ms-1">*</span>
+                                                                                                                    )}
+                                                                                                                </div>
+                                                                                                                <div className="d-flex flex-wrap gap-1">
+                                                                                                                    <span className="badge bg-secondary-subtle text-dark" style={{ fontSize: "0.7rem" }}>
+                                                                                                                        Min. {oq.min_words ?? 5} kata / {oq.min_chars ?? 20} kar
+                                                                                                                    </span>
+                                                                                                                    {oq.enable_ai_check !== false && (
+                                                                                                                        <span className="badge bg-info-subtle text-info-emphasis" style={{ fontSize: "0.7rem" }}>
+                                                                                                                            <i className="fas fa-robot me-1"></i>Cek AI
+                                                                                                                        </span>
+                                                                                                                    )}
+                                                                                                                </div>
+                                                                                                            </div>
+                                                                                                            {oq.helper_text && (
+                                                                                                                <div className="text-muted fst-italic small mb-2">
+                                                                                                                    {oq.helper_text}
+                                                                                                                </div>
+                                                                                                            )}
+                                                                                                            <textarea
+                                                                                                                className="form-control form-control-sm bg-light"
+                                                                                                                rows={2}
+                                                                                                                disabled
+                                                                                                                placeholder="Area jawaban teks peserta (kalimat / paragraf)..."
+                                                                                                            />
+                                                                                                        </div>
+                                                                                                    ))}
+                                                                                                </div>
+                                                                                            )}
+                                                                                        </div>
+                                                                                    )}
 
                                                                                     {/* Inline Video Player Preview */}
                                                                                     {isPreviewOpen && isVideo && rawFile && (

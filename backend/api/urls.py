@@ -412,5 +412,10 @@ urlpatterns = [
     path("admin/mantatype/words/import", api_views.MantaTypeAdminWordImportAPIView.as_view()),
     path("admin/mantatype/reset-leaderboard/", api_views.MantaTypeAdminResetLeaderboardAPIView.as_view(), name="admin-mantatype-reset-leaderboard"),
     path("admin/mantatype/reset-leaderboard", api_views.MantaTypeAdminResetLeaderboardAPIView.as_view()),
+
+    # 📝 Tugas Isian (Open Assignment) Endpoints
+    path("student/open-assignment/submit/", api_views.StudentOpenAssignmentSubmitAPIView.as_view(), name="student-open-assignment-submit"),
+    path("teacher/course/<course_id>/open-assignments/", api_views.CourseOpenAssignmentSubmissionsAPIView.as_view(), name="course-open-assignments"),
+    path("teacher/course/<course_id>/open-assignments/export/", api_views.CourseOpenAssignmentExportExcelAPIView.as_view(), name="course-open-assignments-export"),
 ]
 

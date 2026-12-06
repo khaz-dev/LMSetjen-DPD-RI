@@ -234,32 +234,53 @@
     border-bottom: none !important;
 }
 
-.lesson-item:hover {
-    background: #f0fdfa !important;
-    border-left-color: #5eead4 !important;
-    transform: none !important;
-    box-shadow: none !important;
+/* Completed lesson (placed before .active so active state always takes precedence) */
+.lesson-item.completed {
+    background: #ffffff !important;
+    border-left-color: #10b981 !important;
 }
 
-/* Active currently playing lesson */
-.lesson-item.active {
-    background: linear-gradient(90deg, #ecfdf5 0%, #f0fdfa 100%) !important;
-    border-left-color: #0d9488 !important;
-    box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.15) !important;
+/* Hover state for unlocked, non-active lessons */
+.lesson-item:not(.active):not(.lesson-item-locked):hover,
+.lesson-item.completed:not(.active):not(.lesson-item-locked):hover {
+    background: #e0f2fe !important;
+    border-left: 4px solid #0284c7 !important;
+    box-shadow: inset 0 0 0 1px rgba(2, 132, 199, 0.22) !important;
+    transform: none !important;
+}
+
+/* Locked lesson hover stays muted */
+.lesson-item.lesson-item-locked:hover {
+    background: #f8fafc !important;
+    border-left-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    cursor: not-allowed !important;
+}
+
+/* Active currently playing lesson (takes precedence over .completed and :hover) */
+.lesson-item.active,
+.lesson-item.completed.active,
+.lesson-item.quiz-curriculum-item.active,
+.lesson-item.pretest-curriculum-item.active {
+    background: linear-gradient(90deg, #ccfbf1 0%, #e0f2fe 100%) !important;
+    border-left: 4.5px solid #0f766e !important;
+    box-shadow: inset 0 0 0 1.5px rgba(13, 148, 136, 0.35), 0 2px 8px rgba(13, 148, 136, 0.12) !important;
+    z-index: 1;
+}
+
+.lesson-item.active:hover,
+.lesson-item.completed.active:hover {
+    background: linear-gradient(90deg, #99f6e4 0%, #bae6fd 100%) !important;
+    border-left: 4.5px solid #0f766e !important;
+    box-shadow: inset 0 0 0 1.5px rgba(13, 148, 136, 0.45), 0 3px 10px rgba(13, 148, 136, 0.18) !important;
 }
 
 .lesson-item.active::before {
     display: none !important;
 }
 
-/* Completed lesson */
-.lesson-item.completed {
-    background: #ffffff !important;
-    border-left-color: #10b981 !important;
-}
-
-.lesson-item.completed:hover {
-    background: #f0fdfa !important;
+.lesson-item.active .lesson-play-btn {
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.25) !important;
 }
 
 /* Progress indicator on left */
@@ -348,11 +369,12 @@
     opacity: 1 !important;
 }
 
-.lesson-item:hover .lesson-title {
-    color: #0f766e !important;
+.lesson-item:not(.active):not(.lesson-item-locked):hover .lesson-title {
+    color: #0369a1 !important;
 }
 
-.lesson-item.active .lesson-title {
+.lesson-item.active .lesson-title,
+.lesson-item.completed.active .lesson-title {
     color: #0f766e !important;
     font-weight: 700 !important;
 }

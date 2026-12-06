@@ -26,6 +26,8 @@ import LecturesTab from "../../components/CourseDetail/LecturesTab";
 import VideoPlayer from "../../components/CourseDetail/VideoPlayer"; // ✨ PHASE 4.86: Inline video player (not modal)
 
 import ScormPlayer from "../../components/CourseDetail/ScormPlayer"; // E-Learning SCORM 1.2 & H5P Player
+import OpenAssignmentPlayer from "./components/OpenAssignmentPlayer";
+import LessonNavigationButtons from "../../components/CourseDetail/LessonNavigationButtons";
 import CertificateTab from "../../components/CourseDetail/CertificateTab";
 import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
 import html2canvas from "html2canvas";
@@ -350,12 +352,36 @@ function CourseDetail() {
 
     const [variantItem, setVariantItem] = useState(null);
 
-    // ✨ Deskripsi Ringkas Materi Pelajaran: state & ref (Expanded by default)
-    const [isLessonDescriptionExpanded, setIsLessonDescriptionExpanded] = useState(true);
+    // ✨ Deskripsi Ringkas Materi Pelajaran & Petunjuk Kuis: state tersimpan di localStorage (Expanded by default)
+    const [isLessonDescriptionExpanded, setIsLessonDescriptionExpanded] = useState(() => {
+        try {
+            return localStorage.getItem("lms_lesson_brief_expanded") !== "false";
+        } catch {
+            return true;
+        }
+    });
     const lessonDescriptionRef = useRef(null);
 
-    // ✨ Petunjuk & Keterangan Kuis: state (Expanded by default)
-    const [isQuizDescriptionExpanded, setIsQuizDescriptionExpanded] = useState(true);
+    const [isQuizDescriptionExpanded, setIsQuizDescriptionExpanded] = useState(() => {
+        try {
+            return localStorage.getItem("lms_lesson_brief_expanded") !== "false";
+        } catch {
+            return true;
+        }
+    });
+
+    const toggleBriefDescription = useCallback(() => {
+        setIsLessonDescriptionExpanded((prev) => {
+            const next = !prev;
+            setIsQuizDescriptionExpanded(next);
+            try {
+                localStorage.setItem("lms_lesson_brief_expanded", String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    }, []);
 
     // ✨ Tampilan Tag Kursus: 1 baris default, toggle show/hide seluruh tag
     const [showAllCourseTags, setShowAllCourseTags] = useState(false);
@@ -601,7 +627,7 @@ function CourseDetail() {
     const handleStartPretest = () => {
         if (prePostQuiz) {
             setActiveTab('quiz');
-            handleQuizShow(prePostQuiz);
+            handleQuizShow({ ...prePostQuiz, current_mode: 'pre_test' });
         } else {
             Toast().fire({
                 icon: 'info',
@@ -1350,12 +1376,7 @@ function CourseDetail() {
 
 
 
-    // ✨ Deskripsi Pelajaran: Buka otomatis (expand as default) setiap kali pelajaran baru dipilih
-    useEffect(() => {
-        if (variantItem?.description && variantItem.description.trim() !== '') {
-            setIsLessonDescriptionExpanded(true);
-        }
-    }, [variantItem?.variant_item_id]);
+    // ✨ Preferensi tampil/sembunyikan deskripsi pelajaran dipertahankan antar-materi (disimpan di localStorage)
 
     // ✨ PHASE X.X: Auto-scroll to lesson description or video player when lesson item is clicked
 
@@ -2238,6 +2259,8 @@ function CourseDetail() {
 
         const proceedPlay = () => {
             ensurePlayerVisible();
+            setShowQuizResult(false);
+            setSelectedQuiz(null);
             setVariantItem(lesson);
 
             // ✨ PHASE 16: FIX - Set autoplay sesuai parameter (true jika dari auto-next)
@@ -2331,6 +2354,7 @@ function CourseDetail() {
                                  videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
                                  videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
                                  videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
+                                 videoPlayerContainerRef.current?.querySelector('.open-assignment-player-box') ||
                                  videoPlayerContainerRef.current;
                 if (playerEl && shouldRestoreFullscreenRef.current) {
                     if (currentFs === playerEl) {
@@ -2627,8 +2651,10 @@ function CourseDetail() {
             return;  // Wait for variantItem to be set
         }
 
-        // ✨ Skip regular video progress tracking if this is a SCORM or H5P interactive learning module
+        // ✨ Skip regular video progress tracking if this is a SCORM, H5P, or Tugas Isian item
         if (
+            variantItem.item_type === 'open_assignment' ||
+            variantItem.file_type === 'open_assignment' ||
             variantItem.learning_module ||
             variantItem.learning_module_info ||
             variantItem.file_type === 'scorm' ||
@@ -4609,6 +4635,244 @@ function CourseDetail() {
 
         executeTransition();
     }, [autoNextPrompt, ensurePlayerVisible, quizzes, activeTab, handleQuizShow, handleStartPosttest]);
+
+    // Navigasi manual Sebelumnya / Selanjutnya dari bottom bar player (normal & fullscreen)
+    const handleNavigateCurriculumItem = useCallback((itemToPlay) => {
+        if (!itemToPlay) return;
+
+        const isTargetQuiz = Boolean(itemToPlay.isQuiz || itemToPlay.quiz_id || itemToPlay.isPreTest || itemToPlay.isPostTest);
+        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
+            document.fullscreenElement === inlineQuizContainerRef.current ||
+            inlineQuizContainerRef.current.contains(document.fullscreenElement)
+        ));
+
+        const executeTransition = () => {
+            if (itemToPlay.isPreTest) {
+                handleStartPretest();
+                return;
+            }
+            if (itemToPlay.isPostTest) {
+                handleStartPosttest();
+                return;
+            }
+            if (itemToPlay.isQuiz || itemToPlay.quiz_id) {
+                const targetQuizId = String(itemToPlay.quiz_id || '');
+                const matchedQuiz = (quizzes || []).find(q =>
+                    String(q.quiz_id || q.id) === targetQuizId
+                ) || { quiz_id: itemToPlay.quiz_id, title: itemToPlay.title };
+
+                const isEmbeddedPre = Boolean(
+                    !itemToPlay.isPostTest &&
+                    prePostQuiz?.quiz_id &&
+                    targetQuizId === String(prePostQuiz.quiz_id)
+                );
+                handleQuizShow(isEmbeddedPre ? { ...matchedQuiz, current_mode: 'pre_test' } : matchedQuiz);
+                return;
+            }
+
+            ensurePlayerVisible();
+            setShowQuizResult(false);
+            setSelectedQuiz(null);
+            if (activeTab !== 'lectures') {
+                setActiveTab('lectures');
+            }
+            handlePlayLessonWithAutoplay(itemToPlay.raw || itemToPlay, false);
+        };
+
+        if (wasInFullscreen) {
+            shouldRestoreFullscreenRef.current = true;
+            if (document.fullscreenElement && document.fullscreenElement !== document.documentElement && !(activeTab === 'quiz' && isTargetQuiz && isAlreadyInQuizFullscreen)) {
+                try {
+                    const reqFs = document.documentElement.requestFullscreen
+                        ? document.documentElement.requestFullscreen()
+                        : (document.documentElement.webkitRequestFullscreen ? document.documentElement.webkitRequestFullscreen() : null);
+                    if (reqFs && typeof reqFs.then === 'function') {
+                        reqFs.then(() => {
+                            executeTransition();
+                        }).catch(() => {
+                            executeTransition();
+                        });
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('Fullscreen bridge error in handleNavigateCurriculumItem:', e);
+                }
+            }
+        }
+
+        executeTransition();
+    }, [ensurePlayerVisible, quizzes, prePostQuiz, activeTab, handleQuizShow, handleStartPretest, handleStartPosttest]);
+
+    // Daftar item kurikulum datar + helper status selesai untuk navigasi player & kuis
+    const flattenedCurriculumItems = useMemo(() => {
+        if (!course?.curriculum || !Array.isArray(course.curriculum)) return [];
+        const flatItems = [];
+        course.curriculum.forEach((sec, sIdx) => {
+            const items = sec.variant_items || sec.items || [];
+            items.forEach((it, lIdx) => {
+                const isPreTest = it.item_type === 'pre_test';
+                const isPostTest = it.item_type === 'post_test';
+                const isQuizItem = isPreTest || isPostTest || it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
+                const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (typeof it.quiz === 'string' ? it.quiz : null));
+                flatItems.push({
+                    variant_item_id: it.variant_item_id,
+                    id: it.id,
+                    isQuiz: isQuizItem,
+                    isPreTest,
+                    isPostTest,
+                    quiz_id: qId,
+                    sectionIndex: sIdx,
+                    lessonIndex: lIdx,
+                    title: it.title,
+                    sectionTitle: sec.title,
+                    file_type: it.file_type,
+                    raw: isPreTest && prePostQuiz ? { ...prePostQuiz, current_mode: 'pre_test' } : isPostTest && prePostQuiz ? { ...prePostQuiz, current_mode: 'post_test' } : it
+                });
+            });
+        });
+        return flatItems;
+    }, [course?.curriculum, prePostQuiz]);
+
+    const buildCurriculumNavForIndex = useCallback((currentIndex, forceCompleted = false) => {
+        if (currentIndex < 0 || currentIndex >= flattenedCurriculumItems.length) return null;
+
+        const isItemDone = (it) => {
+            if (!it) return false;
+            if (it.isPreTest) return Boolean(hasCompletedPretest);
+            if (it.isPostTest) return Boolean(hasCompletedPosttest);
+            if (it.isQuiz) {
+                const matchedQuiz = (quizzes || []).find(q => String(q.quiz_id || q.id) === String(it.quiz_id)) || it.raw?.quiz_detail;
+                return Boolean(matchedQuiz?.is_passed || it.raw?.is_completed);
+            }
+            return Boolean(
+                it.raw?.is_completed ||
+                course?.completed_lesson?.some(cl => String(cl.variant_item?.variant_item_id) === String(it.variant_item_id))
+            );
+        };
+
+        const prevItem = currentIndex > 0 ? flattenedCurriculumItems[currentIndex - 1] : null;
+        let nextItem = currentIndex < flattenedCurriculumItems.length - 1 ? flattenedCurriculumItems[currentIndex + 1] : null;
+        if (!nextItem && currentIndex === flattenedCurriculumItems.length - 1 && !isPostTestEmbedded && hasPrePostTest && prePostQuiz) {
+            nextItem = {
+                isPostTest: true,
+                isQuiz: true,
+                quiz_id: prePostQuiz.quiz_id,
+                title: "Post-Test Evaluasi Akhir",
+                sectionTitle: "Uji Pemahaman & Kelulusan Akhir Kursus",
+                file_type: "quiz",
+                raw: { ...prePostQuiz, current_mode: 'post_test' }
+            };
+        }
+        const isCurrentCompleted = Boolean(forceCompleted || isItemDone(flattenedCurriculumItems[currentIndex]));
+
+        let isNextLocked = false;
+        let nextLockReason = '';
+        if (nextItem) {
+            for (let i = 0; i < currentIndex + 1; i++) {
+                const preceding = flattenedCurriculumItems[i];
+                const precedingDone = i === currentIndex ? isCurrentCompleted : isItemDone(preceding);
+                if (!precedingDone) {
+                    isNextLocked = true;
+                    nextLockReason = preceding.isPreTest
+                        ? 'Selesaikan Pre-test diagnostik terlebih dahulu.'
+                        : preceding.isPostTest
+                            ? 'Selesaikan Post-test evaluasi akhir terlebih dahulu.'
+                            : `Selesaikan ${preceding.isQuiz ? 'kuis' : 'pembelajaran'} "${preceding.title}" terlebih dahulu.`;
+                    break;
+                }
+            }
+            if (!isNextLocked && nextItem.isPostTest && !canTakePostTest) {
+                isNextLocked = true;
+                nextLockReason = postTestLockReason || 'Selesaikan seluruh materi dan prasyarat terlebih dahulu untuk membuka Post-test.';
+            }
+        }
+
+        return {
+            hasPrev: Boolean(prevItem),
+            prevItem,
+            onPrev: prevItem ? () => handleNavigateCurriculumItem(prevItem) : null,
+            hasNext: Boolean(nextItem),
+            nextItem,
+            isNextLocked,
+            nextLockReason,
+            onNext: nextItem && !isNextLocked ? () => handleNavigateCurriculumItem(nextItem) : null,
+            isCurrentCompleted,
+        };
+    }, [flattenedCurriculumItems, hasCompletedPretest, hasCompletedPosttest, quizzes, course?.completed_lesson, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
+
+    // Data navigasi kurikulum untuk player materi aktif
+    const currentCurriculumNav = useMemo(() => {
+        if (!variantItem || flattenedCurriculumItems.length === 0) return null;
+        const currentVIdStr = variantItem?.variant_item_id ? String(variantItem.variant_item_id) : null;
+        const currentIdStr = variantItem?.id ? String(variantItem.id) : null;
+        const currentIndex = flattenedCurriculumItems.findIndex(it =>
+            (currentVIdStr && String(it.variant_item_id) === currentVIdStr) ||
+            (currentIdStr && String(it.id) === currentIdStr)
+        );
+        return buildCurriculumNavForIndex(currentIndex);
+    }, [variantItem, flattenedCurriculumItems, buildCurriculumNavForIndex]);
+
+    // Data navigasi kurikulum untuk inline quiz / pre-test / post-test aktif
+    const quizCurriculumNav = useMemo(() => {
+        if (!selectedQuiz || flattenedCurriculumItems.length === 0) return null;
+        const selectedQIdStr = selectedQuiz.quiz_id || selectedQuiz.id ? String(selectedQuiz.quiz_id || selectedQuiz.id) : null;
+        const hasEmbeddedNonPostMatch = Boolean(
+            selectedQIdStr && flattenedCurriculumItems.some(it => !it.isPostTest && String(it.quiz_id) === selectedQIdStr)
+        );
+        const isPre = selectedQuiz.quiz_type === 'pre_post_test' && (
+            selectedQuiz.current_mode === 'pre_test' ||
+            (!selectedQuiz.current_mode && (!selectedQuiz.has_pre_test || hasEmbeddedNonPostMatch))
+        );
+        const isPost = selectedQuiz.quiz_type === 'pre_post_test' && !isPre;
+
+        const currentIndex = flattenedCurriculumItems.findIndex(it => {
+            if (isPre) {
+                return it.isPreTest || (!it.isPostTest && selectedQIdStr && String(it.quiz_id) === selectedQIdStr);
+            }
+            if (isPost) return it.isPostTest;
+            return it.isQuiz && selectedQIdStr && String(it.quiz_id) === selectedQIdStr;
+        });
+
+        const justCompletedInResult = Boolean(showQuizResult && quizResult && (quizResult.passed || isPre));
+
+        // Fallback untuk Pre-Test / Post-Test standalone (tidak tertanam di course.curriculum)
+        if (currentIndex === -1) {
+            if (isPre) {
+                const nextItem = flattenedCurriculumItems[0] || null;
+                const isCurrentCompleted = Boolean(hasCompletedPretest || justCompletedInResult);
+                return {
+                    hasPrev: false,
+                    prevItem: null,
+                    onPrev: null,
+                    hasNext: Boolean(nextItem),
+                    nextItem,
+                    isNextLocked: !isCurrentCompleted,
+                    nextLockReason: !isCurrentCompleted ? 'Selesaikan Pre-test diagnostik terlebih dahulu.' : '',
+                    onNext: nextItem && isCurrentCompleted ? () => handleNavigateCurriculumItem(nextItem) : null,
+                    isCurrentCompleted,
+                };
+            }
+            if (isPost) {
+                const prevItem = flattenedCurriculumItems[flattenedCurriculumItems.length - 1] || null;
+                const isCurrentCompleted = Boolean(hasCompletedPosttest || justCompletedInResult);
+                return {
+                    hasPrev: Boolean(prevItem),
+                    prevItem,
+                    onPrev: prevItem ? () => handleNavigateCurriculumItem(prevItem) : null,
+                    hasNext: false,
+                    nextItem: null,
+                    isNextLocked: true,
+                    nextLockReason: '',
+                    onNext: null,
+                    isCurrentCompleted,
+                };
+            }
+            return null;
+        }
+
+        return buildCurriculumNavForIndex(currentIndex, justCompletedInResult);
+    }, [selectedQuiz, flattenedCurriculumItems, buildCurriculumNavForIndex, showQuizResult, quizResult, hasCompletedPretest, hasCompletedPosttest, handleNavigateCurriculumItem]);
 
     // Memulai hitungan mundur jeda auto-next
     const startAutoNextCountdown = useCallback((currentTitle, nextItem, itemType = 'lesson') => {
@@ -10008,7 +10272,7 @@ function CourseDetail() {
                                                 <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
                                                     <div
                                                         className="lesson-brief-header"
-                                                        onClick={() => setIsQuizDescriptionExpanded(prev => !prev)}
+                                                        onClick={toggleBriefDescription}
                                                         role="button"
                                                         tabIndex={0}
                                                         aria-expanded={isQuizDescriptionExpanded}
@@ -10041,7 +10305,7 @@ function CourseDetail() {
                                                             className="btn-toggle-lesson-brief"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
-                                                                setIsQuizDescriptionExpanded(prev => !prev);
+                                                                toggleBriefDescription();
                                                             }}
                                                             aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
                                                         >
@@ -10161,9 +10425,9 @@ function CourseDetail() {
 
                                                     {!isQuizActive && !showQuizResult && selectedQuiz && (() => {
 
-                                                        const isPreTest = selectedQuiz.quiz_type === 'pre_post_test' && (!selectedQuiz.has_pre_test || selectedQuiz.current_mode === 'pre_test');
+                                                        const isPreTest = selectedQuiz.quiz_type === 'pre_post_test' && (selectedQuiz.current_mode === 'pre_test' || (!selectedQuiz.current_mode && !selectedQuiz.has_pre_test));
 
-                                                        const isPostTest = selectedQuiz.quiz_type === 'pre_post_test' && (selectedQuiz.has_pre_test || selectedQuiz.current_mode === 'post_test');
+                                                        const isPostTest = selectedQuiz.quiz_type === 'pre_post_test' && !isPreTest;
 
 
 
@@ -10380,85 +10644,86 @@ function CourseDetail() {
 
 
 
-                                                                    <div className="quiz-start-actions">
+                                                                    <div className="quiz-start-actions flex-wrap align-items-center justify-content-end">
 
-                                                                        <button className="btn btn-secondary btn-sm" onClick={handleQuizClose}>
-
-                                                                            <i className="fas fa-arrow-left me-1"></i>
-
-                                                                            Tutup
-
-                                                                        </button>
-
-                                                                        {selectedQuiz.quiz_type === 'pre_post_test' ? (
-                                                                            (isPreTest && selectedQuiz.has_pre_test) ? (
-                                                                                <button className="btn btn-secondary btn-sm" disabled>
-                                                                                    <i className="fas fa-lock me-1"></i>
-                                                                                    Pre-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.pre_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.pre_test_points_earned, selectedQuiz.scoring_mode)})
-                                                                                </button>
-                                                                            ) : (isPostTest && selectedQuiz.has_post_test) ? (
-                                                                                <button className="btn btn-secondary btn-sm" disabled>
-                                                                                    <i className="fas fa-lock me-1"></i>
-                                                                                    Post-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.post_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.post_test_points_earned, selectedQuiz.scoring_mode)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score, getQuizMaxScore(selectedQuiz))?.label}` : '')})
-                                                                                </button>
-                                                                            ) : (isPostTest && !canTakePostTest) ? (
-                                                                                <div className="d-flex flex-column align-items-end gap-1">
-                                                                                    <div className="d-flex gap-2 flex-wrap justify-content-end">
-                                                                                        {!allGamesCompleted && hasCourseGames && (
-                                                                                            <button
-                                                                                                type="button"
-                                                                                                className="btn btn-primary btn-sm fw-bold"
-                                                                                                onClick={() => {
-                                                                                                    setActiveTab('gamification');
-                                                                                                    const gamificationTabBtn = document.querySelector('#gamification-tab');
-                                                                                                    if (gamificationTabBtn && window.bootstrap?.Tab) {
-                                                                                                        window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
-                                                                                                    }
-                                                                                                }}
-                                                                                            >
-                                                                                                <i className="fas fa-gamepad me-1"></i>
-                                                                                                Kerjakan Gamifikasi
+                                                                        <LessonNavigationButtons
+                                                                            curriculumNav={quizCurriculumNav}
+                                                                            isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
+                                                                            compact={false}
+                                                                            renderMiddle={
+                                                                                <>
+                                                                                    {selectedQuiz.quiz_type === 'pre_post_test' ? (
+                                                                                        (isPreTest && selectedQuiz.has_pre_test) ? (
+                                                                                            <button className="btn btn-secondary btn-sm" disabled>
+                                                                                                <i className="fas fa-lock me-1"></i>
+                                                                                                Pre-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.pre_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.pre_test_points_earned, selectedQuiz.scoring_mode)})
                                                                                             </button>
-                                                                                        )}
-                                                                                        <button className="btn btn-secondary btn-sm" disabled>
-                                                                                            <i className="fas fa-lock me-1"></i>
-                                                                                            Post-test Terkunci
+                                                                                        ) : (isPostTest && selectedQuiz.has_post_test) ? (
+                                                                                            <button className="btn btn-secondary btn-sm" disabled>
+                                                                                                <i className="fas fa-lock me-1"></i>
+                                                                                                Post-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.post_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.post_test_points_earned, selectedQuiz.scoring_mode)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score, getQuizMaxScore(selectedQuiz))?.label}` : '')})
+                                                                                            </button>
+                                                                                        ) : (isPostTest && !canTakePostTest) ? (
+                                                                                            <div className="d-flex flex-column align-items-end gap-1">
+                                                                                                <div className="d-flex gap-2 flex-wrap justify-content-end">
+                                                                                                    {!allGamesCompleted && hasCourseGames && (
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            className="btn btn-primary btn-sm fw-bold"
+                                                                                                            onClick={() => {
+                                                                                                                setActiveTab('gamification');
+                                                                                                                const gamificationTabBtn = document.querySelector('#gamification-tab');
+                                                                                                                if (gamificationTabBtn && window.bootstrap?.Tab) {
+                                                                                                                    window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
+                                                                                                                }
+                                                                                                            }}
+                                                                                                        >
+                                                                                                            <i className="fas fa-gamepad me-1"></i>
+                                                                                                            Kerjakan Gamifikasi
+                                                                                                        </button>
+                                                                                                    )}
+                                                                                                    <button className="btn btn-secondary btn-sm" disabled>
+                                                                                                        <i className="fas fa-lock me-1"></i>
+                                                                                                        Post-test Terkunci
+                                                                                                    </button>
+                                                                                                </div>
+                                                                                                {postTestLockReason && (
+                                                                                                    <small className="text-danger fw-semibold text-end mt-1" style={{ maxWidth: '360px', fontSize: '11px' }}>
+                                                                                                        <i className="fas fa-exclamation-circle me-1"></i>
+                                                                                                        {postTestLockReason}
+                                                                                                    </small>
+                                                                                                )}
+                                                                                            </div>
+                                                                                        ) : (
+                                                                                            <button className="btn btn-teal btn-sm" onClick={startQuiz}>
+                                                                                                <i className="fas fa-play me-1"></i>
+                                                                                                {isPreTest ? "Mulai Pre-test Sekarang" : "Mulai Post-test Sekarang"}
+                                                                                            </button>
+                                                                                        )
+                                                                                    ) : selectedQuiz.can_attempt ? (
+
+                                                                                        <button className="btn btn-teal btn-sm" onClick={startQuiz}>
+
+                                                                                            <i className="fas fa-play me-1"></i>
+
+                                                                                            Mulai Kuis
+
                                                                                         </button>
-                                                                                    </div>
-                                                                                    {postTestLockReason && (
-                                                                                        <small className="text-danger fw-semibold text-end mt-1" style={{ maxWidth: '360px', fontSize: '11px' }}>
-                                                                                            <i className="fas fa-exclamation-circle me-1"></i>
-                                                                                            {postTestLockReason}
-                                                                                        </small>
+
+                                                                                    ) : (
+
+                                                                                        <button className="btn btn-secondary btn-sm" disabled>
+
+                                                                                            <i className="fas fa-ban me-1"></i>
+
+                                                                                            Batas Harian Tercapai
+
+                                                                                        </button>
+
                                                                                     )}
-                                                                                </div>
-                                                                            ) : (
-                                                                                <button className="btn btn-teal btn-sm" onClick={startQuiz}>
-                                                                                    <i className="fas fa-play me-1"></i>
-                                                                                    {isPreTest ? "Mulai Pre-test Sekarang" : "Mulai Post-test Sekarang"}
-                                                                                </button>
-                                                                            )
-                                                                        ) : selectedQuiz.can_attempt ? (
-
-                                                                            <button className="btn btn-teal btn-sm" onClick={startQuiz}>
-
-                                                                                <i className="fas fa-play me-1"></i>
-
-                                                                                Mulai Kuis
-
-                                                                            </button>
-
-                                                                        ) : (
-
-                                                                            <button className="btn btn-secondary btn-sm" disabled>
-
-                                                                                <i className="fas fa-ban me-1"></i>
-
-                                                                                Batas Harian Tercapai
-
-                                                                            </button>
-
-                                                                        )}
+                                                                                </>
+                                                                            }
+                                                                        />
 
                                                                     </div>
 
@@ -11240,95 +11505,104 @@ function CourseDetail() {
 
 
 
-                                                                    <div className="quiz-result-actions">
+                                                                    <div className="quiz-result-actions flex-wrap align-items-center justify-content-end">
 
-                                                                        {isPreTest ? (
+                                                                        <LessonNavigationButtons
+                                                                            curriculumNav={quizCurriculumNav}
+                                                                            isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
+                                                                            compact={false}
+                                                                            renderMiddle={
+                                                                                <>
+                                                                                    {isPreTest ? (
 
-                                                                            <button
+                                                                                        <button
 
-                                                                                className="btn btn-sm btn-teal"
+                                                                                            className="btn btn-sm btn-teal"
 
-                                                                                onClick={() => {
+                                                                                            onClick={() => {
 
-                                                                                    handleQuizClose();
+                                                                                                handleQuizClose();
 
-                                                                                    setActiveTab('lectures');
+                                                                                                setActiveTab('lectures');
 
-                                                                                }}
+                                                                                            }}
 
-                                                                            >
+                                                                                        >
 
-                                                                                <i className="fas fa-play me-1"></i>
+                                                                                            <i className="fas fa-play me-1"></i>
 
-                                                                                Mulai Pelajari Materi Kursus
+                                                                                            Mulai Pelajari Materi Kursus
 
-                                                                            </button>
+                                                                                        </button>
 
-                                                                        ) : isPostTest ? (
+                                                                                    ) : isPostTest ? (
 
-                                                                            <button
+                                                                                        <button
 
-                                                                                className="btn btn-sm btn-teal"
+                                                                                            className="btn btn-sm btn-teal"
 
-                                                                                onClick={() => {
+                                                                                            onClick={() => {
 
-                                                                                    handleQuizClose();
+                                                                                                handleQuizClose();
 
-                                                                                    setActiveTab('certificate');
+                                                                                                setActiveTab('certificate');
 
-                                                                                }}
+                                                                                            }}
 
-                                                                            >
+                                                                                        >
 
-                                                                                <i className="fas fa-award me-1"></i>
+                                                                                            <i className="fas fa-award me-1"></i>
 
-                                                                                Lihat & Terbitkan Sertifikat
+                                                                                            Lihat & Terbitkan Sertifikat
 
-                                                                            </button>
+                                                                                        </button>
 
-                                                                        ) : (
+                                                                                    ) : (
 
-                                                                            <>
+                                                                                        <>
 
-                                                                                <button
+                                                                                            <button
 
-                                                                                    className="btn btn-sm btn-secondary"
+                                                                                                className="btn btn-sm btn-secondary"
 
-                                                                                    onClick={handleQuizClose}
+                                                                                                onClick={handleQuizClose}
 
-                                                                                >
+                                                                                            >
 
-                                                                                    <i className="fas fa-arrow-left me-1"></i>
+                                                                                                <i className="fas fa-arrow-left me-1"></i>
 
-                                                                                    Tutup
+                                                                                                Tutup
 
-                                                                                </button>
+                                                                                            </button>
 
-                                                                                {quizResult.attempts_left !== undefined && quizResult.attempts_left > 0 && !quizResult.passed && (
+                                                                                            {quizResult.attempts_left !== undefined && quizResult.attempts_left > 0 && !quizResult.passed && (
 
-                                                                                    <button
+                                                                                                <button
 
-                                                                                        className="btn btn-sm btn-primary"
+                                                                                                    className="btn btn-sm btn-primary"
 
-                                                                                        onClick={() => {
+                                                                                                    onClick={() => {
 
-                                                                                            handleQuizShow(selectedQuiz);
+                                                                                                        handleQuizShow(selectedQuiz);
 
-                                                                                        }}
+                                                                                                    }}
 
-                                                                                    >
+                                                                                                >
 
-                                                                                        <i className="fas fa-redo me-1"></i>
+                                                                                                    <i className="fas fa-redo me-1"></i>
 
-                                                                                        Coba Lagi
+                                                                                                    Coba Lagi
 
-                                                                                    </button>
+                                                                                                </button>
 
-                                                                                )}
+                                                                                            )}
 
-                                                                            </>
+                                                                                        </>
 
-                                                                        )}
+                                                                                    )}
+                                                                                </>
+                                                                            }
+                                                                        />
 
                                                                     </div>
 
@@ -11472,11 +11746,11 @@ function CourseDetail() {
                                                 >
                                                     <div 
                                                         className="lesson-brief-header"
-                                                        onClick={() => setIsLessonDescriptionExpanded(prev => !prev)}
+                                                        onClick={toggleBriefDescription}
                                                         onKeyDown={(e) => {
                                                             if (e.key === 'Enter' || e.key === ' ') {
                                                                 e.preventDefault();
-                                                                setIsLessonDescriptionExpanded(prev => !prev);
+                                                                toggleBriefDescription();
                                                             }
                                                         }}
                                                         role="button"
@@ -11510,7 +11784,7 @@ function CourseDetail() {
                                                             className="btn-toggle-lesson-brief"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
-                                                                setIsLessonDescriptionExpanded(prev => !prev);
+                                                                toggleBriefDescription();
                                                             }}
                                                             aria-label={isLessonDescriptionExpanded ? "Sembunyikan keterangan" : "Tampilkan keterangan"}
                                                         >
@@ -11523,7 +11797,7 @@ function CourseDetail() {
                                                     {isLessonDescriptionExpanded && (
                                                         <div className="lesson-brief-body">
                                                             <div className="lesson-brief-content">
-                                                                {variantItem.description}
+                                                                {renderFormattedQuizDescription(variantItem.description)}
                                                             </div>
                                                         </div>
                                                     )}
@@ -11541,7 +11815,14 @@ function CourseDetail() {
                                             {/* ✨ Player Utama: Menampilkan Materi Aktif Sesuai Alur Sekuensial Pembelajaran */}
                                             <div style={{ display: variantItem ? 'block' : 'none', width: '100%', height: '100%' }}>
 
-                                                {variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
+                                                {variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment' ? (
+                                                    <OpenAssignmentPlayer
+                                                        variantItem={variantItem}
+                                                        courseTitle={course?.course?.title}
+                                                        onSubmitted={fetchCourseDetail}
+                                                        curriculumNav={currentCurriculumNav}
+                                                    />
+                                                ) : variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
 
                                                     <ScormPlayer
 
@@ -11560,6 +11841,8 @@ function CourseDetail() {
                                                         onScoreUpdate={handleScormScoreUpdate}
 
                                                         fetchCourseDetail={fetchCourseDetail}
+
+                                                        curriculumNav={currentCurriculumNav}
 
                                                     />
 
@@ -11586,6 +11869,8 @@ function CourseDetail() {
                                                         onProgress={handleVideoProgress}
 
                                                         seekPosition={seekPosition}
+
+                                                        curriculumNav={currentCurriculumNav}
 
                                                     />
 

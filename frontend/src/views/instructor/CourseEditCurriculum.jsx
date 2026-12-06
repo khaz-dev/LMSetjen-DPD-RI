@@ -611,6 +611,7 @@ function SortableSection({
     addLesson,
     addScormLesson,
     addQuiz,
+    addOpenAssignment,
     addPreTest,
     addPostTest,
     prePostQuiz,
@@ -800,6 +801,17 @@ function SortableSection({
                             <i className="fas fa-clipboard-check small"></i>
                             <span>Sisipkan Kuis</span>
                         </button>
+                        <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm px-3 py-1 fw-semibold d-inline-flex align-items-center shadow-sm"
+                            style={{ gap: "8px" }}
+                            onClick={() => addOpenAssignment && addOpenAssignment(variantIndex)}
+                            disabled={uiState.isSubmitting}
+                            title="Tambah Tugas Isian (jawaban kalimat/paragraf yang dikumpulkan untuk instruktur)"
+                        >
+                            <i className="fas fa-file-signature small"></i>
+                            <span>Tambah Tugas Isian</span>
+                        </button>
                         {prePostQuiz && !embeddedPreTestItem && (
                             <button
                                 type="button"
@@ -848,7 +860,9 @@ function LessonDescriptionEditor({
     autoSaveCurriculum,
     uiState,
     validationState,
-    getValidationClass
+    getValidationClass,
+    label = "Keterangan / Petunjuk Pelajaran:",
+    placeholder = "Tuliskan ringkasan materi, petunjuk pengerjaan, atau poin penting pelajaran ini (opsional)..."
 }) {
     const savedDescription = item?.description || "";
     const [localDescription, setLocalDescription] = useState(savedDescription);
@@ -881,8 +895,17 @@ function LessonDescriptionEditor({
             feedbackTimerRef.current = setTimeout(() => {
                 setShowSavedFeedback(false);
             }, 3000);
+            Toast().fire({
+                icon: "success",
+                title: "Tersimpan",
+                text: "Keterangan / instruksi berhasil diterapkan dan disimpan.",
+            });
         } catch (err) {
             console.error("Gagal menyimpan deskripsi materi:", err);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal menyimpan keterangan",
+            });
         } finally {
             setIsSaving(false);
         }
@@ -1181,7 +1204,7 @@ function LessonDescriptionEditor({
             <div className="d-flex align-items-center justify-content-between mb-1">
                 <label className="form-label small fw-semibold text-secondary mb-0 d-flex align-items-center gap-1" style={{ fontSize: "0.75rem" }}>
                     <i className="fas fa-align-left text-teal"></i>
-                    <span>Keterangan / Petunjuk Pelajaran:</span>
+                    <span>{label}</span>
                 </label>
                 <div className="d-flex align-items-center gap-1">
                     {showSavedFeedback && (
@@ -1219,7 +1242,7 @@ function LessonDescriptionEditor({
                     onChange={(e) => setLocalDescription(e.target.value)}
                     onKeyDown={handleKeyDown}
                     rows="3"
-                    placeholder="Tuliskan ringkasan materi, petunjuk pengerjaan, atau poin penting pelajaran ini (opsional)..."
+                    placeholder={placeholder}
                     disabled={uiState.isSubmitting || isSaving}
                 />
             </div>
@@ -1430,6 +1453,7 @@ function SortableLessonItem({
     curriculumUploadProgress,
     setCurriculumUploadProgress,
     autoSaveCurriculum,
+    autoSaveStatus,
     handleDeleteLessonFile, // ✨ PHASE 4.146: Pass delete handler to component
     handleClearLessonMedia,
     lessonLinkInputs, // ✨ PHASE 4.175: Temporary link inputs state
@@ -1451,8 +1475,9 @@ function SortableLessonItem({
     const currentCourseId = course?.id || course?.course_id || param?.course_id || routeParams?.course_id;
     const isItemPreTest = item?.item_type === 'pre_test';
     const isItemPostTest = item?.item_type === 'post_test';
-    const isItemQuiz = !isItemPreTest && !isItemPostTest && (item?.item_type === 'quiz' || Boolean(item?.quiz_id));
-    const isItemScorm = !isItemPreTest && !isItemPostTest && !isItemQuiz && (
+    const isItemOpenAssignment = item?.item_type === 'open_assignment';
+    const isItemQuiz = !isItemPreTest && !isItemPostTest && !isItemOpenAssignment && (item?.item_type === 'quiz' || Boolean(item?.quiz_id));
+    const isItemScorm = !isItemPreTest && !isItemPostTest && !isItemQuiz && !isItemOpenAssignment && (
         Boolean(item?.learning_module_id) ||
         Boolean(item?.learning_module_info) ||
         item?.file_type === 'scorm' ||
@@ -1742,7 +1767,7 @@ function SortableLessonItem({
         <div
             ref={setNodeRef}
             style={style}
-            className={`curriculum-item-card-enhanced ${isItemPreTest ? 'is-pre-test' : isItemPostTest ? 'is-post-test' : isItemQuiz ? 'is-quiz' : isItemH5p ? 'is-h5p is-scorm' : isItemScorm ? 'is-scorm' : 'is-media'} ${isDragging ? 'dragging' : ''}`}
+            className={`curriculum-item-card-enhanced ${isItemPreTest ? 'is-pre-test' : isItemPostTest ? 'is-post-test' : isItemQuiz ? 'is-quiz' : isItemOpenAssignment ? 'is-open-assignment' : isItemH5p ? 'is-h5p is-scorm' : isItemScorm ? 'is-scorm' : 'is-media'} ${isDragging ? 'dragging' : ''}`}
         >
             {/* Header: Compact, Sleek, Eye-Catching */}
             <div className={`curriculum-item-header-enhanced ${isItemPreTest ? 'pre-test-header' : isItemPostTest ? 'post-test-header' : isItemQuiz ? 'quiz-header' : isItemH5p ? 'h5p-header' : isItemScorm ? 'scorm-header' : ''}`}>
@@ -1790,6 +1815,11 @@ function SortableLessonItem({
                             <span className="lesson-number-badge bg-danger text-white border-0 fw-bold px-2 py-0">
                                 <i className="fas fa-award me-1"></i>Post-Test
                             </span>
+                        ) : isItemOpenAssignment ? (
+                            <span className="lesson-number-badge bg-primary-subtle text-primary border-primary">
+                                <i className="fas fa-file-signature me-1"></i>
+                                {`Tugas Isian ${itemIndex + 1}`}
+                            </span>
                         ) : (
                             <span className={`lesson-number-badge ${isItemQuiz ? 'bg-warning-subtle text-dark border-warning' : ''}`}>
                                 <i className={`fas ${isItemQuiz ? 'fa-clipboard-check text-warning' :
@@ -1827,7 +1857,12 @@ function SortableLessonItem({
                                 </span>
                             </>
                         )}
-                        {!isItemScorm && !isItemQuiz && (
+                        {isItemOpenAssignment && (
+                            <span className="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                <i className="fas fa-list-ol me-1"></i>{(item?.open_assignment_questions || []).length} Pertanyaan
+                            </span>
+                        )}
+                        {!isItemScorm && !isItemQuiz && !isItemOpenAssignment && (
                             <>
                                 {isItemVideo && (
                                     <span className="badge bg-teal-subtle text-teal border border-teal-subtle">
@@ -2022,6 +2057,317 @@ function SortableLessonItem({
                                     <i className="fas fa-cog"></i>
                                     <span>Kelola Soal Post-Test</span>
                                 </Link>
+                            </div>
+                        </div>
+                    </div>
+                ) : isItemOpenAssignment ? (
+                    <div className="p-3 bg-light rounded-3 border" style={{ borderLeft: '4px solid #2563eb' }}>
+                        <div className="row g-2 mb-3 align-items-start">
+                            <div className="col-md-6">
+                                <label className="form-label fw-bold small text-dark mb-1">
+                                    Judul Tugas Isian <span className="text-danger">*</span>
+                                </label>
+                                <input
+                                    type="text"
+                                    className={`form-control form-control-sm curriculum-form-control ${getValidationClass(
+                                        validationState.errors[`item_${variantIndex}_${itemIndex}_title`]
+                                    )}`}
+                                    placeholder="Contoh: Rencana Aksi Integritas ASN"
+                                    value={item?.title || ''}
+                                    onChange={(e) => handleLessonChange(variantIndex, itemIndex, "title", e.target.value)}
+                                />
+                                {validationState.errors[`item_${variantIndex}_${itemIndex}_title`] && (
+                                    <div className="curriculum-invalid-feedback">
+                                        {validationState.errors[`item_${variantIndex}_${itemIndex}_title`]}
+                                    </div>
+                                )}
+                            </div>
+                            <div className="col-md-6">
+                                <LessonDescriptionEditor
+                                    item={item}
+                                    variantIndex={variantIndex}
+                                    itemIndex={itemIndex}
+                                    handleLessonChange={handleLessonChange}
+                                    autoSaveCurriculum={autoSaveCurriculum}
+                                    uiState={uiState}
+                                    validationState={validationState}
+                                    getValidationClass={getValidationClass}
+                                    label="Instruksi Umum (Opsional):"
+                                    placeholder="Contoh: Jawab setiap pertanyaan dengan kalimat yang jelas dan operasional..."
+                                />
+                            </div>
+                        </div>
+
+                        <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                                <span className="fw-bold small text-primary">
+                                    <i className="fas fa-question-circle me-1"></i>
+                                    Daftar Pertanyaan Isian ({(item?.open_assignment_questions || []).length})
+                                </span>
+                                {autoSaveStatus === "saving" ? (
+                                    <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle" style={{ fontSize: "0.7rem" }}>
+                                        <i className="fas fa-spinner fa-spin me-1"></i>Menyimpan...
+                                    </span>
+                                ) : uiState?.isDirty ? (
+                                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style={{ fontSize: "0.7rem" }}>
+                                        <i className="fas fa-pen-nib me-1"></i>Belum disimpan
+                                    </span>
+                                ) : autoSaveStatus === "error" ? (
+                                    <span className="badge bg-danger-subtle text-danger border border-danger-subtle" style={{ fontSize: "0.7rem" }}>
+                                        <i className="fas fa-exclamation-triangle me-1"></i>Gagal simpan otomatis
+                                    </span>
+                                ) : (
+                                    <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: "0.7rem" }}>
+                                        <i className="fas fa-check-circle me-1"></i>Tersimpan
+                                    </span>
+                                )}
+                            </div>
+                            <div className="d-flex align-items-center gap-2">
+                                <button
+                                    type="button"
+                                    className="btn btn-teal btn-sm px-2 py-1"
+                                    disabled={uiState?.isSubmitting || autoSaveStatus === "saving"}
+                                    onClick={async () => {
+                                        if (typeof autoSaveCurriculum === "function") {
+                                            await autoSaveCurriculum();
+                                            Toast().fire({
+                                                icon: "success",
+                                                title: "Pertanyaan Tersimpan",
+                                                text: "Perubahan daftar pertanyaan Tugas Isian telah disimpan.",
+                                            });
+                                        }
+                                    }}
+                                    title="Simpan daftar pertanyaan sekarang"
+                                >
+                                    <i className="fas fa-save me-1"></i>Simpan Pertanyaan
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm px-2 py-1"
+                                    onClick={() => {
+                                        const currentQs = Array.isArray(item?.open_assignment_questions) ? [...item.open_assignment_questions] : [];
+                                        currentQs.push({
+                                            _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                            question_text: '',
+                                            helper_text: '',
+                                            is_required: true,
+                                            min_words: 5,
+                                            min_chars: 20,
+                                            enable_ai_check: true,
+                                            order: currentQs.length + 1,
+                                        });
+                                        handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", currentQs);
+                                    }}
+                                >
+                                    <i className="fas fa-plus me-1"></i>Tambah Pertanyaan
+                                </button>
+                            </div>
+                        </div>
+
+                        {validationState.errors[`item_${variantIndex}_${itemIndex}_open_questions`] && (
+                            <div className="alert alert-danger py-1 px-2 small mb-2">
+                                {validationState.errors[`item_${variantIndex}_${itemIndex}_open_questions`]}
+                            </div>
+                        )}
+
+                        <div className="d-flex flex-column gap-2">
+                            {(item?.open_assignment_questions || []).map((q, qIdx) => (
+                                <div key={q.question_id || q._clientKey || `oq-${qIdx}`} className="p-2 bg-white rounded border shadow-xs">
+                                    <div className="d-flex align-items-center justify-content-between mb-2">
+                                        <span className="badge bg-primary-subtle text-primary fw-bold">
+                                            Pertanyaan {qIdx + 1}
+                                        </span>
+                                        <div className="d-flex align-items-center gap-1">
+                                            <button
+                                                type="button"
+                                                className="btn btn-outline-secondary btn-sm py-0 px-1"
+                                                disabled={qIdx === 0}
+                                                onClick={() => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    [qs[qIdx - 1], qs[qIdx]] = [qs[qIdx], qs[qIdx - 1]];
+                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                                title="Geser ke atas"
+                                            >
+                                                <i className="fas fa-arrow-up small"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-outline-secondary btn-sm py-0 px-1"
+                                                disabled={qIdx === (item?.open_assignment_questions || []).length - 1}
+                                                onClick={() => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    [qs[qIdx], qs[qIdx + 1]] = [qs[qIdx + 1], qs[qIdx]];
+                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                                title="Geser ke bawah"
+                                            >
+                                                <i className="fas fa-arrow-down small"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-outline-danger btn-sm py-0 px-1"
+                                                disabled={(item?.open_assignment_questions || []).length <= 1}
+                                                onClick={() => {
+                                                    const qs = (item?.open_assignment_questions || []).filter((_, i) => i !== qIdx);
+                                                    qs.forEach((x, idx) => { x.order = idx + 1; });
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                                title="Hapus pertanyaan"
+                                            >
+                                                <i className="fas fa-trash small"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="mb-2">
+                                        <input
+                                            type="text"
+                                            className="form-control form-control-sm mb-1"
+                                            placeholder="Pertanyaan utama (misal: Apa tujuan rencana aksi Anda?)"
+                                            value={q.question_text || ''}
+                                            onChange={(e) => {
+                                                const qs = [...(item?.open_assignment_questions || [])];
+                                                qs[qIdx] = { ...qs[qIdx], question_text: e.target.value };
+                                                handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                            }}
+                                        />
+                                        <input
+                                            type="text"
+                                            className="form-control form-control-sm text-muted"
+                                            placeholder="Petunjuk pengisian opsional (misal: isi dengan tujuan yang ingin dicapai dari kegiatan tersebut)"
+                                            value={q.helper_text || ''}
+                                            onChange={(e) => {
+                                                const qs = [...(item?.open_assignment_questions || [])];
+                                                qs[qIdx] = { ...qs[qIdx], helper_text: e.target.value };
+                                                handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                            }}
+                                        />
+                                    </div>
+                                    <div className="d-flex align-items-center flex-wrap gap-3 small">
+                                        <label className="form-check form-check-inline m-0 d-flex align-items-center gap-1">
+                                            <input
+                                                type="checkbox"
+                                                className="form-check-input m-0"
+                                                checked={q.is_required !== false}
+                                                onChange={(e) => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    qs[qIdx] = { ...qs[qIdx], is_required: e.target.checked };
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                            />
+                                            <span>Wajib Diisi</span>
+                                        </label>
+                                        <label className="form-check form-check-inline m-0 d-flex align-items-center gap-1">
+                                            <input
+                                                type="checkbox"
+                                                className="form-check-input m-0"
+                                                checked={q.enable_ai_check !== false}
+                                                onChange={(e) => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    qs[qIdx] = { ...qs[qIdx], enable_ai_check: e.target.checked };
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                            />
+                                            <span>Validasi AI Relevansi</span>
+                                        </label>
+                                        <div className="d-flex align-items-center gap-1">
+                                            <span className="text-muted">Min. Kata:</span>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="200"
+                                                className="form-control form-control-sm py-0 px-1"
+                                                style={{ width: '60px' }}
+                                                value={q.min_words ?? 5}
+                                                onChange={(e) => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    qs[qIdx] = { ...qs[qIdx], min_words: Math.max(1, parseInt(e.target.value || '5', 10)) };
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="d-flex align-items-center gap-1">
+                                            <span className="text-muted">Min. Karakter:</span>
+                                            <input
+                                                type="number"
+                                                min="5"
+                                                max="1000"
+                                                className="form-control form-control-sm py-0 px-1"
+                                                style={{ width: '68px' }}
+                                                value={q.min_chars ?? 20}
+                                                onChange={(e) => {
+                                                    const qs = [...(item?.open_assignment_questions || [])];
+                                                    qs[qIdx] = { ...qs[qIdx], min_chars: Math.max(5, parseInt(e.target.value || '20', 10)) };
+                                                    handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", qs);
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-2 border-top">
+                            <div className="small text-muted">
+                                {autoSaveStatus === "saving" ? (
+                                    <span className="text-info-emphasis fw-semibold">
+                                        <i className="fas fa-spinner fa-spin me-1"></i>Menyimpan perubahan pertanyaan...
+                                    </span>
+                                ) : uiState?.isDirty ? (
+                                    <span className="text-warning-emphasis fw-semibold">
+                                        <i className="fas fa-pen-nib me-1"></i>Ada perubahan pertanyaan yang belum disimpan
+                                    </span>
+                                ) : autoSaveStatus === "error" ? (
+                                    <span className="text-danger fw-semibold">
+                                        <i className="fas fa-exclamation-triangle me-1"></i>Gagal menyimpan otomatis, klik Simpan Pertanyaan
+                                    </span>
+                                ) : (
+                                    <span className="text-success fw-semibold">
+                                        <i className="fas fa-check-circle me-1"></i>Semua perubahan pertanyaan tersimpan
+                                    </span>
+                                )}
+                            </div>
+                            <div className="d-flex align-items-center gap-2">
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm px-2 py-1"
+                                    onClick={() => {
+                                        const currentQs = Array.isArray(item?.open_assignment_questions) ? [...item.open_assignment_questions] : [];
+                                        currentQs.push({
+                                            _clientKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                                            question_text: '',
+                                            helper_text: '',
+                                            is_required: true,
+                                            min_words: 5,
+                                            min_chars: 20,
+                                            enable_ai_check: true,
+                                            order: currentQs.length + 1,
+                                        });
+                                        handleLessonChange(variantIndex, itemIndex, "open_assignment_questions", currentQs);
+                                    }}
+                                >
+                                    <i className="fas fa-plus me-1"></i>Tambah Pertanyaan
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-teal btn-sm px-2 py-1"
+                                    disabled={uiState?.isSubmitting || autoSaveStatus === "saving"}
+                                    onClick={async () => {
+                                        if (typeof autoSaveCurriculum === "function") {
+                                            await autoSaveCurriculum();
+                                            Toast().fire({
+                                                icon: "success",
+                                                title: "Pertanyaan Tersimpan",
+                                                text: "Perubahan daftar pertanyaan Tugas Isian telah disimpan.",
+                                            });
+                                        }
+                                    }}
+                                    title="Simpan daftar pertanyaan sekarang"
+                                >
+                                    <i className="fas fa-save me-1"></i>Simpan Pertanyaan
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -3098,6 +3444,8 @@ function CourseEditCurriculum() {
             items: [{ title: "", description: "", file: "", preview: false }],
         },
     ]);
+    const variantsRef = useRef(variants);
+    variantsRef.current = variants;
 
     // ✨ Track whether Pre-Test and Post-Test are embedded inside curriculum sections
     const embeddedPreTestItem = useMemo(() => {
@@ -3720,6 +4068,19 @@ function CourseEditCurriculum() {
             return { errors: itemErrors, warnings: itemWarnings };
         }
 
+        // ✨ Open Assignment (Tugas Isian) Validation
+        if (item.item_type === 'open_assignment') {
+            if (!item.title || item.title.trim().length < VALIDATION_RULES.ITEM_TITLE_MIN_LENGTH) {
+                itemErrors.title = `Judul Tugas Isian harus minimal ${VALIDATION_RULES.ITEM_TITLE_MIN_LENGTH} karakter`;
+            }
+            const qs = Array.isArray(item.open_assignment_questions) ? item.open_assignment_questions : [];
+            const validQs = qs.filter(q => q && q.question_text && q.question_text.trim().length > 0);
+            if (validQs.length === 0) {
+                itemErrors.open_questions = 'Minimal harus ada 1 pertanyaan isian yang diisi.';
+            }
+            return { errors: itemErrors, warnings: itemWarnings };
+        }
+
         // ✨ Quiz Item: Validated by selecting a valid quiz and checking duplicates
         if (item.item_type === 'quiz' || item.quiz_id) {
             if (!item.quiz_id) {
@@ -3992,6 +4353,7 @@ function CourseEditCurriculum() {
                             title: item.title || "",
                             description: item.description || "",
                             item_type: item.item_type || (item.quiz_id || item.quiz ? 'quiz' : 'lesson'),
+                            open_assignment_questions: Array.isArray(item.open_assignment_questions) ? item.open_assignment_questions : [],
                             quiz_id: item.quiz_id || (item.quiz && typeof item.quiz === 'object' ? item.quiz.quiz_id : (item.quiz || null)),
                             quiz_detail: item.quiz_detail || null,
                             gdriveLink: isGoogleDriveLink ? fileUrl : '',  // Store Google Drive links only when actually from Google Drive
@@ -5374,6 +5736,43 @@ function CourseEditCurriculum() {
         });
     };
 
+    const addOpenAssignment = (variantIndex) => {
+        const updatedVariants = [...variants];
+        const currentItems = updatedVariants[variantIndex].items || [];
+        const maxOrder = currentItems.reduce((max, item) => Math.max(max, item.order || 0), -1);
+        const newOrder = maxOrder + 1;
+
+        updatedVariants[variantIndex].items.push({
+            title: "Tugas Isian",
+            description: "",
+            item_type: "open_assignment",
+            open_assignment_questions: [
+                {
+                    question_text: "",
+                    helper_text: "",
+                    is_required: true,
+                    min_words: 5,
+                    min_chars: 20,
+                    enable_ai_check: true,
+                    order: 1,
+                }
+            ],
+            preview: false,
+            order: newOrder,
+            duration_seconds: null,
+            duration_formatted: null,
+            media_source: null
+        });
+
+        setVariants(updatedVariants);
+        trackFormChanges();
+
+        Toast().fire({
+            icon: "success",
+            title: "Item Tugas Isian ditambahkan! Silakan isi pertanyaan.",
+        });
+    };
+
     const addScormLesson = (variantIndex) => {
         const updatedVariants = [...variants];
         const currentItems = updatedVariants[variantIndex].items || [];
@@ -5737,6 +6136,18 @@ function CourseEditCurriculum() {
                     title: item.title || '',
                     description: item.description || '',
                     item_type: item.item_type || (item.quiz_id || item.quiz ? 'quiz' : (prevItem?.item_type || 'lesson')),
+                    open_assignment_questions: (() => {
+                        const serverQs = Array.isArray(item.open_assignment_questions) ? item.open_assignment_questions : null;
+                        const localQs = Array.isArray(prevItem?.open_assignment_questions) ? prevItem.open_assignment_questions : [];
+                        if (!serverQs) return localQs;
+                        const serverTexts = new Set(serverQs.map(sq => (sq.question_text || '').trim()).filter(Boolean));
+                        const unsavedDrafts = localQs.filter(lq => {
+                            if (lq.question_id) return false;
+                            const txt = (lq.question_text || '').trim();
+                            return !txt || !serverTexts.has(txt);
+                        });
+                        return [...serverQs, ...unsavedDrafts];
+                    })(),
                     quiz_id: item.quiz_id || (item.quiz && typeof item.quiz === 'object' ? item.quiz.quiz_id : (item.quiz || prevItem?.quiz_id || null)),
                     quiz_detail: item.quiz_detail || prevItem?.quiz_detail || null,
                     gdriveLink: isGoogleDriveLink ? fileUrl : (prevItem?.gdriveLink && (prevItem.gdriveLink.includes('drive.google.com') || prevItem.gdriveLink.includes('drive.usercontent.google.com')) ? prevItem.gdriveLink : ''),
@@ -5950,6 +6361,12 @@ function CourseEditCurriculum() {
                         if (item.item_type) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][item_type]`, item.item_type);
                         }
+                        if (item.item_type === 'open_assignment') {
+                            formData.append(
+                                `variants[${variantIndex}][items][${itemIndex}][open_assignment_questions]`,
+                                JSON.stringify(item.open_assignment_questions || [])
+                            );
+                        }
                         if (item.quiz_id) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][quiz_id]`, item.quiz_id);
                         }
@@ -6118,6 +6535,12 @@ function CourseEditCurriculum() {
                         if (item.item_type) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][item_type]`, item.item_type);
                         }
+                        if (item.item_type === 'open_assignment') {
+                            formData.append(
+                                `variants[${variantIndex}][items][${itemIndex}][open_assignment_questions]`,
+                                JSON.stringify(item.open_assignment_questions || [])
+                            );
+                        }
                         if (item.quiz_id) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][quiz_id]`, item.quiz_id);
                         }
@@ -6133,15 +6556,16 @@ function CourseEditCurriculum() {
             const response = await useAxios.patch(`teacher/course-update/${targetTeacherId}/${param.course_id}/`, formData);
 
             if (response?.data) {
-                reconcileVariantsWithResponse(response.data, variants);
+                reconcileVariantsWithResponse(response.data, variantsRef.current);
             }
 
+            const typedDuringRequest = variantsRef.current !== variants;
             setAutoSaveStatus("saved");
             setLastAutoSaveTime(new Date());
             setUiState(prev => ({
                 ...prev,
-                isDirty: false,
-                hasUnsavedChanges: false
+                isDirty: typedDuringRequest,
+                hasUnsavedChanges: typedDuringRequest
             }));
             // ✨ Timestamp status tetap dipertahankan agar pengguna tahu kapan terakhir tersimpan
         } catch (error) {
@@ -6377,6 +6801,12 @@ function CourseEditCurriculum() {
                         }
                         if (item.item_type) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][item_type]`, item.item_type);
+                        }
+                        if (item.item_type === 'open_assignment') {
+                            formData.append(
+                                `variants[${variantIndex}][items][${itemIndex}][open_assignment_questions]`,
+                                JSON.stringify(item.open_assignment_questions || [])
+                            );
                         }
                         if (item.quiz_id) {
                             formData.append(`variants[${variantIndex}][items][${itemIndex}][quiz_id]`, item.quiz_id);
@@ -6992,6 +7422,7 @@ function CourseEditCurriculum() {
                                                         addLesson={addLesson}
                                                         addScormLesson={addScormLesson}
                                                         addQuiz={addQuiz}
+                                                        addOpenAssignment={addOpenAssignment}
                                                         addPreTest={addPreTest}
                                                         addPostTest={addPostTest}
                                                         prePostQuiz={prePostQuiz}
@@ -7060,6 +7491,7 @@ function CourseEditCurriculum() {
                                                                                     curriculumUploadProgress={curriculumUploadProgress}
                                                                                     setCurriculumUploadProgress={setCurriculumUploadProgress}
                                                                                     autoSaveCurriculum={autoSaveCurriculum}
+                                                                                    autoSaveStatus={autoSaveStatus}
                                                                                     handleDeleteLessonFile={handleDeleteLessonFile}  // ✨ PHASE 4.146: Pass delete handler
                                                                                     handleClearLessonMedia={handleClearLessonMedia}
                                                                                     lessonLinkInputs={lessonLinkInputs}  // ✨ PHASE 4.175: Temporary link inputs

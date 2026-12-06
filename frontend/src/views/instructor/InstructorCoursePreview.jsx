@@ -604,7 +604,9 @@ function InstructorCoursePreview() {
                                                                         <div className="icp-lecture-group">
                                                                             {items.map((lecture, lIdx) => {
                                                                                 const lectureId = lecture.id || lecture.variant_item_id || `lec-${idx}-${lIdx}`;
-                                                                                const isQuiz = lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz);
+                                                                                const isOpenAssignment = lecture.item_type === "open_assignment" || lecture.file_type === "open_assignment";
+                                                                                const openQuestions = Array.isArray(lecture.open_assignment_questions) ? lecture.open_assignment_questions : [];
+                                                                                const isQuiz = !isOpenAssignment && (lecture.item_type === "quiz" || lecture.item_type === "pre_test" || lecture.item_type === "post_test" || Boolean(lecture.quiz_id) || Boolean(lecture.quiz));
                                                                                 const targetQuiz = isQuiz ? ((course.quizzes || []).find(q => String(q.quiz_id) === String(lecture.quiz_id || (typeof lecture.quiz === 'object' ? lecture.quiz.quiz_id : lecture.quiz))) || lecture.quiz_detail) : null;
                                                                                 const rawFile = lecture.file || lecture.youtubeLink || lecture.gdriveLink || lecture.uploadedFile || "";
                                                                                 const fileUrl = rawFile.startsWith("http") || rawFile.startsWith("blob:") || rawFile.startsWith("data:")
@@ -614,8 +616,8 @@ function InstructorCoursePreview() {
                                                                                 const ext = fileLower.split("?")[0].split(".").pop();
                                                                                 const fileType = (lecture.file_type || "").toLowerCase();
 
-                                                                                const isScorm = fileType === "scorm" || Boolean(lecture.learning_module_info) || Boolean(lecture.learning_module_id);
-                                                                                const isVideo = !isQuiz && !isScorm && (
+                                                                                const isScorm = !isOpenAssignment && (fileType === "scorm" || Boolean(lecture.learning_module_info) || Boolean(lecture.learning_module_id));
+                                                                                const isVideo = !isQuiz && !isScorm && !isOpenAssignment && (
                                                                                     fileType === "video" ||
                                                                                     lecture.content_type === "video" ||
                                                                                     ['mp4', 'avi', 'mov', 'mkv', 'webm', 'ogv'].includes(ext) ||
@@ -643,6 +645,7 @@ function InstructorCoursePreview() {
                                                                                         <div className="icp-lecture-main">
                                                                                             <div className={`icp-lecture-icon-wrap ${isQuiz ? 'quiz-icon-wrap' : ''}`}>
                                                                                                 <i className={`fas ${
+                                                                                                    isOpenAssignment ? 'fa-file-signature text-primary' :
                                                                                                     isQuiz ? 'fa-clipboard-question text-warning' :
                                                                                                     isVideo ? 'fa-play-circle text-teal' :
                                                                                                     isPresentation ? 'fa-file-powerpoint text-warning' :
@@ -657,7 +660,17 @@ function InstructorCoursePreview() {
                                                                                                     <span className="icp-lecture-title">
                                                                                                         {lIdx + 1}. {lecture.title}
                                                                                                     </span>
-                                                                                                    {isQuiz ? (
+                                                                                                    {isOpenAssignment ? (
+                                                                                                        <>
+                                                                                                            <span className="icp-pill-micro bg-primary-subtle text-primary border border-primary-subtle">
+                                                                                                                <i className="fas fa-file-signature me-1"></i>Tugas Isian
+                                                                                                            </span>
+                                                                                                            <span className="icp-pill-micro pill-time">
+                                                                                                                <i className="fas fa-list-ol me-1"></i>
+                                                                                                                {openQuestions.length} Pertanyaan
+                                                                                                            </span>
+                                                                                                        </>
+                                                                                                    ) : isQuiz ? (
                                                                                                         <>
                                                                                                             <span className="icp-pill-micro pill-quiz">
                                                                                                                 <i className="fas fa-tasks me-1"></i>Kuis
@@ -699,13 +712,24 @@ function InstructorCoursePreview() {
                                                                                                     )}
                                                                                                 </div>
                                                                                                 {(lecture.description || (isQuiz && targetQuiz?.description)) && (
-                                                                                                    <div className="icp-lecture-desc">
+                                                                                                    <div className="icp-lecture-desc" style={{ whiteSpace: "pre-wrap" }}>
                                                                                                         {lecture.description || targetQuiz?.description}
                                                                                                     </div>
                                                                                                 )}
                                                                                             </div>
 
-                                                                                            {isQuiz ? (
+                                                                                            {isOpenAssignment ? (
+                                                                                                <div className="icp-lecture-action">
+                                                                                                    <button
+                                                                                                        type="button"
+                                                                                                        className={`btn btn-xs ${isLecturePreviewOpen ? 'btn-primary' : 'btn-outline-primary'}`}
+                                                                                                        onClick={() => toggleLecturePreview(lectureId)}
+                                                                                                    >
+                                                                                                        <i className={`fas ${isLecturePreviewOpen ? 'fa-eye-slash' : 'fa-eye'} me-1`}></i>
+                                                                                                        {isLecturePreviewOpen ? 'Tutup' : 'Lihat Pertanyaan'}
+                                                                                                    </button>
+                                                                                                </div>
+                                                                                            ) : isQuiz ? (
                                                                                                 <div className="icp-lecture-action">
                                                                                                     <button
                                                                                                         type="button"
@@ -747,8 +771,57 @@ function InstructorCoursePreview() {
                                                                                             ) : null}
                                                                                         </div>
 
+                                                                                        {/* Inline Open Assignment (Tugas Isian) Preview */}
+                                                                                        {isOpenAssignment && isLecturePreviewOpen && (
+                                                                                            <div className="mt-2 p-3 bg-light rounded-3 border" style={{ borderLeft: "4px solid #2563eb" }}>
+                                                                                                {openQuestions.length === 0 ? (
+                                                                                                    <div className="text-muted small">
+                                                                                                        <i className="fas fa-info-circle me-1"></i>
+                                                                                                        Belum ada pertanyaan yang ditambahkan pada Tugas Isian ini.
+                                                                                                    </div>
+                                                                                                ) : (
+                                                                                                    <div className="d-flex flex-column gap-3">
+                                                                                                        {openQuestions.map((oq, oqIdx) => (
+                                                                                                            <div key={oq.question_id || `oq-${oqIdx}`} className="p-3 bg-white rounded border shadow-xs">
+                                                                                                                <div className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                                                                                                                    <div className="fw-semibold text-dark small">
+                                                                                                                        <span className="badge bg-primary text-white me-2">{oqIdx + 1}</span>
+                                                                                                                        {oq.question_text}
+                                                                                                                        {oq.is_required !== false && (
+                                                                                                                            <span className="text-danger ms-1">*</span>
+                                                                                                                        )}
+                                                                                                                    </div>
+                                                                                                                    <div className="d-flex flex-wrap gap-1">
+                                                                                                                        <span className="badge bg-secondary-subtle text-dark" style={{ fontSize: "0.7rem" }}>
+                                                                                                                            Min. {oq.min_words ?? 5} kata / {oq.min_chars ?? 20} kar
+                                                                                                                        </span>
+                                                                                                                        {oq.enable_ai_check !== false && (
+                                                                                                                            <span className="badge bg-info-subtle text-info-emphasis" style={{ fontSize: "0.7rem" }}>
+                                                                                                                                <i className="fas fa-robot me-1"></i>Cek AI
+                                                                                                                            </span>
+                                                                                                                        )}
+                                                                                                                    </div>
+                                                                                                                </div>
+                                                                                                                {oq.helper_text && (
+                                                                                                                    <div className="text-muted fst-italic small mb-2">
+                                                                                                                        {oq.helper_text}
+                                                                                                                    </div>
+                                                                                                                )}
+                                                                                                                <textarea
+                                                                                                                    className="form-control form-control-sm bg-light"
+                                                                                                                    rows={2}
+                                                                                                                    disabled
+                                                                                                                    placeholder="Area jawaban teks peserta (kalimat / paragraf)..."
+                                                                                                                />
+                                                                                                            </div>
+                                                                                                        ))}
+                                                                                                    </div>
+                                                                                                )}
+                                                                                            </div>
+                                                                                        )}
+
                                                                                         {/* Inline Lecture Preview */}
-                                                                                        {!isQuiz && isLecturePreviewOpen && rawFile && (
+                                                                                        {!isQuiz && !isOpenAssignment && isLecturePreviewOpen && rawFile && (
                                                                                             <div className="icp-lecture-video-box mt-2">
                                                                                                 {isVideo ? (
                                                                                                     fileLower.includes('youtube') || fileLower.includes('youtu.be') ? (

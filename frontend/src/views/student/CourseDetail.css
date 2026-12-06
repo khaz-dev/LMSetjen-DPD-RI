@@ -4827,7 +4827,8 @@ body.modern-course-active {
 .quiz-start-actions {
     display: flex;
     gap: 15px;
-    justify-content: center;
+    justify-content: flex-end;
+    width: 100%;
 }
 
 .quiz-active-screen {
@@ -5072,7 +5073,8 @@ body.modern-course-active {
 .quiz-result-actions {
     display: flex;
     gap: 15px;
-    justify-content: center;
+    justify-content: flex-end;
+    width: 100%;
 }
 
 /* Auto-completion notification */
@@ -14440,4 +14442,43 @@ body.quiz-taking-active footer {
         min-height: 34px !important;
         padding: 0.4rem 0.9rem !important;
     }
+}
+
+/* ==========================================================================
+   Tugas Isian (OpenAssignmentPlayer) Light Fullscreen Styling
+   ========================================================================== */
+.open-assignment-player-box {
+    background: #ffffff !important;
+    color: #1e293b !important;
+    color-scheme: light !important;
+}
+
+.open-assignment-player-box:fullscreen,
+.open-assignment-player-box:-webkit-full-screen,
+.open-assignment-player-box.is-fullscreen {
+    background: linear-gradient(135deg, #f5f7fa 0%, #ffffff 100%) !important;
+    color: #1e293b !important;
+    color-scheme: light !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+}
+
+.open-assignment-player-box::backdrop {
+    background: #f5f7fa !important;
+}
+
+.open-assignment-player-box:fullscreen .open-assignment-inner,
+.open-assignment-player-box:-webkit-full-screen .open-assignment-inner,
+.open-assignment-player-box.is-fullscreen .open-assignment-inner {
+    max-width: 960px;
+    width: 100%;
+    margin: 0 auto;
+    height: 100%;
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    padding: 1.5rem 2rem;
 }

@@ -19,6 +19,7 @@ const VideoPlayer = forwardRef(({
     onProgress,
     seekPosition,
     course,  // ✨ PHASE 12.9: Pass course data to check actual completed_lesson array (source of truth)
+    curriculumNav,
 }, ref) => {
     const activeMedia = variantItem?.file || variantItem?.uploadedFile || variantItem?.youtubeLink || variantItem?.gdriveLink || '';
     if (!activeMedia) {
@@ -46,6 +47,7 @@ const VideoPlayer = forwardRef(({
                 course={course}
                 seekPosition={seekPosition}
                 onProgress={onProgress}
+                curriculumNav={curriculumNav}
             />
         );
     }
@@ -64,6 +66,7 @@ const VideoPlayer = forwardRef(({
             onProgress={onProgress}
             seekPosition={seekPosition}
             course={course}  // ✨ PHASE 12.9: Pass course for checking actual completed_lesson array
+            curriculumNav={curriculumNav}
         />
     );
 });
@@ -89,7 +92,13 @@ const VideoPlayerMemo = React.memo(VideoPlayer, (prevProps, nextProps) => {
         prevProps.autoplay === nextProps.autoplay &&
         prevProps.onPlayingChange === nextProps.onPlayingChange &&
         prevProps.onProgress === nextProps.onProgress &&
-        prevProps.seekPosition === nextProps.seekPosition
+        prevProps.seekPosition === nextProps.seekPosition &&
+        prevProps.curriculumNav?.hasPrev === nextProps.curriculumNav?.hasPrev &&
+        prevProps.curriculumNav?.hasNext === nextProps.curriculumNav?.hasNext &&
+        prevProps.curriculumNav?.isNextLocked === nextProps.curriculumNav?.isNextLocked &&
+        prevProps.curriculumNav?.isCurrentCompleted === nextProps.curriculumNav?.isCurrentCompleted &&
+        prevProps.curriculumNav?.prevItem?.variant_item_id === nextProps.curriculumNav?.prevItem?.variant_item_id &&
+        prevProps.curriculumNav?.nextItem?.variant_item_id === nextProps.curriculumNav?.nextItem?.variant_item_id
         // INTENTIONALLY skip `course` comparison - it changes too frequently
     );
 });

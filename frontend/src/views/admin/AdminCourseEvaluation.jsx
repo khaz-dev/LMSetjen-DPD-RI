@@ -10,6 +10,7 @@ import { getImageUrl, getLevelText } from "../../utils/courseUtils";
 import { getCourseHealth } from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import KirkpatrickAnalyticsView from "../../components/CourseDetail/KirkpatrickAnalyticsView";
 import KirkpatrickLevel2AnalyticsView from "../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
+import OpenAssignmentResponsesPanel from "../instructor/components/OpenAssignmentResponsesPanel";
 import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import "./AdminCourseEvaluation.css";
 
@@ -788,9 +789,20 @@ function AdminCourseEvaluation() {
                                     {evaluation.total_reviews || 0} Ulasan
                                 </span>
                             </button>
+                            <button
+                                type="button"
+                                className={`ace-tab-btn ${activeTab === "open_assignments" ? "active" : ""}`}
+                                onClick={() => setActiveTab("open_assignments")}
+                            >
+                                <i className="fas fa-file-signature"></i>
+                                <span>Tugas Isian</span>
+                            </button>
                         </div>
 
                         <div className="ace-tab-body">
+                            {activeTab === "open_assignments" && (
+                                <OpenAssignmentResponsesPanel courseId={course?.course_id || course_id} />
+                            )}
                             {/* ========================================================= */}
                             {/* TAB 1: MANAJEMEN INTEGRITAS & RESET UJIAN (SKENARIO 5)   */}
                             {/* ========================================================= */}

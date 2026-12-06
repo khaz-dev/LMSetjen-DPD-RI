@@ -7,6 +7,7 @@ import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../../utils/constants";
 import logoSetjenDPD from "../../../assets/logo/logo-setjen-dpd.png";
 import KirkpatrickAnalyticsView from "../../../components/CourseDetail/KirkpatrickAnalyticsView";
 import KirkpatrickLevel2AnalyticsView from "../../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
+import OpenAssignmentResponsesPanel from "./OpenAssignmentResponsesPanel";
 import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
 import "./InstructorCourseLeaderboard.css";
 
@@ -615,6 +616,13 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                     >
                         <i className="fas fa-shield-alt me-1 text-danger"></i> Pantauan Integritas
                     </button>
+                    <button
+                        type="button"
+                        className={`icl-nav-btn ${activeFilter === "open_assignments" ? "active" : ""}`}
+                        onClick={() => setActiveFilter("open_assignments")}
+                    >
+                        <i className="fas fa-file-signature me-1 text-primary"></i> Tugas Isian
+                    </button>
                 </div>
 
                 <div className="ms-auto d-flex align-items-center gap-2">
@@ -642,8 +650,10 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                 </div>
             </div>
 
-            {/* 4. Tab Content: Evaluation & Reviews OR Student Table */}
-            {activeFilter === "evaluation" ? (
+            {/* 4. Tab Content: Open Assignments, Evaluation & Reviews OR Student Table */}
+            {activeFilter === "open_assignments" ? (
+                <OpenAssignmentResponsesPanel courseId={courseId} />
+            ) : activeFilter === "evaluation" ? (
                 <div className="icl-eval-section">
                     {/* Sub-tab Switcher: Kirkpatrick Level 1, Level 2, Ulasan Publik */}
                     <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 p-2 bg-light rounded border">

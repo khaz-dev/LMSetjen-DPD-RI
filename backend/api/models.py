@@ -787,6 +787,12 @@ class Course(models.Model):
                                         )
                             elif hasattr(target_item, 'completion_question') and target_item.completion_question:
                                 target_item.completion_question.delete()
+
+                            # Sync open assignment questions (Tugas Isian)
+                            if getattr(item, 'item_type', 'lesson') == 'open_assignment':
+                                _sync_open_assignment_questions(item, target_item)
+                            else:
+                                target_item.open_assignment_questions.all().delete()
                         else:
                             new_item = VariantItem.objects.create(
                                 variant=target_variant,
@@ -819,6 +825,9 @@ class Course(models.Model):
                                         is_correct=choice.is_correct,
                                         order=choice.order,
                                     )
+
+                            if getattr(item, 'item_type', 'lesson') == 'open_assignment':
+                                _sync_open_assignment_questions(item, new_item)
 
                     # Obsolete items in target variant
                     for obsolete_item in target_variant.variant_items.exclude(id__in=used_target_item_ids):
@@ -1072,6 +1081,39 @@ class Course(models.Model):
         related_ids = self.get_related_course_ids()
         return Review.objects.filter(course_id__in=related_ids, active=True)
     
+def _sync_open_assignment_questions(source_item, target_item):
+    """Sync OpenAssignmentQuestion records from draft VariantItem to published VariantItem."""
+    source_qs = list(source_item.open_assignment_questions.all().order_by('order', 'id'))
+    existing_by_order = {
+        q.order: q for q in target_item.open_assignment_questions.all().order_by('order', 'id')
+    }
+    kept_ids = set()
+    for idx, sq in enumerate(source_qs, start=1):
+        tq = existing_by_order.get(sq.order) or target_item.open_assignment_questions.filter(question_text=sq.question_text).first()
+        if tq:
+            tq.question_text = sq.question_text
+            tq.helper_text = sq.helper_text
+            tq.is_required = sq.is_required
+            tq.min_words = sq.min_words
+            tq.min_chars = sq.min_chars
+            tq.enable_ai_check = sq.enable_ai_check
+            tq.order = sq.order or idx
+            tq.save()
+        else:
+            tq = OpenAssignmentQuestion.objects.create(
+                variant_item=target_item,
+                question_text=sq.question_text,
+                helper_text=sq.helper_text,
+                is_required=sq.is_required,
+                min_words=sq.min_words,
+                min_chars=sq.min_chars,
+                enable_ai_check=sq.enable_ai_check,
+                order=sq.order or idx,
+            )
+        kept_ids.add(tq.id)
+    target_item.open_assignment_questions.exclude(id__in=kept_ids).delete()
+
+
 class Variant(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="curriculum")
     title = models.CharField(max_length=1000)
@@ -1100,6 +1142,7 @@ class VariantItem(models.Model):
         ('quiz', 'Kuis'),
         ('pre_test', 'Pre-Test'),
         ('post_test', 'Post-Test'),
+        ('open_assignment', 'Tugas Isian'),
     )
 
     variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="variant_items")
@@ -1149,6 +1192,8 @@ class VariantItem(models.Model):
     @property
     def file_type(self):
         """Determine file type based on item_type, URL extension or linked learning_module"""
+        if self.item_type == 'open_assignment':
+            return "open_assignment"
         if self.item_type in ['quiz', 'pre_test', 'post_test'] or self.quiz_id:
             return "quiz"
         if self.learning_module_id:
@@ -1189,6 +1234,7 @@ class VariantItem(models.Model):
             "document": "fas fa-file-word",
             "presentation": "fas fa-file-powerpoint",
             "image": "fas fa-image",
+            "open_assignment": "fas fa-file-signature",
             "file": "fas fa-file"
         }
         return icon_map.get(file_type, "fas fa-file")
@@ -1376,6 +1422,83 @@ class LessonCompletionQuestionAnswer(models.Model):
     def __str__(self):
         status = "✓ Benar" if self.is_correct else "✗ Salah"
         return f"{self.user.username} - {self.question.variant_item.title} [{status}]"
+
+
+class OpenAssignmentQuestion(models.Model):
+    """
+    Open-ended text/essay/reflection questions for a 'Tugas Isian' (open_assignment) VariantItem.
+    Students answer in sentences/paragraphs; answers are validated (Layer 1 + Layer 2 AI)
+    and collected for instructors/admins.
+    """
+    variant_item = models.ForeignKey(VariantItem, on_delete=models.CASCADE, related_name='open_assignment_questions')
+    question_id = ShortUUIDField(unique=True, length=6, max_length=20, alphabet="1234567890")
+    question_text = models.TextField(help_text="Pertanyaan utama untuk peserta")
+    helper_text = models.TextField(blank=True, null=True, help_text="Petunjuk pengisian opsional")
+    is_required = models.BooleanField(default=True)
+    min_words = models.PositiveIntegerField(default=5, help_text="Jumlah kata minimal untuk validasi Layer 1")
+    min_chars = models.PositiveIntegerField(default=20, help_text="Jumlah karakter minimal untuk validasi Layer 1")
+    enable_ai_check = models.BooleanField(default=True, help_text="Aktifkan pemeriksaan relevansi AI (Layer 2)")
+    order = models.PositiveIntegerField(default=1, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['order', 'id']
+        verbose_name = "Pertanyaan Tugas Isian"
+        verbose_name_plural = "Pertanyaan Tugas Isian"
+
+    def save(self, *args, **kwargs):
+        if not self.question_id or OpenAssignmentQuestion.objects.filter(question_id=self.question_id).exclude(pk=self.pk).exists():
+            self.question_id = _generate_unique_short_id(OpenAssignmentQuestion, "question_id")
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Q{self.order}: {self.question_text[:50]}"
+
+
+class OpenAssignmentSubmission(models.Model):
+    """Tracks a student's submission for a Tugas Isian curriculum item (editable after submit)."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='open_assignment_submissions')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='open_assignment_submissions')
+    variant_item = models.ForeignKey(VariantItem, on_delete=models.CASCADE, related_name='open_assignment_submissions')
+    submission_id = ShortUUIDField(unique=True, length=6, max_length=20, alphabet="1234567890")
+    is_completed = models.BooleanField(default=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('user', 'variant_item')
+        ordering = ['-updated_at']
+        verbose_name = "Pengumpulan Tugas Isian"
+        verbose_name_plural = "Pengumpulan Tugas Isian"
+
+    def save(self, *args, **kwargs):
+        if not self.submission_id or OpenAssignmentSubmission.objects.filter(submission_id=self.submission_id).exclude(pk=self.pk).exists():
+            self.submission_id = _generate_unique_short_id(OpenAssignmentSubmission, "submission_id")
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.variant_item.title}"
+
+
+class OpenAssignmentAnswer(models.Model):
+    """Stores individual question answers within an OpenAssignmentSubmission."""
+    submission = models.ForeignKey(OpenAssignmentSubmission, on_delete=models.CASCADE, related_name='answers')
+    question = models.ForeignKey(OpenAssignmentQuestion, on_delete=models.CASCADE, related_name='answers')
+    answer_text = models.TextField()
+    word_count = models.PositiveIntegerField(default=0)
+    ai_relevance_passed = models.BooleanField(default=True)
+    ai_feedback = models.TextField(blank=True, null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('submission', 'question')
+        ordering = ['question__order', 'id']
+        verbose_name = "Jawaban Tugas Isian"
+        verbose_name_plural = "Jawaban Tugas Isian"
+
+    def __str__(self):
+        return f"{self.submission.user.username} - Q{self.question.order}"
 
 
 class Question_Answer(models.Model):

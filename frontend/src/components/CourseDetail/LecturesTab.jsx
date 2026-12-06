@@ -238,6 +238,9 @@ const LecturesTab = ({
     };
 
     const getFileTypeIcon = (fileUrl, variantItem = null) => {
+        if (variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment') {
+            return "fas fa-file-signature";
+        }
         if (variantItem?.learning_module_info || variantItem?.learning_module || variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p') {
             return variantItem?.learning_module_info?.module_type === 'h5p' ? "fas fa-layer-group" : "fas fa-cubes";
         }
@@ -266,6 +269,9 @@ const LecturesTab = ({
     };
 
     const getFileTypeLabel = (fileUrl, variantItem = null) => {
+        if (variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment') {
+            return "Tugas Isian";
+        }
         if (variantItem?.learning_module_info || variantItem?.learning_module || variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p') {
             return variantItem?.learning_module_info?.module_type === 'h5p' ? "H5P Interactive" : "SCORM 1.2";
         }
@@ -294,6 +300,9 @@ const LecturesTab = ({
     };
 
     const getFileTypeTitle = (fileUrl, variantItem = null) => {
+        if (variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment') {
+            return "Buka Tugas Isian";
+        }
         if (variantItem?.learning_module_info || variantItem?.learning_module || variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p') {
             return "Buka modul e-learning";
         }
@@ -553,7 +562,9 @@ const LecturesTab = ({
         });
     }
 
-    const isPreTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPreTest);
+    const isPreTestEmbedded = flattenedCurriculumItems.some(
+        fl => fl.isPreTest || (!fl.isPostTest && prePostQuiz?.quiz_id && String(fl.quiz_id) === String(prePostQuiz.quiz_id))
+    );
     const isPostTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPostTest);
 
     // ✨ Temukan index bagian (section) yang memuat materi / kuis yang sedang aktif
@@ -561,7 +572,7 @@ const LecturesTab = ({
         const items = sec.variant_items || sec.items || [];
         return items.some(it => {
             const isLessonActive = Boolean(
-                variantItem && (
+                !selectedQuiz && variantItem && (
                     String(it.variant_item_id) === String(variantItem.variant_item_id) ||
                     String(it.id) === String(variantItem.id) ||
                     String(it.variant_item_id) === String(variantItem.id) ||
@@ -1990,7 +2001,12 @@ const LecturesTab = ({
                                                         return;
                                                     }
                                                     if (onSelectQuiz) {
-                                                        onSelectQuiz(matchedQuiz || { quiz_id: l.quiz_id, title: l.title });
+                                                        const quizPayload = matchedQuiz || { quiz_id: l.quiz_id, title: l.title };
+                                                        const isEmbeddedPreTestQuiz = Boolean(
+                                                            prePostQuiz?.quiz_id &&
+                                                            String(quizPayload.quiz_id || l.quiz_id || '') === String(prePostQuiz.quiz_id)
+                                                        );
+                                                        onSelectQuiz(isEmbeddedPreTestQuiz ? { ...quizPayload, current_mode: 'pre_test' } : quizPayload);
                                                     }
                                                 }}
                                                 style={{
@@ -2069,7 +2085,7 @@ const LecturesTab = ({
                                 return (
                                     <div key={l.variant_item_id || lessonIndex} className="mb-0">
                                         <div 
-                                            className={`lesson-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${isCompleted ? "completed" : isInProgress ? "in-progress" : ""} ${variantItem?.variant_item_id === l.variant_item_id ? "active" : ""} position-relative`}
+                                            className={`lesson-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${isCompleted ? "completed" : isInProgress ? "in-progress" : ""} ${!selectedQuiz && variantItem?.variant_item_id === l.variant_item_id ? "active" : ""} position-relative`}
                                             onClick={(e) => {
                                                 if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT' && e.target.closest('button') === null) {
                                                     if (lessonLockStatus.locked) {

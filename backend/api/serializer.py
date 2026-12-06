@@ -828,6 +828,8 @@ class VariantItemSerializer(serializers.ModelSerializer):
     quiz_detail = serializers.SerializerMethodField()
     quiz_id = serializers.SerializerMethodField()
     content_type = serializers.SerializerMethodField()
+    open_assignment_questions = serializers.SerializerMethodField()
+    open_assignment_submission = serializers.SerializerMethodField()
     
     class Meta:
         fields = '__all__'
@@ -843,6 +845,8 @@ class VariantItemSerializer(serializers.ModelSerializer):
             self.Meta.depth = 1  # Reduced from 3 to 1
     
     def get_content_type(self, obj):
+        if obj.item_type == 'open_assignment':
+            return "open_assignment"
         if obj.item_type in ['quiz', 'pre_test', 'post_test'] or obj.quiz_id:
             return obj.item_type if obj.item_type in ['pre_test', 'post_test'] else "quiz"
         if obj.learning_module_id:
@@ -901,6 +905,59 @@ class VariantItemSerializer(serializers.ModelSerializer):
             return int(obj.duration.total_seconds())
         return None
     
+    def get_open_assignment_questions(self, obj):
+        if getattr(obj, 'item_type', 'lesson') != 'open_assignment':
+            return []
+        questions = obj.open_assignment_questions.all().order_by('order', 'id')
+        return [
+            {
+                'id': q.id,
+                'question_id': q.question_id,
+                'question_text': q.question_text,
+                'helper_text': q.helper_text or '',
+                'is_required': q.is_required,
+                'min_words': q.min_words,
+                'min_chars': q.min_chars,
+                'enable_ai_check': q.enable_ai_check,
+                'order': q.order,
+            }
+            for q in questions
+        ]
+
+    def get_open_assignment_submission(self, obj):
+        if getattr(obj, 'item_type', 'lesson') != 'open_assignment':
+            return None
+        user = None
+        request = self.context.get('request')
+        if request and hasattr(request, 'user') and request.user and not request.user.is_anonymous:
+            user = request.user
+        else:
+            user = self.context.get('current_user')
+        if not user:
+            return None
+        sub = api_models.OpenAssignmentSubmission.objects.filter(
+            user=user, variant_item=obj
+        ).prefetch_related('answers__question').first()
+        if not sub:
+            return None
+        return {
+            'submission_id': sub.submission_id,
+            'is_completed': sub.is_completed,
+            'submitted_at': sub.submitted_at.isoformat() if sub.submitted_at else None,
+            'updated_at': sub.updated_at.isoformat() if sub.updated_at else None,
+            'answers': [
+                {
+                    'question_id': ans.question.question_id,
+                    'answer_text': ans.answer_text,
+                    'word_count': ans.word_count,
+                    'ai_relevance_passed': ans.ai_relevance_passed,
+                    'ai_feedback': ans.ai_feedback or '',
+                    'updated_at': ans.updated_at.isoformat() if ans.updated_at else None,
+                }
+                for ans in sub.answers.all()
+            ],
+        }
+
     def get_completion_question(self, obj):
         """✨ PHASE 4.143: Return completion question if it exists for this variant item"""
         if hasattr(obj, 'completion_question') and obj.completion_question:
@@ -924,6 +981,10 @@ class VariantItemSerializer(serializers.ModelSerializer):
             return False
         
         try:
+            if getattr(obj, 'item_type', 'lesson') == 'open_assignment':
+                return api_models.OpenAssignmentSubmission.objects.filter(
+                    user=user, variant_item=obj, is_completed=True
+                ).exists()
             # Check if this item is a quiz item
             if getattr(obj, 'item_type', 'lesson') == 'quiz' or obj.quiz_id:
                 if obj.quiz:
@@ -994,6 +1055,10 @@ class VariantItemSerializer(serializers.ModelSerializer):
             return False
         
         try:
+            if getattr(obj, 'item_type', 'lesson') == 'open_assignment':
+                return api_models.OpenAssignmentSubmission.objects.filter(
+                    user=user, variant_item=obj, is_completed=True
+                ).exists()
             # Check if this item is a quiz item
             if getattr(obj, 'item_type', 'lesson') == 'quiz' or obj.quiz_id:
                 if obj.quiz:

@@ -6,6 +6,7 @@ import { formatDurationStyle } from "../../utils/durationUtils";
 import useAxios from "../../utils/useAxios"; // ✨ PHASE 4.143: For fetching completion question
 import UserData from "../../views/plugin/UserData"; // ✨ PHASE 4.144+: Get studentId
 import LessonCompletionQuestionModal from "./LessonCompletionQuestionModal"; // ✨ PHASE 4.143
+import LessonNavigationButtons from "./LessonNavigationButtons";
 import "./VideoPlayerUnggah.css";
 
 // ✨ PHASE 4.142: VideoPlayerUnggah - Standalone HTML5 uploaded video player
@@ -29,6 +30,7 @@ const VideoPlayerUnggah = forwardRef(({
     onProgress,
     seekPosition,
     course,  // ✨ PHASE 36.1: Pass full course data to check actual completed_lesson array (source of truth)
+    curriculumNav,
 }, ref) => {
     const [loadError, setLoadError] = useState(false);
     // ✨ PHASE 47 FIX: Only initialize isPlaying=true if variantItem has a file AND autoplay is true
@@ -642,6 +644,32 @@ const VideoPlayerUnggah = forwardRef(({
                             }
                         }}
                     >
+                        {/* Overlay Navigasi Kurikulum saat Fullscreen */}
+                        {isFullscreen && curriculumNav && (
+                            <div
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                    position: "absolute",
+                                    top: "14px",
+                                    right: "14px",
+                                    zIndex: 35,
+                                    background: "rgba(15, 23, 42, 0.78)",
+                                    backdropFilter: "blur(6px)",
+                                    padding: "6px 10px",
+                                    borderRadius: "8px",
+                                    border: "1px solid rgba(255, 255, 255, 0.16)",
+                                    opacity: mouseActive || !isPlaying ? 1 : 0.25,
+                                    transition: "opacity 0.25s ease",
+                                }}
+                            >
+                                <LessonNavigationButtons
+                                    curriculumNav={curriculumNav}
+                                    isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                                    compact={true}
+                                    dark={true}
+                                />
+                            </div>
+                        )}
                         {/* Thin red progress bar at top of video - visible in both normal & fullscreen mode while restricted */}
                         {!allowVideoAccess && (
                             <div 
@@ -837,6 +865,34 @@ const VideoPlayerUnggah = forwardRef(({
             </div>
 
             {/* Modal removed from here - now inside video-player-content */}
+
+            {/* Bottom Bar Panduan & Navigasi Kurikulum */}
+            <div
+                className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
+                style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
+            >
+                <div className="text-muted d-flex align-items-center gap-1">
+                    {Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted) ? (
+                        <>
+                            <i className="fas fa-check-circle text-success"></i>
+                            <span>Video pembelajaran ini telah selesai. Anda dapat melanjutkan ke materi berikutnya.</span>
+                        </>
+                    ) : (
+                        <>
+                            <i className="fas fa-info-circle text-teal"></i>
+                            <span>Tonton video pembelajaran ini hingga selesai untuk membuka materi selanjutnya.</span>
+                        </>
+                    )}
+                </div>
+
+                <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
+                    <LessonNavigationButtons
+                        curriculumNav={curriculumNav}
+                        isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                        compact={true}
+                    />
+                </div>
+            </div>
         </div>
     );
 });

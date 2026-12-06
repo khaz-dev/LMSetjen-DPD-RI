@@ -510,7 +510,16 @@ class AdminCourseDirectEditAPIView(APIView):
                         quiz_obj = api_models.Quiz.objects.filter(quiz_id=quiz_id).first()
                         if not quiz_obj and str(quiz_id).isdigit():
                             quiz_obj = api_models.Quiz.objects.filter(id=int(quiz_id)).first()
-                    item_type = 'quiz' if (quiz_obj or itm_type == 'quiz' or itm.get('item_type') == 'quiz') else 'lesson'
+                    raw_item_type = itm.get('item_type')
+                    if raw_item_type == 'open_assignment' or itm_type == 'open_assignment':
+                        item_type = 'open_assignment'
+                        quiz_obj = None
+                    elif raw_item_type in ('pre_test', 'post_test'):
+                        item_type = raw_item_type
+                    elif quiz_obj or itm_type == 'quiz' or raw_item_type == 'quiz':
+                        item_type = 'quiz'
+                    else:
+                        item_type = 'lesson'
 
                     lm_id = itm.get('learning_module_id')
                     if not lm_id and isinstance(itm.get('learning_module'), dict):
@@ -554,6 +563,49 @@ class AdminCourseDirectEditAPIView(APIView):
                         variant_item.save()
 
                     sent_item_ids.add(variant_item.variant_item_id)
+
+                    if item_type == 'open_assignment' and 'open_assignment_questions' in itm:
+                        raw_questions = itm.get('open_assignment_questions') or []
+                        if isinstance(raw_questions, str):
+                            try:
+                                raw_questions = json.loads(raw_questions)
+                            except Exception:
+                                raw_questions = []
+                        if isinstance(raw_questions, list):
+                            kept_q_ids = set()
+                            for q_idx, q_data in enumerate(raw_questions):
+                                if not isinstance(q_data, dict):
+                                    continue
+                                q_text = (q_data.get('question_text') or '').strip()
+                                if not q_text:
+                                    continue
+                                q_id = q_data.get('question_id')
+                                q_obj = None
+                                if q_id:
+                                    q_obj = api_models.OpenAssignmentQuestion.objects.filter(
+                                        variant_item=variant_item, question_id=q_id
+                                    ).first()
+                                defaults = {
+                                    'question_text': q_text,
+                                    'helper_text': (q_data.get('helper_text') or '').strip(),
+                                    'is_required': bool(q_data.get('is_required', True)),
+                                    'min_words': max(1, int(q_data.get('min_words') or 5)),
+                                    'min_chars': max(5, int(q_data.get('min_chars') or 20)),
+                                    'enable_ai_check': bool(q_data.get('enable_ai_check', True)),
+                                    'order': int(q_data.get('order', q_idx + 1)),
+                                }
+                                if q_obj:
+                                    for k, v in defaults.items():
+                                        setattr(q_obj, k, v)
+                                    q_obj.save()
+                                else:
+                                    q_obj = api_models.OpenAssignmentQuestion.objects.create(
+                                        variant_item=variant_item, **defaults
+                                    )
+                                kept_q_ids.add(q_obj.question_id)
+                            api_models.OpenAssignmentQuestion.objects.filter(
+                                variant_item=variant_item
+                            ).exclude(question_id__in=kept_q_ids).delete()
 
                 # Delete removed items within this variant
                 variant.variant_items.exclude(variant_item_id__in=sent_item_ids).delete()

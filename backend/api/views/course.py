@@ -1,3 +1,4 @@
+import json
 from urllib3.exceptions import InsecureRequestWarning
 from django.shortcuts import render, redirect
 from django.conf import settings
@@ -955,7 +956,9 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
                 quiz_id = item_data.get("quiz_id")
 
                 target_quiz = None
-                if item_type in ['quiz', 'pre_test', 'post_test'] or (quiz_id and str(quiz_id) not in ["null", "undefined", ""]):
+                if item_type == 'open_assignment':
+                    target_quiz = None
+                elif item_type in ['quiz', 'pre_test', 'post_test'] or (quiz_id and str(quiz_id) not in ["null", "undefined", ""]):
                     if item_type not in ['pre_test', 'post_test']:
                         item_type = 'quiz'
                     target_quiz = api_models.Quiz.objects.filter(course=course, quiz_id=quiz_id).first()
@@ -1109,6 +1112,51 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
                         quiz=target_quiz
                     )
                     updated_item_ids.add(variant_item.variant_item_id)
+
+                # Sync OpenAssignmentQuestion list when item_type == 'open_assignment'
+                if item_type == 'open_assignment' and 'open_assignment_questions' in item_data:
+                    raw_questions = item_data.get('open_assignment_questions')
+                    if isinstance(raw_questions, str):
+                        try:
+                            raw_questions = json.loads(raw_questions)
+                        except Exception as parse_err:
+                            print(f"[Curriculum Update] ⚠️ Failed to parse open_assignment_questions JSON: {parse_err}")
+                            raw_questions = []
+                    if isinstance(raw_questions, list):
+                        kept_q_ids = set()
+                        for q_idx, q_data in enumerate(raw_questions):
+                            if not isinstance(q_data, dict):
+                                continue
+                            q_text = (q_data.get('question_text') or '').strip()
+                            if not q_text:
+                                continue
+                            q_id = q_data.get('question_id')
+                            q_obj = None
+                            if q_id:
+                                q_obj = api_models.OpenAssignmentQuestion.objects.filter(
+                                    variant_item=variant_item, question_id=q_id
+                                ).first()
+                            defaults = {
+                                'question_text': q_text,
+                                'helper_text': (q_data.get('helper_text') or '').strip(),
+                                'is_required': bool(q_data.get('is_required', True)),
+                                'min_words': max(1, int(q_data.get('min_words') or 5)),
+                                'min_chars': max(5, int(q_data.get('min_chars') or 20)),
+                                'enable_ai_check': bool(q_data.get('enable_ai_check', True)),
+                                'order': int(q_data.get('order', q_idx + 1)),
+                            }
+                            if q_obj:
+                                for k, v in defaults.items():
+                                    setattr(q_obj, k, v)
+                                q_obj.save()
+                            else:
+                                q_obj = api_models.OpenAssignmentQuestion.objects.create(
+                                    variant_item=variant_item, **defaults
+                                )
+                            kept_q_ids.add(q_obj.question_id)
+                        api_models.OpenAssignmentQuestion.objects.filter(
+                            variant_item=variant_item
+                        ).exclude(question_id__in=kept_q_ids).delete()
         
         # *** CRITICAL FIX: Delete orphaned variants and items to prevent duplicates ***
         

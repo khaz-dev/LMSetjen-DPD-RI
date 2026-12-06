@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Tooltip, OverlayTrigger } from "react-bootstrap";
 import useAxios from "../../utils/useAxios";
 import Toast from "../../views/plugin/Toast";
+import LessonNavigationButtons from "./LessonNavigationButtons";
 
 const ScormPlayer = ({
   variantItem,
@@ -11,7 +12,8 @@ const ScormPlayer = ({
   courseId,
   course,
   onScoreUpdate,
-  fetchCourseDetail
+  fetchCourseDetail,
+  curriculumNav
 }) => {
   const [loading, setLoading] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -704,7 +706,7 @@ const ScormPlayer = ({
           </span>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
           {syncing && (
             <span className="small d-flex align-items-center gap-1 text-teal">
               <span className="spinner-border spinner-border-sm" role="status"></span>
@@ -712,11 +714,11 @@ const ScormPlayer = ({
             </span>
           )}
 
-          {isCompleted && (
-            <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-              <i className="fas fa-check-circle me-1"></i>Modul Selesai
-            </span>
-          )}
+          <LessonNavigationButtons
+            curriculumNav={curriculumNav}
+            isCurrentCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
+            compact={true}
+          />
         </div>
       </div>
     </div>
