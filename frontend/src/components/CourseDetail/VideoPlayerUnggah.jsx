@@ -868,7 +868,7 @@ const VideoPlayerUnggah = forwardRef(({
                             title="Mundur 5 detik"
                             style={{
                                 opacity: mouseActive ? 1 : 0,
-                                display: allowVideoAccess ? 'none' : 'block'  // ✨ PHASE 11.180 FIX: Hide when FULL mode
+                                display: allowVideoAccess ? 'none' : 'flex'  // ✨ PHASE 11.180 FIX: Hide when FULL mode
                             }}
                         >
                             <i className="fas fa-redo-alt video-player-backward-icon"></i>
@@ -886,7 +886,7 @@ const VideoPlayerUnggah = forwardRef(({
                             title="Layar Penuh"
                             style={{
                                 opacity: mouseActive ? 1 : 0,
-                                display: allowVideoAccess ? 'none' : 'block'  // ✨ PHASE 11.180 FIX: Hide when FULL mode
+                                display: allowVideoAccess ? 'none' : 'flex'  // ✨ PHASE 11.180 FIX: Hide when FULL mode
                             }}
                         >
                             <i className={`fas ${isFullscreen ? "fa-compress" : "fa-expand"}`}></i>
