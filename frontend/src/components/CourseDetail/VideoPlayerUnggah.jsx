@@ -296,20 +296,21 @@ const VideoPlayerUnggah = forwardRef(({
 
     const handleFullscreen = () => {
         const targetElement = containerRef.current;
-        
-        if (targetElement) {
-            if (!isFullscreen) {
+        const currentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+        if (!currentlyFs) {
+            if (targetElement) {
                 if (targetElement.requestFullscreen) {
-                    targetElement.requestFullscreen();
+                    targetElement.requestFullscreen().catch(() => {});
                     setIsFullscreen(true);
                 } else if (targetElement.webkitRequestFullscreen) {
                     targetElement.webkitRequestFullscreen();
                     setIsFullscreen(true);
                 }
-            } else {
-                exitAllFullscreen();
-                setIsFullscreen(false);
             }
+        } else {
+            exitAllFullscreen();
+            setIsFullscreen(false);
         }
     };
 
@@ -678,7 +679,7 @@ const VideoPlayerUnggah = forwardRef(({
                                     position: "absolute",
                                     top: "14px",
                                     right: "14px",
-                                    zIndex: 35,
+                                    zIndex: 120,
                                     background: "transparent",
                                     padding: "0",
                                     border: "none",

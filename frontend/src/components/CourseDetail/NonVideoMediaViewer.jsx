@@ -845,9 +845,11 @@ const NonVideoMediaViewer = forwardRef(({
                         ) : (
                             <PptxRenderer
                                 fileUrl={fileUrl}
-                                height="560px"
+                                height={isFullscreen ? "100%" : "560px"}
                                 showThumbnails={true}
                                 showToolbar={true}
+                                onToggleFullscreen={toggleFullscreen}
+                                isFullscreen={isFullscreen}
                                 onPresentationLoaded={(data) => {
                                     const total = data?.total_slides || data?.slides?.length || 0;
                                     setPptxSlideCount(total);
@@ -993,19 +995,19 @@ const NonVideoMediaViewer = forwardRef(({
                         />
                     </div>
                 </div>
-            </div>
 
-            {/* Modal Pertanyaan Penyelesaian Pelajaran */}
-            {showQuestionModal && completionQuestion && (
-                <LessonCompletionQuestionModal
-                    question={completionQuestion}
-                    variantItemId={variantItem?.variant_item_id}
-                    onAnswerCorrect={handleQuestionAnsweredCorrectly}
-                    onAnswerWrong={handleAnswerWrong}
-                    onCloseModal={handleCloseModal}
-                    studentId={UserData()?.user_id}
-                />
-            )}
+                {/* Modal Pertanyaan Penyelesaian Pelajaran - di dalam viewerRef agar tampil saat fullscreen */}
+                {showQuestionModal && completionQuestion && (
+                    <LessonCompletionQuestionModal
+                        question={completionQuestion}
+                        variantItemId={variantItem?.variant_item_id}
+                        onAnswerCorrect={handleQuestionAnsweredCorrectly}
+                        onAnswerWrong={handleAnswerWrong}
+                        onCloseModal={handleCloseModal}
+                        studentId={UserData()?.user_id}
+                    />
+                )}
+            </div>
         </div>
     );
 });

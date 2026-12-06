@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import apiInstance from "../../utils/axios";
+import { exitAllFullscreen } from "../../utils/fullscreenUtils";
 import "./PptxRenderer.css";
 
 /**
@@ -16,7 +17,9 @@ const PptxRenderer = ({
     showThumbnails = true,
     showToolbar = true,
     defaultSlideIndex = 0,
-    onPresentationLoaded
+    onPresentationLoaded,
+    onToggleFullscreen,
+    isFullscreen: propIsFullscreen
 }) => {
     const [loading, setLoading] = useState(true);
     const [presentation, setPresentation] = useState(null);
@@ -65,13 +68,19 @@ const PptxRenderer = ({
         };
     }, [fileUrl]);
 
+    const effectiveIsFullscreen = typeof propIsFullscreen === "boolean" ? propIsFullscreen : isFullscreen;
+
     // Handle Fullscreen Toggle
     const toggleFullscreen = () => {
+        if (typeof onToggleFullscreen === "function") {
+            onToggleFullscreen();
+            return;
+        }
         if (!containerRef.current) return;
-        if (!document.fullscreenElement) {
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
             containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
         } else {
-            document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+            exitAllFullscreen().then(() => setIsFullscreen(false));
         }
     };
 
@@ -211,17 +220,18 @@ const PptxRenderer = ({
     return (
         <div
             ref={containerRef}
-            className={`pptx-viewer-player position-relative rounded overflow-hidden shadow-xs d-flex flex-column bg-white border ${isFullscreen ? 'fullscreen-mode' : ''}`}
+            className={`pptx-viewer-player position-relative rounded overflow-hidden shadow-xs d-flex flex-column bg-white border ${effectiveIsFullscreen ? 'fullscreen-mode' : ''}`}
             style={{
-                height: isFullscreen ? "100vh" : height,
+                height: typeof propIsFullscreen === "boolean" ? (propIsFullscreen ? "100%" : height) : (isFullscreen ? "100vh" : height),
+                minHeight: effectiveIsFullscreen ? 0 : undefined,
                 width: "100%",
                 fontFamily: "system-ui, -apple-system, sans-serif"
             }}
         >
             {/* Top Toolbar (Bright Mode) */}
             {showToolbar && (
-                <div className="pptx-toolbar d-flex align-items-center justify-content-between px-3 py-2 bg-white text-dark border-bottom shadow-2xs">
-                    <div className="d-flex align-items-center gap-2">
+                <div className="pptx-toolbar d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 bg-white text-dark border-bottom shadow-2xs">
+                    <div className="d-flex align-items-center gap-2" style={{ minWidth: 0 }}>
                         <span className="badge bg-warning text-dark fw-bold px-2 py-1 shadow-2xs" style={{ fontSize: "0.7rem" }}>
                             <i className="fas fa-file-powerpoint me-1"></i>PPTX
                         </span>
@@ -258,7 +268,7 @@ const PptxRenderer = ({
                     </div>
 
                     {/* Secondary Actions */}
-                    <div className="d-flex align-items-center gap-1">
+                    <div className="d-flex align-items-center gap-1 ms-auto flex-shrink-0">
                         <button
                             type="button"
                             className={`btn btn-sm py-0 px-2 border d-inline-flex align-items-center justify-content-center ${sidebarOpen ? 'btn-teal text-white' : 'btn-outline-secondary'}`}
@@ -273,9 +283,9 @@ const PptxRenderer = ({
                             className="btn btn-sm btn-outline-secondary py-0 px-2 border d-inline-flex align-items-center justify-content-center"
                             style={{ fontSize: "0.72rem", height: "24px", lineHeight: "1" }}
                             onClick={toggleFullscreen}
-                            title="Layar Penuh"
+                            title={effectiveIsFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}
                         >
-                            <i className={`fas ${isFullscreen ? 'fa-compress' : 'fa-expand'}`}></i>
+                            <i className={`fas ${effectiveIsFullscreen ? 'fa-compress' : 'fa-expand'}`}></i>
                         </button>
                         <a
                             href={fileUrl}
@@ -339,8 +349,8 @@ const PptxRenderer = ({
                         className="pptx-slide-canvas position-relative shadow-sm rounded border"
                         style={{
                             width: "100%",
-                            maxWidth: isFullscreen ? "92vw" : "100%",
-                            maxHeight: isFullscreen ? "88vh" : "100%",
+                            maxWidth: effectiveIsFullscreen ? "92vw" : "100%",
+                            maxHeight: effectiveIsFullscreen ? "88vh" : "100%",
                             aspectRatio: "16 / 9",
                             backgroundColor: currentSlide.bg_color || (currentSlide.slide_number === 1 ? "#0F2043" : "#FFFFFF"),
                             boxShadow: "0 6px 20px rgba(0,0,0,0.12)",

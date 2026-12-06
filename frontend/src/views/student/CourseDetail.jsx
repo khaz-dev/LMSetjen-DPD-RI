@@ -2424,14 +2424,22 @@ function CourseDetail() {
                         if (interval) clearInterval(interval);
                         return true;
                     }
-                    shouldRestoreFullscreenRef.current = false;
-                    if (interval) clearInterval(interval);
                     if (playerEl.requestFullscreen) {
-                        playerEl.requestFullscreen().catch(() => {});
+                        playerEl.requestFullscreen().then(() => {
+                            shouldRestoreFullscreenRef.current = false;
+                            if (interval) clearInterval(interval);
+                        }).catch(() => {});
                     } else if (playerEl.webkitRequestFullscreen) {
-                        playerEl.webkitRequestFullscreen().catch(() => {});
+                        playerEl.webkitRequestFullscreen();
+                        shouldRestoreFullscreenRef.current = false;
+                        if (interval) clearInterval(interval);
                     }
-                    return true;
+                    if (attempts >= 35) {
+                        shouldRestoreFullscreenRef.current = false;
+                        if (interval) clearInterval(interval);
+                        return true;
+                    }
+                    return false;
                 } else if (attempts >= 35) {
                     if (interval) clearInterval(interval);
                     return true;
