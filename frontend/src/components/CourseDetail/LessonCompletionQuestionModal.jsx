@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import useAxios from '../../utils/useAxios';
 import Toast from '../../views/plugin/Toast';
 import Swal from 'sweetalert2';
+import { getFullscreenElement } from '../../utils/fullscreenUtils';
 import './LessonCompletionQuestionModal.css';
 
 // ✨ PHASE 4.143: Lesson Completion Question Modal
@@ -32,19 +33,29 @@ const LessonCompletionQuestionModal = ({
     // karena <div> tidak boleh menjadi child langsung dari <html> (Warning validateDOMNesting)
     const [fullscreenTarget, setFullscreenTarget] = useState(() => {
         if (typeof document === 'undefined') return null;
-        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+        const fsEl = getFullscreenElement();
         return (fsEl && fsEl !== document.documentElement && document.body?.contains(fsEl)) ? fsEl : null;
+    });
+    const [isUnifiedFullscreen, setIsUnifiedFullscreen] = useState(() => {
+        if (typeof document === 'undefined') return false;
+        return getFullscreenElement() === document.documentElement;
     });
 
     useEffect(() => {
         const handleFullscreenChange = () => {
-            const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+            const fsEl = getFullscreenElement();
             if (fsEl && fsEl !== document.documentElement && document.body?.contains(fsEl)) {
                 setFullscreenTarget(fsEl);
+                setIsUnifiedFullscreen(false);
+            } else if (fsEl === document.documentElement) {
+                setFullscreenTarget(null);
+                setIsUnifiedFullscreen(true);
             } else {
                 setFullscreenTarget(null);
+                setIsUnifiedFullscreen(false);
             }
         };
+        handleFullscreenChange();
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
         return () => {
@@ -201,7 +212,7 @@ const LessonCompletionQuestionModal = ({
     };
 
     const modalContent = (
-        <div className={`lesson-completion-modal-overlay ${fullscreenTarget ? 'is-fullscreen' : ''}`}>
+        <div className={`lesson-completion-modal-overlay ${(fullscreenTarget || isUnifiedFullscreen) ? 'is-fullscreen' : ''} ${isUnifiedFullscreen ? 'is-unified-fullscreen' : ''}`}>
             <div className="lesson-completion-modal lesson-completion-modal-card">
                 {/* Header */}
                 <div className="lcm-header">
@@ -385,7 +396,7 @@ const LessonCompletionQuestionModal = ({
         return createPortal(modalContent, fullscreenTarget);
     }
 
-    if (typeof document !== 'undefined' && document.fullscreenElement === document.documentElement && document.body) {
+    if (isUnifiedFullscreen && typeof document !== 'undefined' && document.body) {
         return createPortal(modalContent, document.body);
     }
 
