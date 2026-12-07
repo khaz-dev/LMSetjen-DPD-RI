@@ -2248,20 +2248,25 @@ class LearningModule(models.Model):
       overflow-x: hidden;
       overflow-y: hidden;
     }}
-    body.is-fullscreen, html.is-fullscreen {{
+    html.is-fullscreen, body.is-fullscreen {{
+      width: 100% !important;
       height: 100% !important;
-      min-height: 100vh !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
       display: flex !important;
       flex-direction: column !important;
       justify-content: center !important;
       align-items: center !important;
       background-color: #ffffff !important;
-      overflow-y: auto !important;
+      overflow: hidden !important;
     }}
     body.is-fullscreen #h5p-container {{
-      margin-top: auto !important;
-      margin-bottom: auto !important;
+      flex: 0 0 auto !important;
+      margin: 0 !important;
       width: 100% !important;
+      transform-origin: center center !important;
+      transition: transform 0.12s ease-out;
     }}
     #h5p-container {{
       position: relative;
@@ -2475,13 +2480,47 @@ class LearningModule(models.Model):
         }}
       }}
 
+      function applyFullscreenFit() {{
+        try {{
+          const container = document.getElementById('h5p-container');
+          if (!container) return;
+          const isFs = document.body.classList.contains('is-fullscreen') || document.documentElement.classList.contains('is-fullscreen');
+          if (!isFs) {{
+            container.style.transform = '';
+            container.style.transformOrigin = '';
+            return;
+          }}
+          const availW = document.documentElement.clientWidth || window.innerWidth;
+          const availH = document.documentElement.clientHeight || window.innerHeight;
+          const h5pIframe = container.querySelector('.h5p-iframe') || container.querySelector('iframe');
+          const wrapper = container.querySelector('.h5p-iframe-wrapper');
+          const naturalW = container.offsetWidth || availW;
+          const naturalH = Math.max(
+            container.offsetHeight || 0,
+            wrapper ? wrapper.offsetHeight : 0,
+            h5pIframe ? h5pIframe.offsetHeight : 0
+          );
+          if (availW > 0 && availH > 0 && naturalW > 0 && naturalH > 0) {{
+            const scale = Math.min(availW / naturalW, availH / naturalH, 1);
+            container.style.transformOrigin = 'center center';
+            container.style.transform = scale < 0.999 ? 'scale(' + scale.toFixed(4) + ')' : 'none';
+          }}
+        }} catch (err) {{
+          // ignore
+        }}
+      }}
+
       if (window.ResizeObserver) {{
         const ro = new ResizeObserver(function () {{
           sendHeightToParent();
+          applyFullscreenFit();
         }});
         ro.observe(el);
       }}
-      window.addEventListener('resize', sendHeightToParent);
+      window.addEventListener('resize', function () {{
+        sendHeightToParent();
+        applyFullscreenFit();
+      }});
 
       // Sinkronisasi status fullscreen dari parent player & browser native
       function syncFullscreen(isFs) {{
@@ -2492,6 +2531,9 @@ class LearningModule(models.Model):
           document.documentElement.classList.remove('is-fullscreen');
           document.body.classList.remove('is-fullscreen');
         }}
+        applyFullscreenFit();
+        setTimeout(applyFullscreenFit, 80);
+        setTimeout(applyFullscreenFit, 250);
         if (typeof sendHeightToParent === 'function') {{
           setTimeout(sendHeightToParent, 80);
         }}
@@ -2529,12 +2571,15 @@ class LearningModule(models.Model):
 
         if (window.H5P && window.H5P.externalDispatcher) {{
           window.H5P.externalDispatcher.on('resize', function () {{
-            setTimeout(sendHeightToParent, 60);
+            setTimeout(function () {{
+              sendHeightToParent();
+              applyFullscreenFit();
+            }}, 60);
           }});
         }}
-        setTimeout(sendHeightToParent, 150);
-        setTimeout(sendHeightToParent, 500);
-        setTimeout(sendHeightToParent, 1200);
+        setTimeout(function () {{ sendHeightToParent(); applyFullscreenFit(); }}, 150);
+        setTimeout(function () {{ sendHeightToParent(); applyFullscreenFit(); }}, 500);
+        setTimeout(function () {{ sendHeightToParent(); applyFullscreenFit(); }}, 1200);
 
         if (window.H5P && window.H5P.externalDispatcher) {{
           window.H5P.externalDispatcher.on('xAPI', function (event) {{

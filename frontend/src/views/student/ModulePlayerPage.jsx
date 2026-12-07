@@ -182,6 +182,92 @@ const ModulePlayerPage = () => {
     };
   }, [isEmbedded]);
 
+  // Fit-to-screen untuk modul H5P saat fullscreen (berlaku juga untuk modul lama yang sudah terekstrak)
+  const syncH5pFullscreenFit = useCallback((isFs) => {
+    if (module?.module_type !== "h5p") return;
+    try {
+      const iframe = iframeRef.current;
+      if (!iframe) return;
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      const win = iframe.contentWindow;
+      if (!doc || !win) return;
+
+      const styleId = "h5p-fullscreen-fit-style";
+      if (!doc.getElementById(styleId) && doc.head) {
+        const styleEl = doc.createElement("style");
+        styleEl.id = styleId;
+        styleEl.innerHTML = `
+          html.is-fullscreen, body.is-fullscreen {
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            align-items: center !important;
+            background-color: #ffffff !important;
+            overflow: hidden !important;
+          }
+          body.is-fullscreen #h5p-container {
+            flex: 0 0 auto !important;
+            margin: 0 !important;
+            width: 100% !important;
+            transform-origin: center center !important;
+            transition: transform 0.12s ease-out;
+          }
+        `;
+        doc.head.appendChild(styleEl);
+      }
+
+      const applyFit = () => {
+        try {
+          const container = doc.getElementById("h5p-container");
+          if (!container) return;
+          const activeFs = doc.body.classList.contains("is-fullscreen") || doc.documentElement.classList.contains("is-fullscreen");
+          if (!activeFs) {
+            container.style.transform = "";
+            container.style.transformOrigin = "";
+            return;
+          }
+          const availW = doc.documentElement.clientWidth || win.innerWidth;
+          const availH = doc.documentElement.clientHeight || win.innerHeight;
+          const h5pIframe = container.querySelector(".h5p-iframe") || container.querySelector("iframe");
+          const wrapper = container.querySelector(".h5p-iframe-wrapper");
+          const naturalW = container.offsetWidth || availW;
+          const naturalH = Math.max(
+            container.offsetHeight || 0,
+            wrapper ? wrapper.offsetHeight : 0,
+            h5pIframe ? h5pIframe.offsetHeight : 0
+          );
+          if (availW > 0 && availH > 0 && naturalW > 0 && naturalH > 0) {
+            const scale = Math.min(availW / naturalW, availH / naturalH, 1);
+            container.style.transformOrigin = "center center";
+            container.style.transform = scale < 0.999 ? `scale(${scale.toFixed(4)})` : "none";
+          }
+        } catch (err) {}
+      };
+
+      const containerEl = doc.getElementById("h5p-container");
+      if (containerEl && !containerEl.__h5pFitObserverAttached) {
+        containerEl.__h5pFitObserverAttached = true;
+        if (typeof ResizeObserver !== "undefined") {
+          const ro = new ResizeObserver(() => applyFit());
+          ro.observe(containerEl);
+        }
+        win.addEventListener("resize", applyFit);
+      }
+
+      applyFit();
+      setTimeout(applyFit, 80);
+      setTimeout(applyFit, 250);
+      setTimeout(applyFit, 550);
+    } catch (e) {
+      // Cross-origin fallback
+    }
+  }, [module?.module_type]);
+
   // Sinkronisasi status fullscreen ke iframe konten modul (H5P/SCORM)
   useEffect(() => {
     try {
@@ -196,6 +282,7 @@ const ModulePlayerPage = () => {
             doc.body.classList.remove("is-fullscreen");
           }
         }
+        syncH5pFullscreenFit(isFullscreen);
         if (iframeRef.current.contentWindow) {
           iframeRef.current.contentWindow.postMessage({
             type: "SCORM_FULLSCREEN_CHANGE",
@@ -206,7 +293,7 @@ const ModulePlayerPage = () => {
     } catch (e) {
       // Cross-origin fallback
     }
-  }, [isFullscreen]);
+  }, [isFullscreen, syncH5pFullscreenFit]);
 
   // Fetch module detail & current progress from backend
   const fetchModuleData = useCallback(async () => {
@@ -890,8 +977,9 @@ const ModulePlayerPage = () => {
         style={{
           width: "100%",
           flexGrow: 1,
-          height: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
-          minHeight: isFullscreen ? "100vh" : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
+          flex: isFullscreen ? "1 1 0%" : undefined,
+          height: isFullscreen ? (isEmbedded ? "100%" : "calc(100vh - 52px)") : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
+          minHeight: isFullscreen ? 0 : (isEmbedded ? (module?.module_type === 'h5p' && contentHeight ? `${contentHeight}px` : "100%") : "calc(100vh - 52px)"),
           display: "block",
           overflow: "hidden",
           margin: 0,
@@ -964,6 +1052,8 @@ const ModulePlayerPage = () => {
                         `;
                         doc.head.appendChild(styleEl);
                       }
+                    } else {
+                      syncH5pFullscreenFit(Boolean(isFullscreen));
                     }
                   }
                   iframeRef.current.contentWindow?.postMessage({
