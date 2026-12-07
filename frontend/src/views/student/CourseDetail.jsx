@@ -5003,7 +5003,11 @@ function CourseDetail() {
             );
         };
 
-        const isPreTestEmbedded = flattenedCurriculumItems.some(it => it.isPreTest);
+        const prePostQuizIdStr = prePostQuiz?.quiz_id ? String(prePostQuiz.quiz_id) : null;
+        const isPreTestEmbedded = flattenedCurriculumItems.some(it =>
+            it.isPreTest ||
+            (!it.isPostTest && prePostQuizIdStr && String(it.quiz_id || '') === prePostQuizIdStr)
+        );
         const embeddedPostTestIdx = flattenedCurriculumItems.findIndex(it => it.isPostTest);
         const lastPrePostItemIdx = embeddedPostTestIdx !== -1 ? embeddedPostTestIdx - 1 : flattenedCurriculumItems.length - 1;
 
