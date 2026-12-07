@@ -112,7 +112,7 @@ function Activities() {
     const fetchData = async () => {
         try {
             const userId = UserData()?.user_id;
-            const coursesRes = await useAxios.get(`student/course-list/${userId}/`);
+            const coursesRes = await useAxios.get(`student/course-list/${userId}/?light=1`);
             const coursesData = Array.isArray(coursesRes.data) ? coursesRes.data : (coursesRes.data?.results || []);
             setCourses(coursesData);
             return { courses: coursesData };

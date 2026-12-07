@@ -92,7 +92,7 @@ function Notes() {
     const fetchEnrolledCourses = useCallback(async () => {
         if (!userData?.user_id) return;
         try {
-            const res = await useAxios.get(`student/course-list/${userData.user_id}/`);
+            const res = await useAxios.get(`student/course-list/${userData.user_id}/?light=1`);
             const courseData = Array.isArray(res.data) ? res.data : (res.data?.results || []);
             setEnrolledCourses(courseData);
         } catch (err) {

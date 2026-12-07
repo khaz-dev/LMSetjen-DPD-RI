@@ -87,8 +87,8 @@ class CourseListAPIView(generics.ListAPIView):
         platform_status="Published",
         teacher_course_status="Published",
         is_published_version=True  # [*] PHASE 4.77: Show only published copies, not drafts
-    )
-    serializer_class = api_serializer.CourseSerializer
+    ).select_related("category", "teacher", "teacher__user")
+    serializer_class = api_serializer.CourseListSerializer
     permission_classes = [AllowAny]
 
 
@@ -2702,6 +2702,55 @@ class CourseGameDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
 
 
 @method_decorator(csrf_exempt, name='dispatch')
+def _serve_binary_with_range(request, abs_file_path, content_type="application/octet-stream"):
+    """Serve a local file as binary with HTTP Range (206) support to bypass download interceptors."""
+    import os
+    import re
+    from django.http import FileResponse, StreamingHttpResponse
+
+    file_size = os.path.getsize(abs_file_path)
+    range_header = request.META.get("HTTP_RANGE", "").strip()
+    range_match = re.match(r"bytes=(\d+)-(\d*)", range_header)
+
+    if range_match:
+        first_byte = int(range_match.group(1))
+        last_byte = int(range_match.group(2)) if range_match.group(2) else file_size - 1
+        last_byte = min(last_byte, file_size - 1)
+        if first_byte >= file_size or first_byte > last_byte:
+            resp = HttpResponse(status=416)
+            resp["Content-Range"] = f"bytes */{file_size}"
+            return resp
+
+        length = last_byte - first_byte + 1
+
+        def file_chunk_iterator(path, offset, remaining, chunk_size=65536):
+            with open(path, "rb") as f:
+                f.seek(offset)
+                while remaining > 0:
+                    chunk = f.read(min(chunk_size, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+
+        resp = StreamingHttpResponse(
+            file_chunk_iterator(abs_file_path, first_byte, length),
+            status=206,
+            content_type=content_type,
+        )
+        resp["Content-Length"] = str(length)
+        resp["Content-Range"] = f"bytes {first_byte}-{last_byte}/{file_size}"
+        resp["Accept-Ranges"] = "bytes"
+        resp["Cache-Control"] = "public, max-age=3600"
+        return resp
+
+    resp = FileResponse(open(abs_file_path, "rb"), content_type=content_type)
+    resp["Content-Length"] = str(file_size)
+    resp["Accept-Ranges"] = "bytes"
+    resp["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
 class PdfDataAPIView(APIView):
     """
     Returns base64 data for PDF documents to bypass IDM (Internet Download Manager)
@@ -2729,6 +2778,9 @@ class PdfDataAPIView(APIView):
 
         if not os.path.exists(abs_file_path) or not os.path.isfile(abs_file_path):
             return Response({"success": False, "error": "Berkas PDF tidak ditemukan di server."}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.query_params.get("raw") in ("1", "true", "yes"):
+            return _serve_binary_with_range(request, abs_file_path, "application/octet-stream")
 
         try:
             with open(abs_file_path, "rb") as f:
@@ -2777,6 +2829,9 @@ class MediaDataAPIView(APIView):
 
         if not os.path.exists(abs_file_path) or not os.path.isfile(abs_file_path):
             return Response({"success": False, "error": "Berkas media tidak ditemukan di server."}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.query_params.get("raw") in ("1", "true", "yes"):
+            return _serve_binary_with_range(request, abs_file_path, "application/octet-stream")
 
         try:
             ext = os.path.splitext(abs_file_path)[1].lower()

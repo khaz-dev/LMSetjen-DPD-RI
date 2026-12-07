@@ -132,6 +132,7 @@ const LoadingFallback = () => (
 
 function App() {
     const [wishlistCount, setWishlistCount] = useState(0);
+    const [wishlistItems, setWishlistItems] = useState([]);
     const [profile, setProfile] = useState(null);
     // PHASE 4: State for multi-role support with lazy initialization from token
     const [availableRoles, setAvailableRoles] = useState(() => {
@@ -209,18 +210,31 @@ function App() {
         try {
             const userData = UserData();
             if (userData?.user_id) {
-                apiInstance.get(`student/wishlist/${userData.user_id}/`).then((res) => {
-                    setWishlistCount(res.data?.length || 0);
+                return apiInstance.get(`student/wishlist/${userData.user_id}/`).then((res) => {
+                    const data = res.data?.results || res.data || [];
+                    const items = Array.isArray(data) ? data : [];
+                    setWishlistItems(items);
+                    setWishlistCount(items.length);
+                    return items;
                 }).catch(() => {
+                    setWishlistItems([]);
                     setWishlistCount(0);
+                    return [];
                 });
             }
         } catch (error) {
+            setWishlistItems([]);
             setWishlistCount(0);
         }
+        return Promise.resolve([]);
     };
 
     useEffect(() => {
+        const isModulePlayerRoute =
+            typeof window !== "undefined" &&
+            (/^\/modules\/[^/]+\/player\/?$/.test(window.location.pathname) || window.self !== window.top);
+        if (isModulePlayerRoute) return;
+
         // ✨ PHASE 4.177: Skip if data is already loaded (prevents duplicates in React Strict Mode)
         if (profile?.id || profile?.full_name) return;
         
@@ -246,12 +260,14 @@ function App() {
                 });
             } else {
                 // Clear data for non-logged-in users
+                setWishlistItems([]);
                 setWishlistCount(0);
                 setProfile(null);
             }
         } catch (error) {
             if (process.env.NODE_ENV === "development") {
             }
+            setWishlistItems([]);
             setWishlistCount(0);
             setProfile(null);
         }
@@ -259,8 +275,8 @@ function App() {
 
     // Memoize context values to prevent unnecessary re-renders
     const wishlistContextValue = useMemo(
-        () => [wishlistCount, setWishlistCount, refreshWishlistCount],
-        [wishlistCount]
+        () => [wishlistCount, setWishlistCount, refreshWishlistCount, wishlistItems, setWishlistItems],
+        [wishlistCount, wishlistItems]
     );
 
     const profileContextValue = useMemo(
@@ -811,10 +827,13 @@ function App() {
                         </Routes>
                         </Suspense>
                     </MainWrapper>
-                    {/* ✨ PHASE 11.1: Feedback floating button visible across all pages */}
-                    <FeedbackFloatingButton />
-                    {/* ✨ Asisten AI LMS Setjen DPD RI - Avatar Manta di pojok kiri bawah */}
-                    <SiMantaAvatar />
+                    {/* ✨ PHASE 11.1: Feedback floating button & SiManta AI hidden inside module player iframes */}
+                    {!(typeof window !== "undefined" && (/^\/modules\/[^/]+\/player\/?$/.test(window.location.pathname) || window.self !== window.top)) && (
+                        <>
+                            <FeedbackFloatingButton />
+                            <SiMantaAvatar />
+                        </>
+                    )}
                         </AvatarPreviewProvider>
                 </ThemeProvider>
             </BrowserRouter>

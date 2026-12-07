@@ -2835,10 +2835,14 @@ function CourseDetail() {
             return;  // Wait for variantItem to be set
         }
 
-        // ✨ Skip regular video progress tracking if this is a SCORM, H5P, or Tugas Isian item
+        // ✨ Skip regular video progress tracking if this is a SCORM, H5P, Tugas Isian, PDF/document, or quiz item
         if (
             variantItem.item_type === 'open_assignment' ||
+            variantItem.item_type === 'quiz' ||
             variantItem.file_type === 'open_assignment' ||
+            variantItem.file_type === 'pdf' ||
+            variantItem.file_type === 'document' ||
+            variantItem.file_type === 'quiz' ||
             variantItem.learning_module ||
             variantItem.learning_module_info ||
             variantItem.file_type === 'scorm' ||
@@ -3169,11 +3173,11 @@ function CourseDetail() {
 
 
     // Fetch active certificate template config (cascading course vs system default)
+    const certTargetCourseId = course?.course?.course_id || course?.course_id;
     const fetchCertificateTemplateConfig = useCallback(async () => {
         try {
-            const targetCourseId = course?.course?.course_id || course?.course_id;
-            if (!targetCourseId) return null;
-            const endpoint = `/certificate/template-config/?course_id=${targetCourseId}&_t=${Date.now()}`;
+            if (!certTargetCourseId) return null;
+            const endpoint = `/certificate/template-config/?course_id=${certTargetCourseId}&_t=${Date.now()}`;
             const res = await apiInstance.get(endpoint);
             if (res.data) {
                 setCertTemplateConfig(res.data);
@@ -3186,15 +3190,15 @@ function CourseDetail() {
             console.error("Failed to load course certificate template config:", e);
         }
         return null;
-    }, [course]);
+    }, [certTargetCourseId]);
 
     // ✨ PHASE 4.146: Check for existing certificate and template config when course loads
     useEffect(() => {
-        if (course?.course?.course_id || course?.course_id) {
+        if (certTargetCourseId) {
             checkCertificateExists();
             fetchCertificateTemplateConfig();
         }
-    }, [course?.course?.course_id, course?.course_id, fetchCertificateTemplateConfig]);
+    }, [certTargetCourseId, fetchCertificateTemplateConfig]);
 
     // Dynamic scale calculation for responsive certificate easel
     const updateCertDisplayScale = useCallback(() => {
@@ -8032,7 +8036,9 @@ function CourseDetail() {
 
             const crsId = courseId;
 
-
+            if (!crsId || !userId) {
+                return;
+            }
 
             const res = await useAxios.get(`student/qa-reports/${crsId}/?user_id=${userId}`);
 
@@ -12555,7 +12561,7 @@ function CourseDetail() {
                                             {/* Leaderboard Tab */}
                                             <div className="tab-pane fade" id="leaderboard" role="tabpanel">
                                                 <LeaderboardTab
-                                                    courseId={course?.course?.course_id || course?.course_id || param.enrollment_id}
+                                                    courseId={course?.course?.course_id || course?.course_id || null}
                                                     enrollmentId={param.enrollment_id}
                                                     activeTab={activeTab}
                                                 />

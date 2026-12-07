@@ -36,7 +36,7 @@ function Courses() {
 
     // Fetch courses data for instructor
     const fetchCoursesData = useCallback(async () => {
-        const response = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/`);
+        const response = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/?view=dashboard`);
 
         // Handle both array and paginated response formats
         const coursesData = Array.isArray(response.data)
@@ -115,6 +115,10 @@ function Courses() {
                     (s.completion_metrics && s.completion_metrics.completed)
                 ).length;
                 totalPendingIntegrity += c.students.filter(s => s.integrity_status === 'pending_review').length;
+            } else {
+                totalPublishedStudents += (typeof c.students === "number" ? c.students : (c.students_count || 0));
+                totalGraduated += (c.graduated_count || 0);
+                totalPendingIntegrity += (c.pending_integrity_count || 0);
             }
         });
 

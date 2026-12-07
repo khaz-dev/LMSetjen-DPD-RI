@@ -315,7 +315,7 @@ function Testimonials() {
                                                                 {...getAvatarPreviewProps({
                                                                     imageUrl: authorAvatar,
                                                                     name: authorName,
-                                                                    role: authorRole || "Instruktur",
+                                                                    role: authorTitle || "Instruktur",
                                                                 })}
                                                             />
                                                         ) : (

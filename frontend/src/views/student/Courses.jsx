@@ -37,7 +37,7 @@ function Courses() {
     const fetchData = useCallback(async () => {
         const userId = UserData()?.user_id;
         if (!userId) return [];
-        const res = await useAxios.get(`student/course-list/${userId}/`);
+        const res = await useAxios.get(`student/course-list/${userId}/?view=cards`);
         const courseData = Array.isArray(res.data) ? res.data : (res.data?.results || []);
         return courseData;
     }, []);
@@ -72,7 +72,8 @@ function Courses() {
 
     // Calculate combined progress metrics for a course item
     const getCourseMetrics = useCallback((course) => {
-        const totalJP = calculateTotalJP(course.lectures || []);
+        const explicitJP = Number(course.course?.total_jam_pelatihan) || 0;
+        const totalJP = explicitJP > 0 ? explicitJP : calculateTotalJP(course.lectures || []);
         const durationObj = calculateTotalDuration(course.lectures || []);
 
         // 1. Prioritize backend-calculated completion_metrics if available
@@ -723,9 +724,9 @@ function Courses() {
 
                                                             {/* Bottom Metadata Info Chips */}
                                                             <div className="course-card-meta-chips">
-                                                                <span className="course-meta-chip" title="Durasi materi & Jam Pelajaran (JP)">
+                                                                <span className="course-meta-chip" title="Jam Pelajaran (JP)">
                                                                     <i className="fas fa-clock text-teal"></i>
-                                                                    {metrics.durationFormatted} ({metrics.totalJP} JP)
+                                                                    {metrics.totalJP} JP
                                                                 </span>
                                                                 <span className="course-meta-chip" title="Tanggal pendaftaran">
                                                                     <i className="fas fa-calendar-check text-muted"></i>

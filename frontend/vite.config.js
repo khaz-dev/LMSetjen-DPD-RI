@@ -126,16 +126,20 @@ export default defineConfig({
       'localhost',
       '127.0.0.1'
     ],
-    proxy: {
-      '/media': {
-        target: process.env.VITE_API_BASE_URL || 'http://localhost:8001',
-        changeOrigin: true,
-      },
-      '/static': {
-        target: process.env.VITE_API_BASE_URL || 'http://localhost:8001',
-        changeOrigin: true,
-      },
-    },
+    proxy: (() => {
+      const rawTarget = process.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001';
+      const proxyTarget = rawTarget.replace('://localhost:', '://127.0.0.1:');
+      return {
+        '/media': {
+          target: proxyTarget,
+          changeOrigin: true,
+        },
+        '/static': {
+          target: proxyTarget,
+          changeOrigin: true,
+        },
+      };
+    })(),
   },
 
   optimizeDeps: {

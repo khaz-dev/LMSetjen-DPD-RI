@@ -2981,6 +2981,7 @@ body:has(.landing-page-container)::after {
 .course-extra-tags {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 0.35rem;
     margin-bottom: 0.7rem;
 }

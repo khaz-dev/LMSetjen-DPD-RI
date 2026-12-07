@@ -19,6 +19,32 @@ import Toast from '../views/plugin/Toast';
 import useAxios from '../utils/useAxios';
 import './RoleIndicator.css';
 
+// Deduplicate concurrent/rapid role-notifications requests across multiple mounted RoleIndicator instances
+let roleNotifInFlight = null;
+let roleNotifCache = { data: null, ts: 0 };
+const ROLE_NOTIF_TTL_MS = 5000;
+
+const fetchSharedRoleNotifications = async (force = false) => {
+  const now = Date.now();
+  if (!force && roleNotifCache.data && (now - roleNotifCache.ts) < ROLE_NOTIF_TTL_MS) {
+    return roleNotifCache.data;
+  }
+  if (!roleNotifInFlight) {
+    roleNotifInFlight = useAxios.get('user/role-notifications/')
+      .then((res) => {
+        if (res.data?.success && res.data?.counts) {
+          roleNotifCache = { data: res.data.counts, ts: Date.now() };
+          return res.data.counts;
+        }
+        return null;
+      })
+      .finally(() => {
+        roleNotifInFlight = null;
+      });
+  }
+  return roleNotifInFlight;
+};
+
 const RoleIndicator = ({ compact = false, variant = 'light', isAdmin = false }) => {
   const navigate = useNavigate();
   const { currentRole, availableRoles, rolesLoading, fetchAvailableRoles, setCurrentRole, setAvailableRoles } = useRoles();
@@ -88,11 +114,11 @@ const RoleIndicator = ({ compact = false, variant = 'light', isAdmin = false }) 
 
   useEffect(() => {
     let isMounted = true;
-    const fetchRoleNotifCounts = async () => {
+    const fetchRoleNotifCounts = async (force = false) => {
       try {
-        const res = await useAxios.get('user/role-notifications/');
-        if (isMounted && res.data?.success && res.data?.counts) {
-          setRoleNotifCounts(res.data.counts);
+        const counts = await fetchSharedRoleNotifications(force);
+        if (isMounted && counts) {
+          setRoleNotifCounts(counts);
         }
       } catch (err) {
         // Silent fail jika belum login / unauthorized
@@ -100,10 +126,10 @@ const RoleIndicator = ({ compact = false, variant = 'light', isAdmin = false }) 
       }
     };
 
-    fetchRoleNotifCounts();
+    fetchRoleNotifCounts(false);
 
     const handleRefresh = () => {
-      fetchRoleNotifCounts();
+      fetchRoleNotifCounts(true);
     };
 
     window.addEventListener('notificationUpdated', handleRefresh);

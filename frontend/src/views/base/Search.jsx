@@ -899,12 +899,12 @@ function Search() {
                                                                 <i className="fas fa-star text-warning me-1"></i>
                                                                 <strong>{ratingValue > 0 ? ratingValue.toFixed(1) : 'Baru'}</strong>
                                                                 {ratingValue > 0 && (
-                                                                    <span className="rating-count">({c.reviews?.length || 0})</span>
+                                                                    <span className="rating-count">({c.reviews_count ?? c.reviews?.length ?? 0})</span>
                                                                 )}
                                                             </div>
                                                             <div className="card-students-stat">
                                                                 <i className="fas fa-users me-1 text-secondary"></i>
-                                                                <span>{c.students?.length || 0} Peserta</span>
+                                                                <span>{c.students_count ?? c.students?.length ?? 0} Peserta</span>
                                                             </div>
                                                         </div>
 
@@ -1083,12 +1083,12 @@ function Search() {
                                                                 <i className="fas fa-star text-warning me-1"></i>
                                                                 <strong>{ratingValue > 0 ? ratingValue.toFixed(1) : 'Baru'}</strong>
                                                                 {ratingValue > 0 && (
-                                                                    <span className="rating-count">({c.reviews?.length || 0})</span>
+                                                                    <span className="rating-count">({c.reviews_count ?? c.reviews?.length ?? 0})</span>
                                                                 )}
                                                             </div>
                                                             <div className="card-students-stat">
                                                                 <i className="fas fa-users me-1 text-secondary"></i>
-                                                                <span>{c.students?.length || 0} Peserta</span>
+                                                                <span>{c.students_count ?? c.students?.length ?? 0} Peserta</span>
                                                             </div>
                                                         </div>
 

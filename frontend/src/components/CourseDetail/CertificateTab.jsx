@@ -39,10 +39,15 @@ function CertificateTab({
     const [showLearningReportModal, setShowLearningReportModal] = useState(false);
     const certificateRef = useRef();
 
+    const targetCourseId = course?.course?.course_id || course?.course_id;
+    const onTemplateConfigLoadedRef = useRef(onTemplateConfigLoaded);
+    useEffect(() => {
+        onTemplateConfigLoadedRef.current = onTemplateConfigLoaded;
+    }, [onTemplateConfigLoaded]);
+
     // Fetch active certificate template config (cascading course vs system default)
     const fetchTemplateConfig = async () => {
         try {
-            const targetCourseId = course?.course?.course_id || course?.course_id;
             const cacheBuster = `_t=${Date.now()}`;
             const endpoint = targetCourseId
                 ? `/certificate/template-config/?course_id=${targetCourseId}&${cacheBuster}`
@@ -50,8 +55,8 @@ function CertificateTab({
             const res = await apiInstance.get(endpoint);
             if (res.data) {
                 setTemplateConfig(res.data);
-                if (onTemplateConfigLoaded) {
-                    onTemplateConfigLoaded(res.data);
+                if (onTemplateConfigLoadedRef.current) {
+                    onTemplateConfigLoadedRef.current(res.data);
                 }
                 return res.data;
             }
@@ -62,8 +67,10 @@ function CertificateTab({
     };
 
     useEffect(() => {
-        fetchTemplateConfig();
-    }, [course, onTemplateConfigLoaded]);
+        if (targetCourseId) {
+            fetchTemplateConfig();
+        }
+    }, [targetCourseId]);
 
     // Use WebP with PNG fallback for better performance
     const certificateBackground = certificateBackgroundWebP || certificateBackgroundPNG;

@@ -279,22 +279,29 @@ const NonVideoMediaViewer = forwardRef(({
         setAudioLoading(true);
         setAudioError(null);
 
-        apiInstance.get(`course/media-data/?file_url=${encodeURIComponent(fileUrl)}`)
+        // ⭐ IDM BYPASS FOR AUDIO (Binary Blob without Base64 +33% bloat):
+        apiInstance.get(`course/media-data/?file_url=${encodeURIComponent(fileUrl)}&raw=1`, {
+            responseType: 'blob'
+        })
             .then((res) => {
                 if (!isMounted) return;
-                if (res.data?.success && res.data?.data) {
-                    const binaryString = atob(res.data.data);
-                    const bytes = new Uint8Array(binaryString.length);
-                    for (let i = 0; i < binaryString.length; i++) {
-                        bytes[i] = binaryString.charCodeAt(i);
-                    }
-                    const mimeType = res.data.mime_type || 'audio/mpeg';
-                    const blob = new Blob([bytes], { type: mimeType });
+                if (res.data) {
+                    const ext = (fileUrl.split('?')[0].split('.').pop() || '').toLowerCase();
+                    const mimeMap = {
+                        mp3: 'audio/mpeg',
+                        wav: 'audio/wav',
+                        ogg: 'audio/ogg',
+                        m4a: 'audio/mp4',
+                        aac: 'audio/aac',
+                        flac: 'audio/flac',
+                    };
+                    const mimeType = mimeMap[ext] || res.data.type || 'audio/mpeg';
+                    const blob = new Blob([res.data], { type: mimeType });
                     createdUrl = URL.createObjectURL(blob);
                     setAudioBlobUrl(createdUrl);
                     setAudioLoading(false);
                 } else {
-                    throw new Error(res.data?.error || "Gagal memproses data audio.");
+                    throw new Error("Gagal memproses data audio.");
                 }
             })
             .catch((err) => {

@@ -323,7 +323,7 @@ function Testimonials() {
                                                                 {...getAvatarPreviewProps({
                                                                     imageUrl: authorAvatar,
                                                                     name: authorName,
-                                                                    role: authorRole || "Peserta",
+                                                                    role: authorTitle || "Peserta",
                                                                 })}
                                                             />
                                                         ) : (

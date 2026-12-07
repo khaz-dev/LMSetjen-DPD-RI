@@ -17,6 +17,7 @@ const ScormPlayer = ({
   curriculumNav
 }) => {
   const [loading, setLoading] = useState(true);
+  const [iframeKey, setIframeKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(() => isDocumentFullscreen());
   const [contentHeight, setContentHeight] = useState(null);
   const [lessonStatus, setLessonStatus] = useState(variantItem?.is_completed ? "completed" : "incomplete");
@@ -354,10 +355,8 @@ const ScormPlayer = ({
   }, []);
 
   const handleRefresh = () => {
-    if (iframeRef.current) {
-      setLoading(true);
-      iframeRef.current.src = playerSrc;
-    }
+    setLoading(true);
+    setIframeKey((prev) => prev + 1);
   };
 
   // Listen for SCORM status updates posted from inner ModulePlayerPage iframe
@@ -633,6 +632,7 @@ const ScormPlayer = ({
 
         {playerSrc ? (
           <iframe
+            key={iframeKey}
             ref={iframeRef}
             src={playerSrc}
             title={variantItem?.title || "E-Learning Player"}

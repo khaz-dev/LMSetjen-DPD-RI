@@ -102,20 +102,22 @@ const CourseCard = ({ course, _index, viewMode = "grid" }) => {
     const studentsCount = enrolledStudents.length || (typeof course.students === "number" ? course.students : (course.students_count || 0));
 
     const completedStudentsCount = useMemo(() => {
+        if (typeof course.graduated_count === "number") return course.graduated_count;
         if (!enrolledStudents.length) return 0;
         return enrolledStudents.filter(s =>
             Boolean(s.certificate) ||
             s.completion_percentage === 100 ||
             (s.completion_metrics && s.completion_metrics.completed)
         ).length;
-    }, [enrolledStudents]);
+    }, [course.graduated_count, enrolledStudents]);
 
     const completionRate = studentsCount > 0 ? Math.round((completedStudentsCount / studentsCount) * 100) : 0;
 
     const pendingIntegrityCount = useMemo(() => {
+        if (typeof course.pending_integrity_count === "number") return course.pending_integrity_count;
         if (!enrolledStudents.length) return 0;
         return enrolledStudents.filter(s => s.integrity_status === 'pending_review').length;
-    }, [enrolledStudents]);
+    }, [course.pending_integrity_count, enrolledStudents]);
 
     // Calculate Monev Health Indicator consistent with Setjen DPD RI standards
     const monevHealth = useMemo(() => {

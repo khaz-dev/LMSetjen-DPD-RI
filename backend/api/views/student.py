@@ -145,6 +145,13 @@ class StudentCourseListAPIView(generics.ListAPIView):
     permission_classes = [IsAuthenticated, IsOwnerOrStaff]
     authentication_classes = [JWTAuthentication]
 
+    def get_serializer_class(self):
+        if self.request.query_params.get('light') in ('1', 'true', 'yes'):
+            return api_serializer.CompactEnrolledCourseSerializer
+        if self.request.query_params.get('view') == 'cards':
+            return api_serializer.StudentEnrolledCourseCardSerializer
+        return api_serializer.EnrolledCourseSerializer
+
     def get_queryset(self):
         user_id = self.kwargs.get('user_id')
         if not user_id:
@@ -157,6 +164,11 @@ class StudentCourseListAPIView(generics.ListAPIView):
                 user=user,
                 course__platform_status='Published'
                 # [*] PHASE 4.71: Removed is_published_version filter
+            ).select_related(
+                'course',
+                'course__category',
+                'course__teacher',
+                'course__teacher__user',
             )
         except User.DoesNotExist:
             return api_models.EnrolledCourse.objects.none()
@@ -1220,7 +1232,12 @@ class StudentWishListListCreateAPIView(generics.ListCreateAPIView):
         
         try:
             user = User.objects.get(id=user_id)
-            return api_models.Wishlist.objects.filter(user=user)
+            return api_models.Wishlist.objects.filter(user=user).select_related(
+                "course",
+                "course__category",
+                "course__teacher",
+                "course__teacher__user",
+            )
         except User.DoesNotExist:
             return api_models.Wishlist.objects.none()
     
@@ -4542,7 +4559,7 @@ class StudentActivityListAPIView(generics.ListAPIView):
                 Q(quiz__title__icontains=search)
             )
         
-        return queryset.order_by('-activity_date')
+        return queryset.select_related('course', 'lesson', 'quiz').order_by('-activity_date')
 
 
 

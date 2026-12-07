@@ -515,7 +515,7 @@ function Forum() {
     const fetchEnrolledCourses = useCallback(async () => {
         if (!userData?.user_id) return;
         try {
-            const res = await useAxios.get(`student/course-list/${userData.user_id}/`);
+            const res = await useAxios.get(`student/course-list/${userData.user_id}/?light=1`);
             setEnrolledCourses(extractList(res.data));
         } catch (err) {
             console.error("Error fetching enrolled courses:", err);

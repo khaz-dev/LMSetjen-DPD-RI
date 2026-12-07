@@ -2342,6 +2342,316 @@ class CourseSerializer(serializers.ModelSerializer):
     def get_approved_by_detail(self, obj):
         return get_approver_detail_for_course(obj)
 
+class CompactCategorySerializer(serializers.ModelSerializer):
+    """Lightweight category serializer for course list and wishlist cards."""
+    class Meta:
+        model = api_models.Category
+        fields = ["id", "title", "slug"]
+
+
+class CompactTeacherSerializer(serializers.ModelSerializer):
+    """Lightweight teacher serializer for course list and wishlist cards."""
+    image = serializers.FileField(required=False, allow_null=True)
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = api_models.Teacher
+        fields = ["id", "user_id", "image", "full_name"]
+
+    def get_full_name(self, obj):
+        if obj.user and obj.user.full_name:
+            return obj.user.full_name
+        return obj.full_name or ""
+
+
+class CourseListSerializer(serializers.ModelSerializer):
+    """
+    Lightweight course serializer for public catalog (course-list) and wishlist.
+    Avoids deep nesting (students, curriculum, lectures, quizzes, completed_lesson,
+    reviews) and N+1 queries while preserving all fields needed by catalog cards.
+    """
+    category = CompactCategorySerializer(read_only=True)
+    teacher = CompactTeacherSerializer(read_only=True)
+    students_count = serializers.SerializerMethodField()
+    reviews_count = serializers.SerializerMethodField()
+    lectures_count = serializers.SerializerMethodField()
+    games_count = serializers.SerializerMethodField()
+    average_rating = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
+    total_jam_pelatihan = serializers.SerializerMethodField()
+
+    class Meta:
+        model = api_models.Course
+        fields = [
+            "id", "course_id", "slug", "title", "image", "level",
+            "course_type", "featured", "date", "platform_status",
+            "teacher_course_status", "category", "teacher",
+            "students_count", "reviews_count", "lectures_count",
+            "games_count", "average_rating", "rating_count",
+            "total_jam_pelatihan",
+        ]
+
+    def get_students_count(self, obj):
+        return obj.students().count()
+
+    def get_reviews_count(self, obj):
+        return obj.rating_count()
+
+    def get_rating_count(self, obj):
+        return obj.rating_count()
+
+    def get_average_rating(self, obj):
+        return obj.average_rating()
+
+    def get_lectures_count(self, obj):
+        return api_models.VariantItem.objects.filter(
+            variant__course=obj
+        ).exclude(item_type="quiz").count()
+
+    def get_games_count(self, obj):
+        return obj.games.filter(is_active=True).count()
+
+    def get_total_jam_pelatihan(self, obj):
+        explicit_jp = getattr(obj, "total_jam_pelatihan", None)
+        if explicit_jp is not None and int(explicit_jp) > 0:
+            return int(explicit_jp)
+
+        import math
+        durations = api_models.VariantItem.objects.filter(
+            variant__course=obj
+        ).values_list("duration", flat=True)
+        total_seconds = sum(
+            int(d.total_seconds()) for d in durations if d is not None
+        )
+        if total_seconds > 0:
+            return math.ceil(total_seconds / 2700)
+        return 1
+
+
+class TeacherCourseDashboardSerializer(CourseListSerializer):
+    """
+    Lightweight course serializer for instructor dashboard (/instructor/dashboard/)
+    and instructor courses (/instructor/courses/).
+    Extends CourseListSerializer with lightweight lectures (duration only),
+    curriculum_summary, qa_count, and Monev student counts while omitting nested
+    quizzes, full students arrays, and completed_lesson.
+    """
+    lectures = serializers.SerializerMethodField()
+    graduated_count = serializers.SerializerMethodField()
+    pending_integrity_count = serializers.SerializerMethodField()
+    qa_count = serializers.SerializerMethodField()
+    curriculum_summary = serializers.SerializerMethodField()
+
+    class Meta(CourseListSerializer.Meta):
+        fields = CourseListSerializer.Meta.fields + [
+            "is_published_version",
+            "lectures",
+            "graduated_count",
+            "pending_integrity_count",
+            "qa_count",
+            "curriculum_summary",
+        ]
+
+    def get_lectures(self, obj):
+        items = api_models.VariantItem.objects.filter(
+            variant__course=obj
+        ).exclude(item_type="quiz").values("id", "duration")
+        result = []
+        for item in items:
+            dur = item["duration"]
+            if dur is not None:
+                total_seconds = int(dur.total_seconds())
+                minutes, seconds = divmod(total_seconds, 60)
+                content_dur = f"{minutes}m {seconds}s"
+            else:
+                content_dur = "0m 0s"
+            result.append({
+                "id": item["id"],
+                "duration": str(dur) if dur is not None else None,
+                "content_duration": content_dur,
+            })
+        return result
+
+    def get_graduated_count(self, obj):
+        enrollments = obj.students()
+        count = 0
+        for e in enrollments:
+            has_cert = api_models.Certificate.objects.filter(
+                course_id=e.course_id, user_id=e.user_id
+            ).exists()
+            if has_cert or e.completion_percentage() == 100:
+                count += 1
+        return count
+
+    def get_pending_integrity_count(self, obj):
+        return obj.students().filter(integrity_status="pending_review").count()
+
+    def get_qa_count(self, obj):
+        if not obj.is_published_version:
+            published_copy = obj.published_copies.filter(is_published_version=True).first()
+            if published_copy:
+                return api_models.Question_Answer.objects.filter(course=published_copy).count()
+        return api_models.Question_Answer.objects.filter(course=obj).count()
+
+    def get_curriculum_summary(self, obj):
+        sections_count = obj.curriculum.count()
+        lessons_count = api_models.VariantItem.objects.filter(variant__course=obj).exclude(item_type="quiz").count()
+        curriculum_quizzes_count = api_models.VariantItem.objects.filter(variant__course=obj, item_type="quiz").count()
+        if curriculum_quizzes_count == 0:
+            curriculum_quizzes_count = obj.quizzes.filter(quiz_type="quiz").count()
+        return {
+            "sections_count": sections_count,
+            "lessons_count": lessons_count,
+            "quizzes_count": curriculum_quizzes_count,
+        }
+
+
+class CompactCourseSummarySerializer(serializers.ModelSerializer):
+    """Minimal course identity serializer for filter dropdowns."""
+    class Meta:
+        model = api_models.Course
+        fields = ["id", "course_id", "slug", "title"]
+
+
+class CompactEnrolledCourseSerializer(serializers.ModelSerializer):
+    """Lightweight enrollment serializer for filter dropdowns (no nested quizzes/completions)."""
+    course = CompactCourseSummarySerializer(read_only=True)
+
+    class Meta:
+        model = api_models.EnrolledCourse
+        fields = ["id", "enrollment_id", "date", "course"]
+
+
+class StudentEnrolledCourseCardSerializer(serializers.ModelSerializer):
+    """
+    Lightweight enrollment serializer for student course cards (/student/courses/).
+    Includes completion_metrics, lightweight course metadata, duration/JP, note count,
+    and certificate status without heavy nested quizzes (questions/choices) or completed_lesson objects.
+    """
+    course = serializers.SerializerMethodField()
+    lectures = serializers.SerializerMethodField()
+    completed_lesson = serializers.SerializerMethodField()
+    note = serializers.SerializerMethodField()
+    certificate = serializers.SerializerMethodField()
+    completion_percentage = serializers.SerializerMethodField()
+    completion_metrics = serializers.SerializerMethodField()
+
+    class Meta:
+        model = api_models.EnrolledCourse
+        fields = [
+            "id", "enrollment_id", "date", "course", "lectures",
+            "completed_lesson", "note", "certificate",
+            "completion_percentage", "completion_metrics",
+        ]
+
+    def get_course(self, obj):
+        import math
+        course = obj.course
+        explicit_jp = getattr(course, "total_jam_pelatihan", None)
+        if explicit_jp is not None and int(explicit_jp) > 0:
+            total_jp = int(explicit_jp)
+        else:
+            durations = api_models.VariantItem.objects.filter(
+                variant__course=course
+            ).values_list("duration", flat=True)
+            total_seconds = sum(int(d.total_seconds()) for d in durations if d is not None)
+            total_jp = math.ceil(total_seconds / 2700) if total_seconds > 0 else 0
+
+        category_data = None
+        if course.category:
+            category_data = {
+                "id": course.category.id,
+                "title": course.category.title,
+                "slug": course.category.slug,
+            }
+
+        teacher_data = None
+        if course.teacher:
+            teacher_full_name = (
+                course.teacher.user.full_name
+                if getattr(course.teacher, "user", None) and course.teacher.user.full_name
+                else (course.teacher.full_name or "")
+            )
+            teacher_data = {
+                "id": course.teacher.id,
+                "user_id": course.teacher.user_id,
+                "full_name": teacher_full_name,
+                "image": course.teacher.image.url if course.teacher.image else None,
+            }
+
+        return {
+            "id": course.id,
+            "course_id": course.course_id,
+            "slug": course.slug,
+            "title": course.title,
+            "image": course.image,
+            "level": course.level,
+            "course_type": course.course_type,
+            "total_jam_pelatihan": total_jp,
+            "category": category_data,
+            "teacher": teacher_data,
+        }
+
+    def get_lectures(self, obj):
+        items = api_models.VariantItem.objects.filter(
+            variant__course=obj.course
+        ).exclude(item_type="quiz").values("id", "variant_item_id", "duration")
+        result = []
+        for item in items:
+            dur = item["duration"]
+            if dur is not None:
+                total_seconds = int(dur.total_seconds())
+                minutes, seconds = divmod(total_seconds, 60)
+                content_dur = f"{minutes}m {seconds}s"
+            else:
+                content_dur = "0m 0s"
+            result.append({
+                "id": item["id"],
+                "variant_item_id": item["variant_item_id"],
+                "duration": str(dur) if dur is not None else None,
+                "content_duration": content_dur,
+            })
+        return result
+
+    def get_completed_lesson(self, obj):
+        return list(
+            api_models.CompletedLesson.objects.filter(
+                user=obj.user, course=obj.course
+            ).values("id", "variant_item_id")
+        )
+
+    def get_note(self, obj):
+        return list(
+            api_models.Note.objects.filter(
+                user=obj.user, course=obj.course
+            ).values("id")
+        )
+
+    def get_certificate(self, obj):
+        try:
+            certificate = api_models.Certificate.objects.filter(
+                course=obj.course,
+                user=obj.user,
+            ).first()
+            if certificate:
+                return {
+                    "id": certificate.id,
+                    "certificate_id": certificate.certificate_id,
+                    "created_at": certificate.created_at,
+                    "date": certificate.date,
+                    "is_valid": certificate.is_valid,
+                }
+            return None
+        except Exception:
+            return None
+
+    def get_completion_percentage(self, obj):
+        return obj.completion_percentage()
+
+    def get_completion_metrics(self, obj):
+        return obj.completion_metrics()
+
+
 class CourseEditSerializer(serializers.ModelSerializer):
     """
     Simplified course serializer for editing operations to avoid circular references
@@ -2562,19 +2872,12 @@ class CourseEditSerializer(serializers.ModelSerializer):
         return representation
 
 class WishlistSerializer(serializers.ModelSerializer):
-    course = CourseSerializer()
+    course = CourseListSerializer(read_only=True)
 
     class Meta:
-        fields = '__all__'
+        fields = ['id', 'user', 'course']
         model = api_models.Wishlist
-
-    def __init__(self, *args, **kwargs):
-        super(WishlistSerializer, self).__init__(*args, **kwargs)
-        request = self.context.get("request")
-        if request and request.method == "POST":
-            self.Meta.depth = 0
-        else:
-            self.Meta.depth = 3
+        depth = 0
 
 class StudentSummarySerializer(serializers.Serializer):
     total_courses = serializers.IntegerField(default=0)

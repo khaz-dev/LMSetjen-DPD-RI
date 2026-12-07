@@ -37,7 +37,7 @@ function Dashboard() {
 
         const promises = await Promise.all([
             useAxios.get(`student/summary/${userId}/?t=${Date.now()}`).then((res) => res.data[0] || {}),
-            useAxios.get(`student/course-list/${userId}/?t=${Date.now()}`).then((res) => {
+            useAxios.get(`student/course-list/${userId}/?view=cards&t=${Date.now()}`).then((res) => {
                 return Array.isArray(res.data) ? res.data : (res.data?.results || []);
             })
         ]);

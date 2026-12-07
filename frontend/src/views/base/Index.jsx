@@ -28,7 +28,6 @@ function Index() {
     const [featuredCourses, setFeaturedCourses] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isStatsLoading, setIsStatsLoading] = useState(true);
-    const [wishlistItems, setWishlistItems] = useState([]);
     const [activeSection, setActiveSection] = useState(0);
     const [showSectionLabel, setShowSectionLabel] = useState(false);
     const [stats, setStats] = useState({
@@ -45,7 +44,7 @@ function Index() {
         total_categories: 0,
         timestamp: null,
     });
-    const [wishlistCount, setWishlistCount, refreshWishlistCount] = useContext(WishlistContext);
+    const [wishlistCount, setWishlistCount, refreshWishlistCount, wishlistItems = []] = useContext(WishlistContext);
 
     // ✨ PHASE 4.177: Fetch guard to prevent duplicate API calls in React Strict Mode
     const hasFetchedRef = useRef(false);
@@ -132,25 +131,8 @@ function Index() {
         }
     }, []);
 
-    // Fetch wishlist items
-    const fetchWishlistItems = useCallback(async () => {
-        if (!userId) return;
-        try {
-            const response = await apiInstance.get(`student/wishlist/${userId}/`);
-            // Handle both paginated and non-paginated responses
-            const wishlistData = response.data?.results || response.data || [];
-            // Ensure wishlistData is an array
-            const wishlistArray = Array.isArray(wishlistData) ? wishlistData : [];
-            setWishlistItems(wishlistArray);
-        } catch (error) {
-            // Set empty array on error to prevent .some() errors
-            setWishlistItems([]);
-        }
-    }, [userId]);
-
-    // Check if course is in wishlist
+    // Check if course is in wishlist (uses shared WishlistContext to avoid duplicate API call)
     const isCourseInWishlist = (courseId) => {
-        // Ensure wishlistItems is an array before calling .some()
         const items = Array.isArray(wishlistItems) ? wishlistItems : [];
         return items.some(item => item.course?.id === courseId);
     };
@@ -169,11 +151,6 @@ function Index() {
         // Fetch data
         fetchData();
         fetchStatistics();
-
-        // Fetch wishlist items if user is logged in
-        if (userId && !isAdminOrTeacher) {
-            fetchWishlistItems();
-        }
     }, [userId, isAdminOrTeacher, courses?.length]);
 
     const addToWishlist = useCallback(async (courseId) => {
@@ -205,16 +182,15 @@ function Index() {
                 title: response.data.message || "Daftar kursus yang ingin dipelajari berhasil diperbarui",
             });
 
-            // Refresh wishlist data
-            await fetchWishlistItems();
-            refreshWishlistCount();
+            // Refresh shared wishlist data (updates both count and items in 1 request)
+            await refreshWishlistCount();
         } catch (error) {
             Toast().fire({
                 icon: "error",
                 title: "Terjadi kesalahan. Silakan coba lagi.",
             });
         }
-    }, [userId, isAdminOrTeacher, refreshWishlistCount, fetchWishlistItems]);
+    }, [userId, isAdminOrTeacher, refreshWishlistCount]);
 
     // ✨ PHASE 4.77+: Calculate total JP (Jam Pelajaran) from course lectures
     // 1 JP = 45 seconds, so JP = Math.ceil(totalSeconds / 2700)
@@ -1364,11 +1340,11 @@ function Index() {
                                     featuredCourses.slice(0, 6).map((course, index) => {
                                         const theme = getCategoryTheme(course.category?.title, course.category?.slug, index);
                                         const totalJP = calculateCourseJP(course);
-                                        const studentCount = Number(course.students?.length) || 0;
-                                        const reviewCount = Number(course.reviews?.length) || Number(course.rating_count) || 0;
+                                        const studentCount = Number(course.students_count ?? course.students?.length) || 0;
+                                        const reviewCount = Number(course.reviews_count ?? course.reviews?.length ?? course.rating_count) || 0;
                                         const ratingVal = course.average_rating ? Number(course.average_rating).toFixed(1) : (reviewCount > 0 ? "5.0" : null);
-                                        const lectureCount = Number(course.lectures?.length) || 0;
-                                        const gameCount = Number(course.games?.length) || 0;
+                                        const lectureCount = Number(course.lectures_count ?? course.lectures?.length) || 0;
+                                        const gameCount = Number(course.games_count ?? course.games?.length) || 0;
 
                                         // Kolom proporsional setengah lebar (col-xl-3 / col-lg-4 / col-md-6)
                                         const colClass = "col-xl-3 col-lg-4 col-md-6 col-12 d-flex justify-content-center";

@@ -341,6 +341,11 @@ class TeacherCourseListAPIView(generics.ListAPIView):
     authentication_classes = [JWTAuthentication]
     pagination_class = None  # [*] PHASE 4 - Disable pagination for direct array response
 
+    def get_serializer_class(self):
+        if self.request.query_params.get('view') == 'dashboard':
+            return api_serializer.TeacherCourseDashboardSerializer
+        return api_serializer.CourseSerializer
+
     def get_queryset(self):
         teacher_id = self.kwargs['teacher_id']
         
@@ -358,7 +363,7 @@ class TeacherCourseListAPIView(generics.ListAPIView):
                 teacher=teacher,
                 is_published_version=False,  # Only drafts
                 parent_course__isnull=True   # Only original courses (not revisions)
-            ).order_by('-date')
+            ).select_related('category', 'teacher', 'teacher__user').order_by('-date')
         except api_models.Teacher.DoesNotExist:
             return api_models.Course.objects.none()
 

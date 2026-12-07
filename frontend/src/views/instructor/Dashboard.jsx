@@ -31,38 +31,26 @@ function Dashboard() {
             coursesResponse,
             studentsResponse,
             reviewsResponse,
-            notificationsResponse,
-            ordersResponse,
-            questionsResponse,
             bestCoursesResponse
         ] = await Promise.all([
             useAxios.get(`teacher/summary/${teacherId}/`),
-            useAxios.get(`teacher/course-lists/${teacherId}/`),
+            useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard`),
             useAxios.get(`teacher/student-lists/${teacherId}/`),
             useAxios.get(`teacher/review-lists/${teacherId}/`),
-            useAxios.get(`teacher/noti-list/${teacherId}/`),
-            useAxios.get(`teacher/course-order-list/${teacherId}/`),
-            useAxios.get(`teacher/question-answer-list/${teacherId}/`),
             useAxios.get(`teacher/best-course-earning/${teacherId}/`)
         ]);
 
         // Normalize responses to arrays (handle both array and paginated responses)
         const coursesData = Array.isArray(coursesResponse.data) ? coursesResponse.data : (coursesResponse.data?.results || []);
         const reviewsData = Array.isArray(reviewsResponse.data) ? reviewsResponse.data : (reviewsResponse.data?.results || []);
-        const notificationsData = Array.isArray(notificationsResponse.data) ? notificationsResponse.data : (notificationsResponse.data?.results || []);
-        const ordersData = Array.isArray(ordersResponse.data) ? ordersResponse.data : (ordersResponse.data?.results || []);
-        const questionsData = Array.isArray(questionsResponse.data) ? questionsResponse.data : (questionsResponse.data?.results || []);
-        const bestCoursesData = Array.isArray(bestCoursesResponse.data) ? bestCoursesResponse.data : (bestCoursesResponse.data?.results || []);
         const studentsData = Array.isArray(studentsResponse.data) ? studentsResponse.data : (studentsResponse.data?.results || []);
+        const bestCoursesData = Array.isArray(bestCoursesResponse.data) ? bestCoursesResponse.data : (bestCoursesResponse.data?.results || []);
 
         return {
             stats: statsResponse.data[0] || {},
             courses: coursesData,
             students: studentsData,
             reviews: reviewsData,
-            notifications: notificationsData,
-            orders: ordersData,
-            questions: questionsData,
             bestCourses: bestCoursesData
         };
     }, []);
@@ -79,9 +67,6 @@ function Dashboard() {
     const courses = dashboardData?.courses || [];
     const students = dashboardData?.students || [];
     const reviews = dashboardData?.reviews || [];
-    const notifications = dashboardData?.notifications || [];
-    const orders = dashboardData?.orders || [];
-    const questions = dashboardData?.questions || [];
     const bestCourses = dashboardData?.bestCourses || [];
 
     // Helper function to clean and format image URLs
@@ -459,7 +444,7 @@ function Dashboard() {
                                                                 <div className="performance-item-tags">
                                                                     <span className="metric-chip">
                                                                         <i className="fas fa-users text-primary"></i>
-                                                                        {course.students?.length || 0} peserta
+                                                                        {course.students_count ?? course.students?.length ?? 0} peserta
                                                                     </span>
                                                                     <span className="metric-chip">
                                                                         <i className="fas fa-star text-warning"></i>
@@ -467,7 +452,7 @@ function Dashboard() {
                                                                     </span>
                                                                     <span className="metric-chip">
                                                                         <i className="fas fa-clock text-info"></i>
-                                                                        {calculateTotalJP(course.lectures)} JP
+                                                                        {course.total_jam_pelatihan > 0 ? course.total_jam_pelatihan : calculateTotalJP(course.lectures)} JP
                                                                     </span>
                                                                 </div>
                                                             </div>

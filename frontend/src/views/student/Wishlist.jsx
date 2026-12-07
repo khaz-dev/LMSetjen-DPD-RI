@@ -523,7 +523,7 @@ function Wishlist() {
                                             {filteredWishlist.map((w, index) => {
                                                 const course = w.course || {};
                                                 const levelBadge = getLevelBadge(course.level);
-                                                const courseJP = calculateTotalJP(course.lectures);
+                                                const courseJP = course.total_jam_pelatihan || calculateTotalJP(course.lectures);
                                                 const isRemoving = removingId === course.id;
 
                                                 return (
@@ -620,12 +620,12 @@ function Wishlist() {
                                                                         {Number(course.average_rating || 0).toFixed(1)}
                                                                     </span>
                                                                     <span className="rating-count">
-                                                                        ({course.reviews?.length || 0})
+                                                                        ({course.reviews_count ?? course.reviews?.length ?? 0})
                                                                     </span>
                                                                 </div>
                                                                 <div className="wishlist-students-wrap">
                                                                     <i className="fas fa-users text-teal"></i>
-                                                                    <span>{course.students?.length || 0} peserta</span>
+                                                                    <span>{course.students_count ?? course.students?.length ?? 0} peserta</span>
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -652,7 +652,7 @@ function Wishlist() {
                                             {filteredWishlist.map((w, index) => {
                                                 const course = w.course || {};
                                                 const levelBadge = getLevelBadge(course.level);
-                                                const courseJP = calculateTotalJP(course.lectures);
+                                                const courseJP = course.total_jam_pelatihan || calculateTotalJP(course.lectures);
                                                 const isRemoving = removingId === course.id;
 
                                                 return (
@@ -710,12 +710,12 @@ function Wishlist() {
                                                                 <span className="meta-dot">•</span>
                                                                 <span className="meta-item">
                                                                     <i className="fas fa-star text-warning me-1"></i>
-                                                                    <strong>{Number(course.average_rating || 0).toFixed(1)}</strong> ({course.reviews?.length || 0} ulasan)
+                                                                    <strong>{Number(course.average_rating || 0).toFixed(1)}</strong> ({course.reviews_count ?? course.reviews?.length ?? 0} ulasan)
                                                                 </span>
                                                                 <span className="meta-dot">•</span>
                                                                 <span className="meta-item">
                                                                     <i className="fas fa-users text-teal me-1"></i>
-                                                                    {course.students?.length || 0} peserta
+                                                                    {course.students_count ?? course.students?.length ?? 0} peserta
                                                                 </span>
                                                             </div>
                                                         </div>

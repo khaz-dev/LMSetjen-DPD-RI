@@ -347,35 +347,29 @@ const PdfRenderer = ({
             return;
         }
 
-        // ⭐ IDM BYPASS: Fetch via API endpoint as JSON with base64 data.
-        // This completely prevents Internet Download Manager (IDM) browser extension
-        // and Chrome download interceptors from blocking or grabbing the PDF file.
-        apiInstance.get(`course/pdf-data/?file_url=${encodeURIComponent(fileUrl)}`)
-            .then((res) => {
-                if (!isMounted) return;
-                if (res.data?.success && res.data?.data) {
-                    const binaryString = atob(res.data.data);
-                    const bytes = new Uint8Array(binaryString.length);
-                    for (let i = 0; i < binaryString.length; i++) {
-                        bytes[i] = binaryString.charCodeAt(i);
+        // ⭐ IDM BYPASS + RANGE STREAMING: Stream binary via API endpoint (?raw=1)
+        // with application/octet-stream + HTTP Range requests so IDM never intercepts it
+        // and pdf.js only fetches the chunks needed for the visible page.
+        const baseUrl = (apiInstance.defaults.baseURL || '').replace(/\/$/, '');
+        const rawStreamUrl = `${baseUrl}/course/pdf-data/?file_url=${encodeURIComponent(fileUrl)}&raw=1`;
+
+        activeLoadingTask = pdfjsLib.getDocument({
+            url: rawStreamUrl,
+            rangeChunkSize: 65536,
+            disableAutoFetch: true,
+            disableStream: false,
+            withCredentials: false
+        });
+
+        activeLoadingTask.promise
+            .then((doc) => {
+                if (isMounted) {
+                    setPdfDoc(doc);
+                    setNumPages(doc.numPages);
+                    setLoading(false);
+                    if (typeof onDocLoaded === 'function') {
+                        onDocLoaded({ numPages: doc.numPages });
                     }
-
-                    activeLoadingTask = pdfjsLib.getDocument({
-                        data: bytes
-                    });
-
-                    return activeLoadingTask.promise.then((doc) => {
-                        if (isMounted) {
-                            setPdfDoc(doc);
-                            setNumPages(doc.numPages);
-                            setLoading(false);
-                            if (typeof onDocLoaded === 'function') {
-                                onDocLoaded({ numPages: doc.numPages });
-                            }
-                        }
-                    });
-                } else {
-                    throw new Error(res.data?.error || "Gagal memproses berkas PDF.");
                 }
             })
             .catch((err) => {

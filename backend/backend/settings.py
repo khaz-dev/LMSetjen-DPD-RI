@@ -407,6 +407,7 @@ CORS_ALLOW_HEADERS = [
     'content-type',
     'dnt',
     'origin',
+    'range',
     'user-agent',
     'x-csrftoken',
     'x-requested-with',
@@ -422,9 +423,12 @@ CORS_ALLOW_METHODS = [
 ]
 
 CORS_EXPOSE_HEADERS = [
+    'accept-ranges',
+    'authorization',
+    'content-length',
+    'content-range',
     'content-type',
     'x-csrftoken',
-    'authorization',
 ]
 
 # CSRF Configuration - Trust staging and production domains
