@@ -3,7 +3,7 @@ import useAxios from "../../../utils/useAxios";
 import Toast from "../../plugin/Toast";
 import UserData from "../../plugin/UserData";
 import LessonNavigationButtons from "../../../components/CourseDetail/LessonNavigationButtons";
-import { exitAllFullscreen } from "../../../utils/fullscreenUtils";
+import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from "../../../utils/fullscreenUtils";
 
 const PLACEHOLDER_PHRASES = [
     "menyusul", "belum tahu", "tidak tahu", "gak tahu", "ga tahu",
@@ -117,7 +117,7 @@ function OpenAssignmentPlayer({ variantItem, courseTitle, studentName, onSubmitt
     const [questionErrors, setQuestionErrors] = useState({});
     const [submitting, setSubmitting] = useState(false);
     const [submitSuccess, setSubmitSuccess] = useState(false);
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
     const [draftRestored, setDraftRestored] = useState(false);
     const [inlineBanner, setInlineBanner] = useState(null);
 
@@ -129,9 +129,9 @@ function OpenAssignmentPlayer({ variantItem, courseTitle, studentName, onSubmitt
 
     useEffect(() => {
         const handleFullscreenChange = () => {
-            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-            setIsFullscreen(isFs);
+            setIsFullscreen(isDocumentFullscreen());
         };
+        handleFullscreenChange();
         document.addEventListener("fullscreenchange", handleFullscreenChange);
         document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
         return () => {
@@ -141,17 +141,10 @@ function OpenAssignmentPlayer({ variantItem, courseTitle, studentName, onSubmitt
     }, []);
 
     const toggleFullscreen = useCallback(() => {
-        const isCurrentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-        if (!isCurrentlyFs) {
-            const target = containerRef.current;
-            if (!target) return;
-            if (target.requestFullscreen) {
-                target.requestFullscreen().catch((err) => {
-                    console.warn("[OpenAssignmentPlayer] Enter fullscreen error:", err);
-                });
-            } else if (target.webkitRequestFullscreen) {
-                target.webkitRequestFullscreen();
-            }
+        if (!isDocumentFullscreen()) {
+            requestUnifiedFullscreen(containerRef.current).then((ok) => {
+                if (ok) setIsFullscreen(true);
+            });
         } else {
             exitAllFullscreen();
         }

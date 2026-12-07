@@ -4,7 +4,7 @@ import Toast from "../../views/plugin/Toast";
 import UserData from "../../views/plugin/UserData";
 import gameAudio from "../../utils/gameAudio";
 import LessonNavigationButtons from "./LessonNavigationButtons";
-import { exitAllFullscreen } from "../../utils/fullscreenUtils";
+import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from "../../utils/fullscreenUtils";
 import "./GamePlayer.css";
 
 const GAME_META = {
@@ -274,7 +274,7 @@ const GamePlayer = ({
     const [submissionResult, setSubmissionResult] = useState(null);
     const [isMuted, setIsMuted] = useState(() => gameAudio.getMuted());
     const [isBgmActive, setIsBgmActive] = useState(() => !gameAudio.getBGMMuted());
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
     const arenaCardRef = useRef(null);
 
     // Mini-game specific states
@@ -322,18 +322,10 @@ const GamePlayer = ({
 
     // Fullscreen toggle handler
     const handleToggleFullscreen = () => {
-        if (!arenaCardRef.current) return;
-        const elem = arenaCardRef.current;
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-            if (elem.requestFullscreen) {
-                elem.requestFullscreen().catch(() => {
-                    setIsFullscreen(true);
-                });
-            } else if (elem.webkitRequestFullscreen) {
-                elem.webkitRequestFullscreen();
-            } else {
-                setIsFullscreen(prev => !prev);
-            }
+        if (!isDocumentFullscreen()) {
+            requestUnifiedFullscreen(arenaCardRef.current).then((ok) => {
+                setIsFullscreen(ok ? true : prev => !prev);
+            });
         } else {
             exitAllFullscreen();
             setIsFullscreen(false);
@@ -343,12 +335,9 @@ const GamePlayer = ({
     // Fullscreen change listener (sync state when user presses Esc)
     useEffect(() => {
         const onFsChange = () => {
-            const isFs = Boolean(
-                document.fullscreenElement ||
-                document.webkitFullscreenElement
-            );
-            setIsFullscreen(isFs);
+            setIsFullscreen(isDocumentFullscreen());
         };
+        onFsChange();
         document.addEventListener('fullscreenchange', onFsChange);
         document.addEventListener('webkitfullscreenchange', onFsChange);
         return () => {

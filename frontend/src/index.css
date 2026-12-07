@@ -1222,6 +1222,32 @@ body.is-instructor-portal main > .container {
   z-index: 2;
 }
 
+/* 4b. Saat documentElement (html) masuk mode fullscreen terpadu, lepaskan backdrop-filter & stacking context
+   agar child position:fixed (Video, PDF, Halaman Web, H5P, SCORM, Tugas Isian, Kuis) mengacu penuh ke viewport */
+html:fullscreen body.is-student-portal section,
+html:fullscreen body.is-student-portal main,
+html:fullscreen body.is-instructor-portal section,
+html:fullscreen body.is-instructor-portal main,
+html:-webkit-full-screen body.is-student-portal section,
+html:-webkit-full-screen body.is-student-portal main,
+html:-webkit-full-screen body.is-instructor-portal section,
+html:-webkit-full-screen body.is-instructor-portal main {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: auto !important;
+}
+
+html:fullscreen body.is-student-portal section > .container,
+html:fullscreen body.is-student-portal main > .container,
+html:fullscreen body.is-instructor-portal section > .container,
+html:fullscreen body.is-instructor-portal main > .container,
+html:-webkit-full-screen body.is-student-portal section > .container,
+html:-webkit-full-screen body.is-student-portal main > .container,
+html:-webkit-full-screen body.is-instructor-portal section > .container,
+html:-webkit-full-screen body.is-instructor-portal main > .container {
+  z-index: auto !important;
+}
+
 /* 5. Ensure footer in student and instructor portals attaches seamlessly with no gap */
 body.is-student-portal footer.footer-wrapper,
 body.is-instructor-portal footer.footer-wrapper,

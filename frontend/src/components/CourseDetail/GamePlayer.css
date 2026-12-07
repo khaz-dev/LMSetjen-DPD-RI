@@ -218,7 +218,7 @@
     height: 100vh !important;
     max-width: 100vw !important;
     max-height: 100vh !important;
-    z-index: 999999 !important;
+    z-index: 2147483640 !important;
     border-radius: 0 !important;
     border: none !important;
     background: #ffffff !important;

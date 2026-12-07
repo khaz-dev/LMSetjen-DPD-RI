@@ -10,7 +10,7 @@ import PptxRenderer from '../Common/PptxRenderer';
 import PdfRenderer from '../Common/PdfRenderer';
 import LessonCompletionQuestionModal from './LessonCompletionQuestionModal';
 import LessonNavigationButtons from './LessonNavigationButtons';
-import { exitAllFullscreen } from '../../utils/fullscreenUtils';
+import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from '../../utils/fullscreenUtils';
 import './VideoPlayerUnggah.css';
 
 /**
@@ -55,14 +55,14 @@ const NonVideoMediaViewer = forwardRef(({
     const onProgressRef = useRef(onProgress);
     const progressStoppedRef = useRef(false);
     const viewerRef = useRef(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
 
     // ✨ Sinkronkan status fullscreen dengan browser
     useEffect(() => {
         const handleFullscreenChange = () => {
-            const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-            setIsFullscreen(isFs);
+            setIsFullscreen(isDocumentFullscreen());
         };
+        handleFullscreenChange();
         document.addEventListener('fullscreenchange', handleFullscreenChange);
         document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
         return () => {
@@ -72,14 +72,10 @@ const NonVideoMediaViewer = forwardRef(({
     }, []);
 
     const toggleFullscreen = () => {
-        const target = viewerRef.current;
-        if (!target) return;
-        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-            if (target.requestFullscreen) {
-                target.requestFullscreen().catch(() => { });
-            } else if (target.webkitRequestFullscreen) {
-                target.webkitRequestFullscreen().catch(() => { });
-            }
+        if (!isDocumentFullscreen()) {
+            requestUnifiedFullscreen(viewerRef.current).then((ok) => {
+                if (ok) setIsFullscreen(true);
+            });
         } else {
             exitAllFullscreen();
         }

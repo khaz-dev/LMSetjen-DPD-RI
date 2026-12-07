@@ -749,16 +749,38 @@ function CourseDetail() {
         };
     }, [activeTab, selectedQuiz]);
 
-    // Matikan vertical scroll pada html/body saat kuis dalam mode fullscreen
+    // Matikan vertical scroll pada html/body saat berada dalam mode fullscreen terpadu
     useEffect(() => {
-        if (!isQuizFullscreen) return;
-        const prevHtmlOverflow = document.documentElement.style.overflow;
-        const prevBodyOverflow = document.body.style.overflow;
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
+        let prevHtmlOverflow = '';
+        let prevBodyOverflow = '';
+        let locked = false;
+
+        const syncBodyOverflowLock = () => {
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            const shouldLock = Boolean(fsEl === document.documentElement || isQuizFullscreen);
+            if (shouldLock && !locked) {
+                prevHtmlOverflow = document.documentElement.style.overflow;
+                prevBodyOverflow = document.body.style.overflow;
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+                locked = true;
+            } else if (!shouldLock && locked) {
+                document.documentElement.style.overflow = prevHtmlOverflow;
+                document.body.style.overflow = prevBodyOverflow;
+                locked = false;
+            }
+        };
+
+        syncBodyOverflowLock();
+        document.addEventListener('fullscreenchange', syncBodyOverflowLock);
+        document.addEventListener('webkitfullscreenchange', syncBodyOverflowLock);
         return () => {
-            document.documentElement.style.overflow = prevHtmlOverflow;
-            document.body.style.overflow = prevBodyOverflow;
+            document.removeEventListener('fullscreenchange', syncBodyOverflowLock);
+            document.removeEventListener('webkitfullscreenchange', syncBodyOverflowLock);
+            if (locked) {
+                document.documentElement.style.overflow = prevHtmlOverflow;
+                document.body.style.overflow = prevBodyOverflow;
+            }
         };
     }, [isQuizFullscreen]);
 
@@ -2326,10 +2348,12 @@ function CourseDetail() {
             }));
         };
 
-        // Jika sedang dalam mode fullscreen, aktifkan continuous restoration & bridge ke kontainer induk yang stabil SEBELUM unmount agar browser tidak keluar fullscreen
+        // Jika sedang dalam mode fullscreen pada elemen player anak (bukan documentElement),
+        // aktifkan continuous restoration & bridge ke kontainer induk yang stabil SEBELUM unmount.
+        // Jika sudah di document.documentElement, fullscreen tetap aktif secara seamless tanpa requestFullscreen ulang.
         const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
         const wasInFullscreen = Boolean(currentFsEl);
-        if (wasInFullscreen && !isSameFullscreenPlayerContainer(currentFsEl, lesson)) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameFullscreenPlayerContainer(currentFsEl, lesson)) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = videoPlayerContainerRef.current || document.documentElement;
             if (
@@ -4424,7 +4448,9 @@ function CourseDetail() {
     const ensurePlayerVisible = useCallback(() => {
         let switched = false;
         if (activeTab === 'quiz') {
-            if (!shouldRestoreFullscreenRef.current) {
+            const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            const isUnifiedFullscreen = currentFsEl === document.documentElement;
+            if (!shouldRestoreFullscreenRef.current && !isUnifiedFullscreen) {
                 handleQuizClose();
             } else {
                 setQuizShow(false);
@@ -4474,24 +4500,23 @@ function CourseDetail() {
         }
         setAutoNextPrompt(null);
 
-        const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        const wasInFullscreen = Boolean(currentFsEl);
         const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
-            document.fullscreenElement === inlineQuizContainerRef.current ||
-            inlineQuizContainerRef.current.contains(document.fullscreenElement)
+            currentFsEl === inlineQuizContainerRef.current ||
+            inlineQuizContainerRef.current.contains(currentFsEl)
         ));
 
-        if (wasInFullscreen) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement) {
             shouldRestoreFullscreenRef.current = true;
             // Hanya bridge ke documentElement jika BELUM di dalam inlineQuizContainerRef
             // (misalnya saat berpindah dari video/pdf ke kuis)
             if (!isAlreadyInQuizFullscreen) {
                 try {
-                    if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
-                        if (document.documentElement.requestFullscreen) {
-                            document.documentElement.requestFullscreen().catch(() => {});
-                        } else if (document.documentElement.webkitRequestFullscreen) {
-                            document.documentElement.webkitRequestFullscreen();
-                        }
+                    if (document.documentElement.requestFullscreen) {
+                        document.documentElement.requestFullscreen().catch(() => {});
+                    } else if (document.documentElement.webkitRequestFullscreen) {
+                        document.documentElement.webkitRequestFullscreen();
                     }
                 } catch (e) {
                     console.warn('Fullscreen bridge error:', e);
@@ -4796,7 +4821,7 @@ function CourseDetail() {
             )
         );
 
-        if (wasInFullscreen && !isSameLessonPlayer) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameLessonPlayer) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
                 ? videoPlayerContainerRef.current
@@ -4894,7 +4919,7 @@ function CourseDetail() {
             )
         );
 
-        if (wasInFullscreen && !isSameLessonPlayer) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameLessonPlayer) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
                 ? videoPlayerContainerRef.current

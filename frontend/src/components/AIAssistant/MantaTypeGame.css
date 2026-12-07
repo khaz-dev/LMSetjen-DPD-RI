@@ -56,8 +56,8 @@
 }
 
 /* MODE FULLSCREEN (MENJAGA RASIO 16:10 AGAR TIDAK STRETCHED / TERDISTORSI) */
-:fullscreen,
-::backdrop {
+.mantatype-modal:fullscreen,
+.mantatype-modal::backdrop {
     background-color: #010614 !important;
 }
 

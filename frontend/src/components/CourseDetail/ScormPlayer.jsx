@@ -3,7 +3,7 @@ import { Tooltip, OverlayTrigger } from "react-bootstrap";
 import useAxios from "../../utils/useAxios";
 import Toast from "../../views/plugin/Toast";
 import LessonNavigationButtons from "./LessonNavigationButtons";
-import { exitAllFullscreen } from "../../utils/fullscreenUtils";
+import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from "../../utils/fullscreenUtils";
 
 const ScormPlayer = ({
   variantItem,
@@ -17,7 +17,7 @@ const ScormPlayer = ({
   curriculumNav
 }) => {
   const [loading, setLoading] = useState(true);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(() => isDocumentFullscreen());
   const [contentHeight, setContentHeight] = useState(null);
   const [lessonStatus, setLessonStatus] = useState(variantItem?.is_completed ? "completed" : "incomplete");
   const [score, setScore] = useState(0);
@@ -332,27 +332,16 @@ const ScormPlayer = ({
   }, [lessonStatus, handleTrackingSync]);
 
   const toggleFullscreen = useCallback(() => {
-    const isCurrentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-    if (!isCurrentlyFs) {
-      const target = containerRef.current || document.documentElement;
-      if (target.requestFullscreen) {
-        target.requestFullscreen().then(() => {
+    if (!isDocumentFullscreen()) {
+      requestUnifiedFullscreen(containerRef.current).then((ok) => {
+        if (ok) {
           setFullscreen(true);
           iframeRef.current?.contentWindow?.postMessage({
             type: "SCORM_FULLSCREEN_CHANGE",
             isFullscreen: true
           }, "*");
-        }).catch(err => {
-          console.warn("[ScormPlayer] Enter fullscreen error:", err);
-        });
-      } else if (target.webkitRequestFullscreen) {
-        target.webkitRequestFullscreen();
-        setFullscreen(true);
-        iframeRef.current?.contentWindow?.postMessage({
-          type: "SCORM_FULLSCREEN_CHANGE",
-          isFullscreen: true
-        }, "*");
-      }
+        }
+      });
     } else {
       exitAllFullscreen().then(() => {
         setFullscreen(false);
@@ -491,15 +480,20 @@ const ScormPlayer = ({
       ref={containerRef}
       className={`video-player-inline scorm-player-wrapper rounded-3 overflow-hidden shadow-sm mb-2 border ${fullscreen ? "is-fullscreen p-0" : ""}`}
       style={{
-        width: "100%",
+        width: fullscreen ? "100vw" : "100%",
+        maxWidth: fullscreen ? "100vw" : "100%",
         height: fullscreen ? "100vh" : "auto",
         minHeight: fullscreen ? "100vh" : "auto",
+        maxHeight: fullscreen ? "100vh" : undefined,
         display: "flex",
         flexDirection: "column",
         position: fullscreen ? "fixed" : "relative",
         top: 0,
         left: 0,
-        zIndex: fullscreen ? 99999 : 1,
+        right: fullscreen ? 0 : undefined,
+        bottom: fullscreen ? 0 : undefined,
+        borderRadius: fullscreen ? 0 : undefined,
+        zIndex: fullscreen ? 2147483640 : 1,
         backgroundColor: "#ffffff",
         borderColor: "#e2e8f0",
         padding: 0,

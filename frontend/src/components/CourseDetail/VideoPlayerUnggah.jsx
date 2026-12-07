@@ -7,7 +7,7 @@ import useAxios from "../../utils/useAxios"; // ✨ PHASE 4.143: For fetching co
 import UserData from "../../views/plugin/UserData"; // ✨ PHASE 4.144+: Get studentId
 import LessonCompletionQuestionModal from "./LessonCompletionQuestionModal"; // ✨ PHASE 4.143
 import LessonNavigationButtons from "./LessonNavigationButtons";
-import { exitAllFullscreen } from "../../utils/fullscreenUtils";
+import { exitAllFullscreen, getFullscreenElement, isDocumentFullscreen, requestUnifiedFullscreen } from "../../utils/fullscreenUtils";
 import "./VideoPlayerUnggah.css";
 
 // ✨ PHASE 4.142: VideoPlayerUnggah - Standalone HTML5 uploaded video player
@@ -37,7 +37,7 @@ const VideoPlayerUnggah = forwardRef(({
     // ✨ PHASE 47 FIX: Only initialize isPlaying=true if variantItem has a file AND autoplay is true
     // Otherwise, autoplay=true with no variantItem causes video to appear "playing" even when no lesson selected
     const [isPlaying, setIsPlaying] = useState(variantItem?.file && autoplay ? autoplay : false);
-    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
     const [mouseActive, setMouseActive] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -102,32 +102,29 @@ const VideoPlayerUnggah = forwardRef(({
 
     // ✨ Sinkronkan status fullscreen dengan Fullscreen API browser
     useEffect(() => {
-        const initialFs = document.fullscreenElement || document.webkitFullscreenElement || null;
+        const initialFs = getFullscreenElement();
         prevFsElementRef.current = initialFs;
         if (initialFs) {
             setIsFullscreen(true);
         }
 
         const handleFullscreenChange = () => {
-            const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+            const fsEl = getFullscreenElement();
             const prevFsEl = prevFsElementRef.current;
             prevFsElementRef.current = fsEl;
 
-            // Jika user masuk fullscreen lewat tombol bawaan <video>, alihkan ke containerRef
-            // agar overlay tombol Sebelumnya / Selanjutnya tetap tampil di mode fullscreen.
-            if (fsEl && videoRef.current && fsEl === videoRef.current && containerRef.current) {
-                if (prevFsEl === containerRef.current) {
+            // Jika user masuk fullscreen lewat tombol bawaan <video>, alihkan ke wadah induk stabil
+            // agar overlay tombol Sebelumnya / Selanjutnya tetap tampil & transisi antar-materi seamless.
+            if (fsEl && videoRef.current && fsEl === videoRef.current) {
+                if (prevFsEl === document.documentElement || (containerRef.current && prevFsEl === containerRef.current)) {
                     exitAllFullscreen();
                     setIsFullscreen(false);
                     return;
                 }
 
-                if (containerRef.current.requestFullscreen) {
-                    containerRef.current.requestFullscreen().catch(() => {});
-                } else if (containerRef.current.webkitRequestFullscreen) {
-                    containerRef.current.webkitRequestFullscreen();
-                }
-                setIsFullscreen(true);
+                requestUnifiedFullscreen(containerRef.current).then((ok) => {
+                    if (ok) setIsFullscreen(true);
+                });
                 return;
             }
 
@@ -295,19 +292,10 @@ const VideoPlayerUnggah = forwardRef(({
     };
 
     const handleFullscreen = () => {
-        const targetElement = containerRef.current;
-        const currentlyFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-
-        if (!currentlyFs) {
-            if (targetElement) {
-                if (targetElement.requestFullscreen) {
-                    targetElement.requestFullscreen().catch(() => {});
-                    setIsFullscreen(true);
-                } else if (targetElement.webkitRequestFullscreen) {
-                    targetElement.webkitRequestFullscreen();
-                    setIsFullscreen(true);
-                }
-            }
+        if (!isDocumentFullscreen()) {
+            requestUnifiedFullscreen(containerRef.current).then((ok) => {
+                if (ok) setIsFullscreen(true);
+            });
         } else {
             exitAllFullscreen();
             setIsFullscreen(false);
@@ -657,7 +645,7 @@ const VideoPlayerUnggah = forwardRef(({
                 ) : (
                     <div 
                         ref={containerRef}
-                        className="video-player-video-container video-player-video-hover"
+                        className={`video-player-video-container video-player-video-hover ${isFullscreen ? "is-fullscreen" : ""}`}
                         onContextMenu={(e) => { if (!allowVideoAccess) e.preventDefault(); }}
                         onKeyDown={handleVideoKeyDown}
                         tabIndex={allowVideoAccess ? 0 : -1}
