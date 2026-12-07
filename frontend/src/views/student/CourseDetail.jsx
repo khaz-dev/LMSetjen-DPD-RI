@@ -5003,10 +5003,22 @@ function CourseDetail() {
             );
         };
 
+        const isPreTestEmbedded = flattenedCurriculumItems.some(it => it.isPreTest);
         const embeddedPostTestIdx = flattenedCurriculumItems.findIndex(it => it.isPostTest);
         const lastPrePostItemIdx = embeddedPostTestIdx !== -1 ? embeddedPostTestIdx - 1 : flattenedCurriculumItems.length - 1;
 
         let prevItem = currentIndex > 0 ? flattenedCurriculumItems[currentIndex - 1] : null;
+        if (!prevItem && currentIndex === 0 && !isPreTestEmbedded && hasPrePostTest && prePostQuiz) {
+            prevItem = {
+                isPreTest: true,
+                isQuiz: true,
+                quiz_id: prePostQuiz.quiz_id,
+                title: "Pre-Test Diagnostik Wajib",
+                sectionTitle: "Asesmen Awal Kursus",
+                file_type: "quiz",
+                raw: { ...prePostQuiz, current_mode: 'pre_test' }
+            };
+        }
         if (hasCourseGames && courseGames.length > 0 && embeddedPostTestIdx !== -1 && currentIndex === embeddedPostTestIdx) {
             prevItem = {
                 isGamification: true,
