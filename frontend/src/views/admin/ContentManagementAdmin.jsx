@@ -52,7 +52,7 @@ function ContentManagementAdmin() {
         setLiveMetrics(prev => ({ ...prev, loading: true }));
         try {
             const [coursesRes, testimonialsRes, categoriesRes, requestsRes] = await Promise.allSettled([
-                apiInstance.get("/admin/courses-pending-review/?status=Review"),
+                apiInstance.get("/admin/courses-pending-review/?status=Review&view=table"),
                 apiInstance.get("/admin/testimonials/pending/"),
                 apiInstance.get("admin/category/"),
                 apiInstance.get("/admin/instructor-requests/?status=PENDING")
@@ -274,14 +274,14 @@ function ContentManagementAdmin() {
                                 </div>
                             </div>
 
-                            {/* Tab Content */}
+                            {/* Tab Content - render only active tab to avoid eager cross-tab API bursts */}
                             <div className="cm-tabs-content">
                                 {tabs.map((tab) => (
                                     <div
                                         key={tab.id}
                                         className={`cm-tab-pane ${activeTab === tab.id ? "active" : ""}`}
                                     >
-                                        {tab.component}
+                                        {activeTab === tab.id ? tab.component : null}
                                     </div>
                                 ))}
                             </div>

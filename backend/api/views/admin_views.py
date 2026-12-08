@@ -242,6 +242,11 @@ class AdminCourseListAPIView(generics.ListAPIView):
     serializer_class = api_serializer.CourseSerializer
     permission_classes = [IsAdminUser]  # [*] FIX: Use proper admin permission class
     pagination_class = None  # Disable pagination for admin review list
+
+    def get_serializer_class(self):
+        if self.request.query_params.get('view') == 'table':
+            return api_serializer.AdminCourseTableSerializer
+        return api_serializer.CourseSerializer
     
     def get_queryset(self):
         status_filter = self.request.query_params.get('status', 'Review')
@@ -251,7 +256,11 @@ class AdminCourseListAPIView(generics.ListAPIView):
         
         # Only manage parent courses (not published copies)
         # Exclude 'Draft' courses as they are instructor-private work-in-progress before formal submission
-        queryset = api_models.Course.objects.filter(is_published_version=False).exclude(platform_status='Draft')
+        queryset = api_models.Course.objects.filter(
+            is_published_version=False
+        ).exclude(platform_status='Draft').select_related(
+            'category', 'teacher', 'teacher__user', 'approved_by'
+        )
         
         if status_filter and status_filter.lower() not in ['all', 'semua']:
             queryset = queryset.filter(platform_status=status_filter)

@@ -149,7 +149,7 @@ function InstructorNotifications() {
     // Fetch instructor courses
     const fetchData = async () => {
         try {
-            const coursesRes = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/`);
+            const coursesRes = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/?view=dashboard`);
             const coursesData = Array.isArray(coursesRes.data) ? coursesRes.data : (coursesRes.data?.results || []);
             setCourses(coursesData);
             return { courses: coursesData };

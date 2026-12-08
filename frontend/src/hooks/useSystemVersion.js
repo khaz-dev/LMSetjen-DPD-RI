@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback } from "react";
 import apiInstance from "../utils/axios";
 import { APP_VERSION, APP_NAME } from "../utils/version";
 
-// Module-level cache to prevent unnecessary roundtrips
+// Module-level cache & in-flight deduplication to prevent unnecessary roundtrips
 let cachedVersionData = null;
+let versionInFlight = null;
 let cachedReleasesData = null;
 
 export const dispatchVersionUpdate = (newVersionInfo) => {
@@ -42,17 +43,36 @@ export default function useSystemVersion(options = { fetchReleases: false }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    const fetchVersion = useCallback(async () => {
+    const fetchVersion = useCallback(async (force = false) => {
+        if (!force && cachedVersionData) {
+            setVersion(cachedVersionData.version);
+            setVersionInfo(cachedVersionData);
+            return cachedVersionData;
+        }
         try {
-            const res = await apiInstance.get("/system/version/");
-            if (res.data?.success) {
-                setVersion(res.data.version);
-                setVersionInfo(res.data);
-                cachedVersionData = res.data;
+            if (!versionInFlight) {
+                versionInFlight = apiInstance.get("/system/version/")
+                    .then((res) => {
+                        if (res.data?.success) {
+                            cachedVersionData = res.data;
+                            return res.data;
+                        }
+                        return null;
+                    })
+                    .finally(() => {
+                        versionInFlight = null;
+                    });
             }
+            const data = await versionInFlight;
+            if (data) {
+                setVersion(data.version);
+                setVersionInfo(data);
+            }
+            return data;
         } catch (err) {
             // Keep fallback
             console.debug("useSystemVersion fetch notice:", err?.message || err);
+            return null;
         }
     }, []);
 

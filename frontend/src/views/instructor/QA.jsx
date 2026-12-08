@@ -118,7 +118,7 @@ function QA() {
             throw new Error("Teacher ID not found. Please make sure you are logged in as a teacher.");
         }
 
-        const response = await useAxios.get(`teacher/course-lists/${teacherId}/`);
+        const response = await useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard`);
 
         // Handle both array and paginated response formats
         const courseData = Array.isArray(response.data) ? response.data : (response.data?.results || []);

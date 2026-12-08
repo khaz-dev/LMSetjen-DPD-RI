@@ -30,23 +30,60 @@ function CourseReviewTab({ onCountsUpdated }) {
 
     // Drawer preview states (Fase 2B)
     const [previewCourse, setPreviewCourse] = useState(null);
+    const [previewLoading, setPreviewLoading] = useState(false);
     const [previewActiveTab, setPreviewActiveTab] = useState("curriculum");
     const [expandedSections, setExpandedSections] = useState({});
+    const previewRequestIdRef = useRef(0);
 
-    const handleOpenPreview = (course) => {
+    const handleOpenPreview = async (course) => {
         if (!course) return;
+        const reqId = ++previewRequestIdRef.current;
         setPreviewCourse(course);
         setPreviewActiveTab("curriculum");
-        if (course.curriculum && Array.isArray(course.curriculum)) {
+
+        if (Array.isArray(course.curriculum)) {
             const initialExpanded = {};
             course.curriculum.forEach((sec, idx) => {
                 initialExpanded[sec.variant_id || idx] = true;
             });
             setExpandedSections(initialExpanded);
+            setPreviewLoading(false);
+            return;
+        }
+
+        if (!course.course_id) {
+            setPreviewLoading(false);
+            return;
+        }
+
+        setPreviewLoading(true);
+        try {
+            const res = await apiInstance.get(`/admin/course-direct-edit/${course.course_id}/`);
+            if (previewRequestIdRef.current !== reqId) return;
+            const fullCourse = res.data?.course;
+            if (fullCourse) {
+                const merged = { ...course, ...fullCourse };
+                setPreviewCourse(merged);
+                if (Array.isArray(merged.curriculum)) {
+                    const initialExpanded = {};
+                    merged.curriculum.forEach((sec, idx) => {
+                        initialExpanded[sec.variant_id || idx] = true;
+                    });
+                    setExpandedSections(initialExpanded);
+                }
+            }
+        } catch (err) {
+            console.error("[CourseReviewTab] Error fetching preview detail:", err);
+        } finally {
+            if (previewRequestIdRef.current === reqId) {
+                setPreviewLoading(false);
+            }
         }
     };
 
     const handleClosePreview = () => {
+        previewRequestIdRef.current++;
+        setPreviewLoading(false);
         setPreviewCourse(null);
     };
 
@@ -147,6 +184,7 @@ function CourseReviewTab({ onCountsUpdated }) {
             if (selectedCategory && selectedCategory !== "all") params.append("category", selectedCategory);
             if (sortOrder) params.append("ordering", sortOrder);
             if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
+            params.append("view", "table");
 
             const url = `/admin/courses-pending-review/?${params.toString()}`;
             const response = await apiInstance.get(url);
@@ -2140,6 +2178,16 @@ function CourseReviewTab({ onCountsUpdated }) {
                                 </button>
                             </div>
 
+                            {/* Tab Content / Lazy-fetch Loading State */}
+                            {previewLoading ? (
+                                <div className="cm-drawer-tab-content text-center py-5">
+                                    <div className="spinner-border text-teal mb-2" role="status" style={{ width: "2rem", height: "2rem", color: "#0d9488" }}>
+                                        <span className="visually-hidden">Memuat...</span>
+                                    </div>
+                                    <p className="small text-muted mb-0">Memuat silabus, kuis evaluasi, dan ringkasan kursus...</p>
+                                </div>
+                            ) : (
+                                <>
                             {/* Tab 1: Curriculum / Silabus */}
                             {previewActiveTab === "curriculum" && (
                                 <div className="cm-drawer-tab-content">
@@ -2323,6 +2371,8 @@ function CourseReviewTab({ onCountsUpdated }) {
                                         </div>
                                     )}
                                 </div>
+                            )}
+                                </>
                             )}
                         </div>
 

@@ -2506,6 +2506,41 @@ class TeacherCourseDashboardSerializer(CourseListSerializer):
         }
 
 
+class AdminCourseTableSerializer(TeacherCourseDashboardSerializer):
+    """
+    Lightweight course serializer for Admin Review table (.cm-table-responsive).
+    Extends TeacherCourseDashboardSerializer with review/approval metadata while
+    omitting nested students arrays, quizzes, and completed_lesson.
+    """
+    approved_by_name = serializers.SerializerMethodField()
+    approved_by_detail = serializers.SerializerMethodField()
+
+    class Meta(TeacherCourseDashboardSerializer.Meta):
+        fields = TeacherCourseDashboardSerializer.Meta.fields + [
+            "rejection_reason",
+            "review_submitted_date",
+            "approval_date",
+            "approved_by_name",
+            "approved_by_detail",
+        ]
+
+    def get_approved_by_name(self, obj):
+        user = getattr(obj, "approved_by", None)
+        if not user:
+            return None
+        return user.full_name or user.username
+
+    def get_approved_by_detail(self, obj):
+        user = getattr(obj, "approved_by", None)
+        if not user:
+            return None
+        return {
+            "id": user.id,
+            "full_name": user.full_name or user.username,
+            "username": user.username,
+        }
+
+
 class CompactCourseSummarySerializer(serializers.ModelSerializer):
     """Minimal course identity serializer for filter dropdowns."""
     class Meta:
