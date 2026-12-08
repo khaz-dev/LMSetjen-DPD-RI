@@ -138,6 +138,7 @@ const LessonCompletionQuestionModal = ({
                     title: 'Jawaban Benar!',
                     text: 'Selamat! Jawaban Anda pada pertanyaan penyelesaian sudah tepat.',
                     allowOutsideClick: false,
+                    scrollbarPadding: false,
                     customClass: {
                         confirmButton: 'btn btn-success px-4 py-2 fw-semibold'
                     },
@@ -178,6 +179,7 @@ const LessonCompletionQuestionModal = ({
                     icon: 'error',
                     title: 'Jawaban Belum Tepat',
                     text: 'Jawaban Anda belum tepat. Silakan beri jawaban yang benar untuk menyelesaikan materi ini, atau Anda dapat meninjau materi kembali.',
+                    scrollbarPadding: false,
                     customClass: {
                         confirmButton: 'btn btn-primary px-4 py-2 fw-semibold'
                     },
