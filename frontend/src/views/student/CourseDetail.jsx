@@ -4988,9 +4988,12 @@ function CourseDetail() {
     const buildCurriculumNavForIndex = useCallback((currentIndex, forceCompleted = false) => {
         if (currentIndex < 0 || currentIndex >= flattenedCurriculumItems.length) return null;
 
+        const prePostQuizIdStr = prePostQuiz?.quiz_id ? String(prePostQuiz.quiz_id) : null;
+
         const isItemDone = (it) => {
             if (!it) return false;
-            if (it.isPreTest) return Boolean(hasCompletedPretest);
+            const isEmbeddedPreItem = it.isPreTest || (!it.isPostTest && prePostQuizIdStr && String(it.quiz_id || '') === prePostQuizIdStr);
+            if (isEmbeddedPreItem) return Boolean(hasCompletedPretest);
             if (it.isPostTest) return Boolean(hasCompletedPosttest);
             if (it.isQuiz) {
                 const matchedQuiz = (quizzes || []).find(q => String(q.quiz_id || q.id) === String(it.quiz_id)) || it.raw?.quiz_detail;
@@ -5007,7 +5010,6 @@ function CourseDetail() {
             );
         };
 
-        const prePostQuizIdStr = prePostQuiz?.quiz_id ? String(prePostQuiz.quiz_id) : null;
         const isPreTestEmbedded = flattenedCurriculumItems.some(it =>
             it.isPreTest ||
             (!it.isPostTest && prePostQuizIdStr && String(it.quiz_id || '') === prePostQuizIdStr)
@@ -5186,7 +5188,11 @@ function CourseDetail() {
             return it.isQuiz && selectedQIdStr && String(it.quiz_id) === selectedQIdStr;
         });
 
-        const justCompletedInResult = Boolean(showQuizResult && quizResult && (quizResult.passed || isPre));
+        const justCompletedInResult = Boolean(
+            (showQuizResult && quizResult && (quizResult.passed || isPre)) ||
+            (isPre && selectedQuiz.has_pre_test) ||
+            (isPost && selectedQuiz.has_post_test)
+        );
 
         // Fallback untuk Pre-Test / Post-Test standalone (tidak tertanam di course.curriculum)
         if (currentIndex === -1) {

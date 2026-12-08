@@ -7,6 +7,7 @@ import useAxios from "../../utils/useAxios"; // ✨ PHASE 4.143: For fetching co
 import UserData from "../../views/plugin/UserData"; // ✨ PHASE 4.144+: Get studentId
 import LessonCompletionQuestionModal from "./LessonCompletionQuestionModal"; // ✨ PHASE 4.143
 import LessonNavigationButtons from "./LessonNavigationButtons";
+import MaterialDownloadButton from "./MaterialDownloadButton";
 import { exitAllFullscreen, getFullscreenElement, isDocumentFullscreen, requestUnifiedFullscreen } from "../../utils/fullscreenUtils";
 import "./VideoPlayerUnggah.css";
 
@@ -917,6 +918,11 @@ const VideoPlayerUnggah = forwardRef(({
                 </div>
 
                 <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
+                    <MaterialDownloadButton
+                        variantItem={variantItem}
+                        isCompleted={Boolean(variantItem?.is_completed || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                        compact={true}
+                    />
                     <LessonNavigationButtons
                         curriculumNav={curriculumNav}
                         isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}

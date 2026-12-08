@@ -10,6 +10,7 @@ import PptxRenderer from '../Common/PptxRenderer';
 import PdfRenderer from '../Common/PdfRenderer';
 import LessonCompletionQuestionModal from './LessonCompletionQuestionModal';
 import LessonNavigationButtons from './LessonNavigationButtons';
+import MaterialDownloadButton from './MaterialDownloadButton';
 import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from '../../utils/fullscreenUtils';
 import './VideoPlayerUnggah.css';
 
@@ -95,8 +96,9 @@ const NonVideoMediaViewer = forwardRef(({
     const isAudio = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext);
     const isPdf = ext === 'pdf';
     const isPresentation = ['ppt', 'pptx', 'odp'].includes(ext) || rawFile.includes('docs.google.com/presentation');
-    const isWordDoc = ['doc', 'docx', 'odt', 'rtf'].includes(ext);
-    const isExternalLink = rawFile.startsWith('http') && !isYouTube && !isGDrive && !isAudio && !isPdf && !isPresentation && !isWordDoc;
+    const isWordDoc = ['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext);
+    const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext);
+    const isExternalLink = rawFile.startsWith('http') && !isYouTube && !isGDrive && !isAudio && !isPdf && !isPresentation && !isWordDoc && !isImage && !['zip', 'h5p'].includes(ext);
 
     const studentId = UserData()?.user_id || 'guest';
     const currentVId = String(variantItem?.variant_item_id || variantItem?.id || '');
@@ -900,7 +902,18 @@ const NonVideoMediaViewer = forwardRef(({
                     </div>
                 )}
 
-                {(isWordDoc || (!isYouTube && !isGDrive && !isAudio && !isPdf && !isPresentation && !isExternalLink)) && (
+                {isImage && (
+                    <div className="p-4 d-flex flex-column align-items-center justify-content-center my-auto h-100" style={{ overflow: 'auto' }}>
+                        <img
+                            src={fileUrl}
+                            alt={variantItem?.title || 'Gambar Materi'}
+                            className="img-fluid rounded shadow-sm border bg-white"
+                            style={{ maxHeight: isFullscreen ? '82vh' : '480px', objectFit: 'contain' }}
+                        />
+                    </div>
+                )}
+
+                {(isWordDoc || (!isYouTube && !isGDrive && !isAudio && !isPdf && !isPresentation && !isImage && !isExternalLink)) && (
                     <div className="p-4 d-flex flex-column align-items-center justify-content-center text-center my-auto">
                         <div
                             className="rounded-4 d-flex align-items-center justify-content-center shadow-lg mb-3"
@@ -927,13 +940,11 @@ const NonVideoMediaViewer = forwardRef(({
                             >
                                 <i className="fas fa-external-link-alt me-1"></i>Buka Materi di Tab Baru
                             </a>
-                            <a
-                                href={fileUrl}
-                                download
-                                className="btn btn-outline-secondary px-3 py-2 fw-semibold"
-                            >
-                                <i className="fas fa-download me-1"></i>Unduh Berkas
-                            </a>
+                            <MaterialDownloadButton
+                                variantItem={variantItem}
+                                isCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
+                                compact={false}
+                            />
                         </div>
                     </div>
                 )}
@@ -971,6 +982,11 @@ const NonVideoMediaViewer = forwardRef(({
 
                     {/* Tombol Navigasi & Aksi Selesaikan Modul */}
                     <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
+                        <MaterialDownloadButton
+                            variantItem={variantItem}
+                            isCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
+                            compact={true}
+                        />
                         <LessonNavigationButtons
                             curriculumNav={curriculumNav}
                             isCurrentCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
