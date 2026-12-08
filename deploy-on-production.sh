@@ -618,6 +618,7 @@ main() {
     
     show_deployment_info
     print_success "All deployment steps completed successfully"
+    print_success "Finished Build Application"
 }
 
 # Run main function
