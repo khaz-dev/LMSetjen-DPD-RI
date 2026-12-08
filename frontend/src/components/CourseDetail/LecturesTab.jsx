@@ -568,6 +568,21 @@ const LecturesTab = ({
     );
     const isPostTestEmbedded = flattenedCurriculumItems.some(fl => fl.isPostTest);
 
+    // ✨ Tentukan mode Pre-Test vs Post-Test secara eksklusif agar keduanya tidak aktif bersamaan
+    const isSelectedPrePostQuiz = Boolean(
+        selectedQuiz &&
+        prePostQuiz?.quiz_id &&
+        String(selectedQuiz.quiz_id) === String(prePostQuiz.quiz_id)
+    );
+    const activePrePostMode = selectedQuiz?.current_mode
+        || (prePostQuiz?.has_pre_test ? 'post_test' : 'pre_test');
+    const isPreTestSelectedGlobal = Boolean(
+        isSelectedPrePostQuiz && activePrePostMode === 'pre_test'
+    );
+    const isPostTestSelectedGlobal = Boolean(
+        isSelectedPrePostQuiz && (activePrePostMode === 'post_test' || activePrePostMode === 'completed')
+    );
+
     // ✨ Temukan index bagian (section) yang memuat materi / kuis yang sedang aktif
     const activeSectionIndex = (course?.curriculum || []).findIndex(sec => {
         const items = sec.variant_items || sec.items || [];
@@ -580,11 +595,17 @@ const LecturesTab = ({
                     String(it.id) === String(variantItem.variant_item_id)
                 )
             );
-            const isQuiz = it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz);
+            const isQuiz = it.item_type !== 'pre_test' && it.item_type !== 'post_test' && (it.item_type === 'quiz' || Boolean(it.quiz_id) || Boolean(it.quiz));
             const qId = it.quiz_id || (it.quiz && typeof it.quiz === 'object' ? it.quiz.quiz_id : (typeof it.quiz === 'string' ? it.quiz : null));
-            const isQuizActive = Boolean(selectedQuiz && isQuiz && (String(selectedQuiz.quiz_id) === String(qId) || String(selectedQuiz.id) === String(qId)));
-            const isPreTestActive = Boolean(it.item_type === 'pre_test' && selectedQuiz && (String(selectedQuiz.quiz_id) === String(prePostQuiz?.quiz_id) || selectedQuiz.current_mode === 'pre_test'));
-            const isPostTestActive = Boolean(it.item_type === 'post_test' && selectedQuiz && (String(selectedQuiz.quiz_id) === String(prePostQuiz?.quiz_id) || selectedQuiz.current_mode === 'post_test'));
+            const matchesPrePostQuizId = Boolean(prePostQuiz?.quiz_id && qId && String(qId) === String(prePostQuiz.quiz_id));
+            const isQuizActive = Boolean(
+                selectedQuiz &&
+                isQuiz &&
+                (String(selectedQuiz.quiz_id) === String(qId) || String(selectedQuiz.id) === String(qId)) &&
+                (!matchesPrePostQuizId || isPreTestSelectedGlobal)
+            );
+            const isPreTestActive = Boolean(it.item_type === 'pre_test' && isPreTestSelectedGlobal);
+            const isPostTestActive = Boolean(it.item_type === 'post_test' && isPostTestSelectedGlobal);
             return isLessonActive || isQuizActive || isPreTestActive || isPostTestActive;
         });
     });
@@ -740,7 +761,7 @@ const LecturesTab = ({
         }, 150);
 
         return () => clearTimeout(timer);
-    }, [variantItem?.variant_item_id, variantItem?.id, selectedQuiz?.quiz_id, selectedQuiz?.id]);
+    }, [variantItem?.variant_item_id, variantItem?.id, selectedQuiz?.quiz_id, selectedQuiz?.id, selectedQuiz?.current_mode]);
     
 	// Video Progress Tracking Functions
 	const saveVideoProgress = async (variantItemId, position, duration, isCompleted = false) => {
@@ -1649,7 +1670,7 @@ const LecturesTab = ({
             {/* 📌 Pre-test Diagnostic: Auto-pinned at top of curriculum */}
             {prePostQuiz && !isPreTestEmbedded && (
                 <div 
-                    className={`pretest-curriculum-item mb-3 p-3 rounded-3 border ${selectedQuiz?.quiz_id === prePostQuiz.quiz_id && (!prePostQuiz.has_pre_test || selectedQuiz?.current_mode === 'pre_test') ? 'active border-teal shadow-sm bg-light' : hasCompletedPretest ? 'completed border-success-subtle bg-light' : 'pending border-warning bg-white shadow-sm'}`}
+                    className={`pretest-curriculum-item mb-3 p-3 rounded-3 border ${isPreTestSelectedGlobal ? 'active border-teal shadow-sm bg-light' : hasCompletedPretest ? 'completed border-success-subtle bg-light' : 'pending border-warning bg-white shadow-sm'}`}
                     onClick={() => {
                         if (onSelectQuiz) {
                             onSelectQuiz({ ...prePostQuiz, current_mode: 'pre_test' });
@@ -1823,10 +1844,16 @@ const LecturesTab = ({
                                 const isItemQuiz = !isItemPreTest && !isItemPostTest && (l.item_type === 'quiz' || Boolean(l.quiz_id) || Boolean(l.quiz));
                                 const matchedQuiz = isItemQuiz ? ((quizzes || []).find(q => q.quiz_id === l.quiz_id || q.quiz_id === l.quiz?.quiz_id) || l.quiz_detail || l.quiz) : null;
                                 const isQuizPassed = Boolean(matchedQuiz?.is_passed || l.is_completed);
-                                const isQuizSelected = Boolean(selectedQuiz && (selectedQuiz.quiz_id === l.quiz_id || selectedQuiz.quiz_id === matchedQuiz?.quiz_id));
+                                const matchedQuizId = l.quiz_id || matchedQuiz?.quiz_id;
+                                const isQuizMatchingPrePost = Boolean(prePostQuiz?.quiz_id && matchedQuizId && String(matchedQuizId) === String(prePostQuiz.quiz_id));
+                                const isQuizSelected = Boolean(
+                                    selectedQuiz &&
+                                    (String(selectedQuiz.quiz_id) === String(l.quiz_id) || String(selectedQuiz.quiz_id) === String(matchedQuiz?.quiz_id)) &&
+                                    (!isQuizMatchingPrePost || isPreTestSelectedGlobal)
+                                );
 
-                                const isPreTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (!prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'pre_test'));
-                                const isPostTestSelected = Boolean(selectedQuiz?.quiz_id === prePostQuiz?.quiz_id && (prePostQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test'));
+                                const isPreTestSelected = isPreTestSelectedGlobal;
+                                const isPostTestSelected = isPostTestSelectedGlobal;
 
                                 const lessonLockStatus = (() => {
                                     if (!isItemPreTest && !isPreTestEmbedded && pretestRequired && !hasCompletedPretest) {
@@ -2292,7 +2319,7 @@ const LecturesTab = ({
 {/* 📌 Post-test Evaluation: Auto-pinned at end of curriculum */}
             {prePostQuiz && !isPostTestEmbedded && (
                 <div 
-                    className={`posttest-curriculum-item mt-3 p-3 rounded-3 border ${selectedQuiz?.quiz_id === prePostQuiz.quiz_id && (prePostQuiz.has_pre_test || selectedQuiz?.current_mode === 'post_test') ? 'active border-danger shadow-sm bg-light' : hasCompletedPosttest ? 'completed border-success-subtle bg-light' : !canTakePostTest ? 'locked border-secondary-subtle bg-light opacity-75' : 'pending border-danger bg-white shadow-sm'}`}
+                    className={`posttest-curriculum-item mt-3 p-3 rounded-3 border ${isPostTestSelectedGlobal ? 'active border-danger shadow-sm bg-light' : hasCompletedPosttest ? 'completed border-success-subtle bg-light' : !canTakePostTest ? 'locked border-secondary-subtle bg-light opacity-75' : 'pending border-danger bg-white shadow-sm'}`}
                     onClick={() => {
                         if (!canTakePostTest) {
                             Toast().fire({

@@ -4532,8 +4532,9 @@ function CourseDetail() {
         // agar React langsung me-mount kontainer kuis (inlineQuizContainerRef)
         // selagi gestur klik pengguna (User Activation) masih aktif dan segar!
         setSelectedQuiz(prev => ({
-            ...quiz,
             ...(prev && String(prev.quiz_id) === String(quiz.quiz_id) ? prev : {}),
+            ...quiz,
+            current_mode: quiz.current_mode || (prev && String(prev.quiz_id) === String(quiz.quiz_id) ? prev.current_mode : undefined),
             isLoadingQuestions: true
         }));
         setQuizShow(true);
@@ -4558,12 +4559,16 @@ function CourseDetail() {
                 current_mode: quiz.current_mode || fullQuizData.current_mode,
                 can_attempt: fullQuizData.can_attempt !== undefined ? fullQuizData.can_attempt : (quiz.can_attempt !== undefined ? quiz.can_attempt : true),
                 today_attempts: fullQuizData.today_attempts !== undefined ? fullQuizData.today_attempts : (quiz.today_attempts || 0),
+                attempts_count: fullQuizData.attempts_count !== undefined ? fullQuizData.attempts_count : (quiz.attempts_count || 0),
                 best_score: fullQuizData.best_score !== undefined ? fullQuizData.best_score : (quiz.best_score || 0),
+                last_score: fullQuizData.last_score !== undefined ? fullQuizData.last_score : quiz.last_score,
                 points_earned: fullQuizData.points_earned !== undefined ? fullQuizData.points_earned : (quiz.points_earned !== undefined ? quiz.points_earned : quiz.best_points_earned),
                 best_points_earned: fullQuizData.best_points_earned !== undefined ? fullQuizData.best_points_earned : (quiz.best_points_earned !== undefined ? quiz.best_points_earned : quiz.points_earned),
+                last_points_earned: fullQuizData.last_points_earned !== undefined ? fullQuizData.last_points_earned : quiz.last_points_earned,
                 max_possible_points: fullQuizData.max_possible_points !== undefined ? fullQuizData.max_possible_points : quiz.max_possible_points,
                 scoring_mode: fullQuizData.scoring_mode || quiz.scoring_mode || 'standard',
                 is_passed: fullQuizData.is_passed !== undefined ? fullQuizData.is_passed : Boolean(quiz.is_passed),
+                last_is_passed: fullQuizData.last_is_passed !== undefined ? fullQuizData.last_is_passed : Boolean(quiz.last_is_passed),
                 isLoadingQuestions: false
             };
 
@@ -6120,13 +6125,17 @@ function CourseDetail() {
                     setSelectedQuiz(prev => ({
                         ...(prev || selectedQuiz),
                         today_attempts: response.data.today_attempts,
+                        attempts_count: (prev?.attempts_count ?? selectedQuiz?.attempts_count ?? 0) + 1,
                         can_attempt: response.data.can_attempt,
                         best_score: Math.max((prev?.best_score || selectedQuiz?.best_score || 0), response.data.score),
+                        last_score: response.data.score,
                         points_earned: response.data.points_earned !== undefined ? response.data.points_earned : (prev?.points_earned || selectedQuiz?.points_earned),
                         best_points_earned: Math.max((prev?.best_points_earned || selectedQuiz?.best_points_earned || 0), (response.data.points_earned || 0)),
+                        last_points_earned: response.data.points_earned !== undefined ? response.data.points_earned : response.data.score,
                         max_possible_points: response.data.max_possible_points || prev?.max_possible_points || selectedQuiz?.max_possible_points,
                         scoring_mode: response.data.scoring_mode || prev?.scoring_mode || selectedQuiz?.scoring_mode,
                         is_passed: response.data.passed || prev?.is_passed || selectedQuiz.is_passed,
+                        last_is_passed: Boolean(response.data.passed),
                         has_pre_test: finalAttemptType === 'pre_test' ? true : (prev?.has_pre_test || selectedQuiz.has_pre_test),
                         pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : (prev?.pre_test_score || selectedQuiz.pre_test_score),
                         pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : (prev?.pre_test_points_earned || selectedQuiz.pre_test_points_earned),
@@ -6143,13 +6152,17 @@ function CourseDetail() {
                         return {
                             ...q,
                             today_attempts: response.data.today_attempts,
+                            attempts_count: (q.attempts_count || 0) + 1,
                             can_attempt: response.data.can_attempt,
                             best_score: Math.max(q.best_score || 0, response.data.score),
+                            last_score: response.data.score,
                             points_earned: response.data.points_earned !== undefined ? response.data.points_earned : q.points_earned,
                             best_points_earned: Math.max(q.best_points_earned || 0, response.data.points_earned || 0),
+                            last_points_earned: response.data.points_earned !== undefined ? response.data.points_earned : response.data.score,
                             max_possible_points: response.data.max_possible_points || q.max_possible_points,
                             scoring_mode: response.data.scoring_mode || q.scoring_mode,
                             is_passed: response.data.passed || q.is_passed,
+                            last_is_passed: Boolean(response.data.passed),
                             has_pre_test: finalAttemptType === 'pre_test' ? true : q.has_pre_test,
                             pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : q.pre_test_score,
                             pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : q.pre_test_points_earned,
@@ -6312,13 +6325,17 @@ function CourseDetail() {
                     setSelectedQuiz(prev => ({
                         ...(prev || selectedQuiz),
                         today_attempts: response.data.today_attempts,
+                        attempts_count: (prev?.attempts_count ?? selectedQuiz?.attempts_count ?? 0) + 1,
                         can_attempt: response.data.can_attempt,
                         best_score: Math.max((prev?.best_score || selectedQuiz?.best_score || 0), response.data.score),
+                        last_score: response.data.score,
                         points_earned: response.data.points_earned !== undefined ? response.data.points_earned : (prev?.points_earned || selectedQuiz?.points_earned),
                         best_points_earned: Math.max((prev?.best_points_earned || selectedQuiz?.best_points_earned || 0), (response.data.points_earned || 0)),
+                        last_points_earned: response.data.points_earned !== undefined ? response.data.points_earned : response.data.score,
                         max_possible_points: response.data.max_possible_points || prev?.max_possible_points || selectedQuiz?.max_possible_points,
                         scoring_mode: response.data.scoring_mode || prev?.scoring_mode || selectedQuiz?.scoring_mode,
                         is_passed: response.data.passed || prev?.is_passed || selectedQuiz.is_passed,
+                        last_is_passed: Boolean(response.data.passed),
                         has_pre_test: finalAttemptType === 'pre_test' ? true : (prev?.has_pre_test || selectedQuiz.has_pre_test),
                         pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : (prev?.pre_test_score || selectedQuiz.pre_test_score),
                         pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : (prev?.pre_test_points_earned || selectedQuiz.pre_test_points_earned),
@@ -6335,13 +6352,17 @@ function CourseDetail() {
                         return {
                             ...q,
                             today_attempts: response.data.today_attempts,
+                            attempts_count: (q.attempts_count || 0) + 1,
                             can_attempt: response.data.can_attempt,
                             best_score: Math.max(q.best_score || 0, response.data.score),
+                            last_score: response.data.score,
                             points_earned: response.data.points_earned !== undefined ? response.data.points_earned : q.points_earned,
                             best_points_earned: Math.max(q.best_points_earned || 0, response.data.points_earned || 0),
+                            last_points_earned: response.data.points_earned !== undefined ? response.data.points_earned : response.data.score,
                             max_possible_points: response.data.max_possible_points || q.max_possible_points,
                             scoring_mode: response.data.scoring_mode || q.scoring_mode,
                             is_passed: response.data.passed || q.is_passed,
+                            last_is_passed: Boolean(response.data.passed),
                             has_pre_test: finalAttemptType === 'pre_test' ? true : q.has_pre_test,
                             pre_test_score: finalAttemptType === 'pre_test' ? response.data.score : q.pre_test_score,
                             pre_test_points_earned: finalAttemptType === 'pre_test' ? response.data.points_earned : q.pre_test_points_earned,
@@ -10927,7 +10948,117 @@ function CourseDetail() {
 
                                                                     </div>
 
+                                                                    {(() => {
+                                                                        const qMax = getQuizMaxScore(selectedQuiz);
+                                                                        if (isPreTest && selectedQuiz.has_pre_test) {
+                                                                            const preScoreFormatted = formatQuizScoreWithMax(
+                                                                                selectedQuiz.pre_test_score || 0,
+                                                                                qMax,
+                                                                                selectedQuiz.pre_test_points_earned,
+                                                                                selectedQuiz.scoring_mode
+                                                                            );
+                                                                            return (
+                                                                                <div className="alert alert-success d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm" style={{ background: '#ecfdf5', color: '#065f46', borderLeft: '4px solid #10b981' }}>
+                                                                                    <div className="d-flex align-items-center gap-2">
+                                                                                        <i className="fas fa-check-circle text-success fs-5"></i>
+                                                                                        <div>
+                                                                                            <div className="fw-bold small">Pre-test Telah Diselesaikan</div>
+                                                                                            <div className="text-muted" style={{ fontSize: '12px' }}>Hasil diagnostik awal Anda telah tercatat.</div>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <div className="d-flex align-items-center gap-2">
+                                                                                        <span className="badge bg-white text-success border border-success-subtle px-3 py-2 fw-bold" style={{ fontSize: '13px' }}>
+                                                                                            Skor Pre-test: {preScoreFormatted}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        }
 
+                                                                        if (isPostTest && selectedQuiz.has_post_test) {
+                                                                            const postScoreVal = selectedQuiz.post_test_score || 0;
+                                                                            const postScoreFormatted = formatQuizScoreWithMax(
+                                                                                postScoreVal,
+                                                                                qMax,
+                                                                                selectedQuiz.post_test_points_earned,
+                                                                                selectedQuiz.scoring_mode
+                                                                            );
+                                                                            const predicateLabel = selectedQuiz.post_test_predicate || getScorePredicate(postScoreVal, qMax)?.label;
+                                                                            const isPostPassed = Boolean(selectedQuiz.is_passed);
+                                                                            return (
+                                                                                <div className={`alert ${isPostPassed ? 'alert-success' : 'alert-danger'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPostPassed ? '#ecfdf5' : '#fef2f2', color: isPostPassed ? '#065f46' : '#991b1b', borderLeft: `4px solid ${isPostPassed ? '#10b981' : '#ef4444'}` }}>
+                                                                                    <div className="d-flex align-items-center gap-2">
+                                                                                        <i className={`fas ${isPostPassed ? 'fa-award text-success' : 'fa-times-circle text-danger'} fs-5`}></i>
+                                                                                        <div>
+                                                                                            <div className="fw-bold small">
+                                                                                                Post-test Telah Diselesaikan &bull; {isPostPassed ? 'Lulus' : 'Belum Lulus'}
+                                                                                            </div>
+                                                                                            {predicateLabel && (
+                                                                                                <div className="text-muted" style={{ fontSize: '12px' }}>Predikat: <strong>{predicateLabel}</strong></div>
+                                                                                            )}
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <div className="d-flex align-items-center gap-2">
+                                                                                        <span className={`badge bg-white ${isPostPassed ? 'text-success border-success-subtle' : 'text-danger border-danger-subtle'} border px-3 py-2 fw-bold`} style={{ fontSize: '13px' }}>
+                                                                                            Skor Post-test: {postScoreFormatted}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        const hasRegularAttempt = selectedQuiz.quiz_type !== 'pre_post_test' && (
+                                                                            (selectedQuiz.attempts_count || 0) > 0 ||
+                                                                            (selectedQuiz.today_attempts || 0) > 0 ||
+                                                                            (selectedQuiz.best_score || 0) > 0 ||
+                                                                            (selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined) ||
+                                                                            Boolean(selectedQuiz.is_passed)
+                                                                        );
+
+                                                                        if (hasRegularAttempt) {
+                                                                            const bestScoreFormatted = formatQuizScoreWithMax(
+                                                                                selectedQuiz.best_score || 0,
+                                                                                qMax,
+                                                                                selectedQuiz.best_points_earned !== undefined ? selectedQuiz.best_points_earned : selectedQuiz.points_earned,
+                                                                                selectedQuiz.scoring_mode
+                                                                            );
+                                                                            const lastScoreVal = selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined
+                                                                                ? selectedQuiz.last_score
+                                                                                : (selectedQuiz.best_score || 0);
+                                                                            const lastScoreFormatted = formatQuizScoreWithMax(
+                                                                                lastScoreVal,
+                                                                                qMax,
+                                                                                selectedQuiz.last_points_earned !== undefined ? selectedQuiz.last_points_earned : selectedQuiz.points_earned,
+                                                                                selectedQuiz.scoring_mode
+                                                                            );
+                                                                            const isPassed = Boolean(selectedQuiz.is_passed);
+                                                                            return (
+                                                                                <div className={`alert ${isPassed ? 'alert-success' : 'alert-warning'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPassed ? '#ecfdf5' : '#fffbeb', color: isPassed ? '#065f46' : '#92400e', borderLeft: `4px solid ${isPassed ? '#10b981' : '#f59e0b'}` }}>
+                                                                                    <div className="d-flex align-items-center gap-2">
+                                                                                        <i className={`fas ${isPassed ? 'fa-check-circle text-success' : 'fa-history text-warning'} fs-5`}></i>
+                                                                                        <div>
+                                                                                            <div className="fw-bold small">
+                                                                                                Riwayat Skor Kuis &bull; {isPassed ? 'Lulus' : 'Belum Lulus'}
+                                                                                            </div>
+                                                                                            <div className="text-muted" style={{ fontSize: '12px' }}>
+                                                                                                {isPassed ? 'Nilai kelulusan telah terpenuhi.' : 'Anda dapat mencoba kembali untuk meningkatkan skor.'}
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                                        <span className={`badge bg-white ${isPassed ? 'text-success border-success-subtle' : 'text-dark border-warning-subtle'} border px-2 py-2 fw-bold`} style={{ fontSize: '12.5px' }}>
+                                                                                            <i className="fas fa-trophy me-1 text-warning"></i>Skor Terbaik: {bestScoreFormatted}
+                                                                                        </span>
+                                                                                        <span className="badge bg-white text-secondary border px-2 py-2 fw-semibold" style={{ fontSize: '12.5px' }}>
+                                                                                            <i className="fas fa-clock me-1 text-teal"></i>Skor Terakhir: {lastScoreFormatted}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        return null;
+                                                                    })()}
 
                                                                     {selectedQuiz.quiz_type !== 'pre_post_test' && selectedQuiz.today_attempts > 0 && (
 

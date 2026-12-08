@@ -2413,29 +2413,32 @@ class StudentQuizListAPIView(generics.ListAPIView):
                 else:
                     today_attempts = api_models.QuizAttempt.get_daily_attempts_count(user, quiz, attempt_type='quiz')
                     can_attempt = api_models.QuizAttempt.can_attempt_quiz(user, quiz, attempt_type='quiz')
-                    
-                    quiz_data['today_attempts'] = today_attempts
-                    quiz_data['can_attempt'] = can_attempt
-                    quiz_data['best_score'] = best_attempt.score if best_attempt else 0
-                    if best_attempt:
+                    last_attempt = api_models.QuizAttempt.objects.filter(user=user, quiz=quiz).order_by('-date_attempted', '-id').first()
+                    attempts_count = api_models.QuizAttempt.objects.filter(user=user, quiz=quiz).count()
+
+                    def resolve_attempt_points(attempt_obj):
+                        if not attempt_obj:
+                            return None
                         if scoring_mode == 'weighted':
-                            if best_attempt.points_earned is not None and float(best_attempt.points_earned) > 0:
-                                quiz_data['points_earned'] = float(best_attempt.points_earned)
-                                quiz_data['best_points_earned'] = float(best_attempt.points_earned)
-                            elif max_possible > Decimal('0.00'):
-                                calc_pts = round((float(best_attempt.score) / 100.0) * float(max_possible), 2)
-                                quiz_data['points_earned'] = calc_pts
-                                quiz_data['best_points_earned'] = calc_pts
-                            else:
-                                quiz_data['points_earned'] = float(best_attempt.score)
-                                quiz_data['best_points_earned'] = float(best_attempt.score)
-                        else:
-                            quiz_data['points_earned'] = float(best_attempt.score)
-                            quiz_data['best_points_earned'] = float(best_attempt.score)
-                    else:
-                        quiz_data['points_earned'] = None
-                        quiz_data['best_points_earned'] = None
+                            if attempt_obj.points_earned is not None and float(attempt_obj.points_earned) > 0:
+                                return float(attempt_obj.points_earned)
+                            if max_possible > Decimal('0.00'):
+                                return round((float(attempt_obj.score) / 100.0) * float(max_possible), 2)
+                        return float(attempt_obj.score)
+
+                    best_pts = resolve_attempt_points(best_attempt)
+                    last_pts = resolve_attempt_points(last_attempt)
+
+                    quiz_data['today_attempts'] = today_attempts
+                    quiz_data['attempts_count'] = attempts_count
+                    quiz_data['can_attempt'] = can_attempt
+                    quiz_data['best_score'] = float(best_attempt.score) if best_attempt else 0
+                    quiz_data['last_score'] = float(last_attempt.score) if last_attempt else None
+                    quiz_data['points_earned'] = best_pts
+                    quiz_data['best_points_earned'] = best_pts
+                    quiz_data['last_points_earned'] = last_pts
                     quiz_data['is_passed'] = best_attempt.is_passed if best_attempt else False
+                    quiz_data['last_is_passed'] = bool(last_attempt.is_passed) if last_attempt else False
                     quiz_data['current_mode'] = 'quiz'
                     if not prev_regular_passed:
                         quiz_data['is_locked'] = True
@@ -2532,12 +2535,22 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                     can_attempt = api_models.QuizAttempt.can_attempt_quiz(user, quiz, attempt_type='quiz')
                     best_attempt = api_models.QuizAttempt.objects.filter(
                         user=user, quiz=quiz
-                    ).order_by('-score').first()
+                    ).order_by('-score', '-date_attempted').first()
+                    last_attempt = api_models.QuizAttempt.objects.filter(
+                        user=user, quiz=quiz
+                    ).order_by('-date_attempted', '-id').first()
+                    attempts_count = api_models.QuizAttempt.objects.filter(user=user, quiz=quiz).count()
 
                     quiz_data['today_attempts'] = today_attempts
+                    quiz_data['attempts_count'] = attempts_count
                     quiz_data['can_attempt'] = can_attempt
                     quiz_data['best_score'] = float(best_attempt.score) if best_attempt else 0
+                    quiz_data['last_score'] = float(last_attempt.score) if last_attempt else None
+                    quiz_data['best_points_earned'] = float(best_attempt.points_earned) if (best_attempt and best_attempt.points_earned is not None and float(best_attempt.points_earned) > 0) else (float(best_attempt.score) if best_attempt else None)
+                    quiz_data['last_points_earned'] = float(last_attempt.points_earned) if (last_attempt and last_attempt.points_earned is not None and float(last_attempt.points_earned) > 0) else (float(last_attempt.score) if last_attempt else None)
+                    quiz_data['points_earned'] = quiz_data['best_points_earned']
                     quiz_data['is_passed'] = best_attempt.is_passed if best_attempt else False
+                    quiz_data['last_is_passed'] = bool(last_attempt.is_passed) if last_attempt else False
 
                 # Dynamic Modular Question Sampling (Pre/Post-Test Blueprint)
                 blueprint_rules = getattr(quiz, 'blueprint_rules', None)

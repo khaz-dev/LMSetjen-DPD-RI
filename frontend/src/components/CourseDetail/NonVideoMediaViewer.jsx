@@ -950,70 +950,80 @@ const NonVideoMediaViewer = forwardRef(({
                 )}
 
                 {/* Bottom Bar Panduan & Aksi */}
-                <div
-                    className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
-                    style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
-                >
-                    <div className="text-muted" style={{ flex: '1 1 220px', minWidth: 0 }}>
-                        {isAudio ? (
-                            <>
-                                <i className="fas fa-headphones me-1 text-teal"></i>
-                                Dengarkan seluruh audio ini hingga selesai untuk membuka evaluasi materi dan bab selanjutnya.
-                            </>
-                        ) : (isPdf || isPresentation) ? (
-                            !isDocReadyToComplete ? (
-                                <>
-                                    <i className="fas fa-hourglass-half me-1 text-warning"></i>
-                                    Harap pelajari materi hingga waktu membaca wajib selesai: <strong>{formatTime(remainingDocSeconds)}</strong> tersisa.
-                                </>
-                            ) : (
-                                <>
-                                    <i className="fas fa-check-circle me-1 text-success"></i>
-                                    Waktu membaca wajib telah terpenuhi. Silakan klik <strong>Selesaikan Modul</strong> untuk melanjutkan.
-                                </>
-                            )
-                        ) : (
-                            <>
-                                <i className="fas fa-info-circle me-1 text-teal"></i>
-                                Setelah mempelajari materi {typeBadge.label.toLowerCase()} ini, klik <strong>Tandai Selesai</strong> untuk membuka bab selanjutnya.
-                            </>
-                        )}
-                    </div>
+                {(() => {
+                    const isLessonCompleted = Boolean(isCompleted || curriculumNav?.isCurrentCompleted);
+                    return (
+                        <div
+                            className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
+                            style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
+                        >
+                            <div className="text-muted" style={{ flex: '1 1 220px', minWidth: 0 }}>
+                                {isLessonCompleted ? (
+                                    <>
+                                        <i className="fas fa-check-circle me-1 text-success"></i>
+                                        Materi ini telah diselesaikan. Anda dapat melanjutkan ke materi berikutnya.
+                                    </>
+                                ) : isAudio ? (
+                                    <>
+                                        <i className="fas fa-headphones me-1 text-teal"></i>
+                                        Dengarkan seluruh audio ini hingga selesai untuk membuka evaluasi materi dan bab selanjutnya.
+                                    </>
+                                ) : (isPdf || isPresentation) ? (
+                                    !isDocReadyToComplete ? (
+                                        <>
+                                            <i className="fas fa-hourglass-half me-1 text-warning"></i>
+                                            Harap pelajari materi hingga waktu membaca wajib selesai: <strong>{formatTime(remainingDocSeconds)}</strong> tersisa.
+                                        </>
+                                    ) : (
+                                        <>
+                                            <i className="fas fa-check-circle me-1 text-success"></i>
+                                            Waktu membaca wajib telah terpenuhi. Silakan klik <strong>Selesaikan Modul</strong> untuk melanjutkan.
+                                        </>
+                                    )
+                                ) : (
+                                    <>
+                                        <i className="fas fa-info-circle me-1 text-teal"></i>
+                                        Setelah mempelajari materi {typeBadge.label.toLowerCase()} ini, klik <strong>Tandai Selesai</strong> untuk membuka bab selanjutnya.
+                                    </>
+                                )}
+                            </div>
 
-                    {/* Tombol Navigasi & Aksi Selesaikan Modul */}
-                    <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
-                        <MaterialDownloadButton
-                            variantItem={variantItem}
-                            isCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
-                            compact={true}
-                        />
-                        <LessonNavigationButtons
-                            curriculumNav={curriculumNav}
-                            isCurrentCompleted={Boolean(isCompleted || curriculumNav?.isCurrentCompleted)}
-                            compact={true}
-                            renderMiddle={
-                                !isCompleted && !isAudio ? (
-                                    <button
-                                        type="button"
-                                        className={`btn btn-sm ${(isPdf || isPresentation) && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
-                                        onClick={handleMarkComplete}
-                                        disabled={((isPdf || isPresentation) && !isDocReadyToComplete) || isCheckingQuestion}
-                                        title={((isPdf || isPresentation) && !isDocReadyToComplete) ? `Waktu membaca tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
-                                        style={{ fontSize: '11.5px' }}
-                                    >
-                                        {isCheckingQuestion ? (
-                                            <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
-                                        ) : ((isPdf || isPresentation) && !isDocReadyToComplete) ? (
-                                            <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
-                                        ) : (
-                                            <><i className="fas fa-check me-1"></i>Selesaikan Modul</>
-                                        )}
-                                    </button>
-                                ) : null
-                            }
-                        />
-                    </div>
-                </div>
+                            {/* Tombol Navigasi & Aksi Selesaikan Modul */}
+                            <div className="d-flex align-items-center gap-2 flex-wrap ms-auto flex-shrink-0">
+                                <MaterialDownloadButton
+                                    variantItem={variantItem}
+                                    isCompleted={isLessonCompleted}
+                                    compact={true}
+                                />
+                                <LessonNavigationButtons
+                                    curriculumNav={curriculumNav}
+                                    isCurrentCompleted={isLessonCompleted}
+                                    compact={true}
+                                    renderMiddle={
+                                        !isLessonCompleted && !isAudio ? (
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${(isPdf || isPresentation) && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
+                                                onClick={handleMarkComplete}
+                                                disabled={((isPdf || isPresentation) && !isDocReadyToComplete) || isCheckingQuestion}
+                                                title={((isPdf || isPresentation) && !isDocReadyToComplete) ? `Waktu membaca tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
+                                                style={{ fontSize: '11.5px' }}
+                                            >
+                                                {isCheckingQuestion ? (
+                                                    <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
+                                                ) : ((isPdf || isPresentation) && !isDocReadyToComplete) ? (
+                                                    <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
+                                                ) : (
+                                                    <><i className="fas fa-check me-1"></i>Selesaikan Modul</>
+                                                )}
+                                            </button>
+                                        ) : null
+                                    }
+                                />
+                            </div>
+                        </div>
+                    );
+                })()}
 
                 {/* Modal Pertanyaan Penyelesaian Pelajaran - di dalam viewerRef agar tampil saat fullscreen */}
                 {showQuestionModal && completionQuestion && (
