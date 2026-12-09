@@ -7271,7 +7271,100 @@ class KirkpatrickEvaluation(models.Model):
         return f"Evaluasi L1: {self.course.title} - {self.user.username} ({self.average_score}/5.00)"
 
 
+class AIConversation(models.Model):
+    """Persistent conversation thread between a user and Manta AI."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name="ai_conversations")
+    session_key = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    role = models.CharField(max_length=20, default="student", db_index=True)
+    title = models.CharField(max_length=255, default="Percakapan Manta AI")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        verbose_name = "AI Conversation"
+        verbose_name_plural = "AI Conversations"
+
+    def __str__(self):
+        owner = self.user.username if self.user else (self.session_key or "guest")
+        return f"Manta Chat ({owner} - {self.role})"
+
+
+class AIMessage(models.Model):
+    """Individual message in an AIConversation with optional user feedback (thumbs up/down)."""
+    SENDER_CHOICES = (
+        ("user", "User"),
+        ("bot", "Manta AI"),
+    )
+
+    conversation = models.ForeignKey(AIConversation, on_delete=models.CASCADE, related_name="messages")
+    sender = models.CharField(max_length=20, choices=SENDER_CHOICES)
+    text = models.TextField()
+    source = models.CharField(max_length=60, blank=True, default="")
+    metadata = models.JSONField(default=dict, blank=True)
+    feedback_rating = models.SmallIntegerField(null=True, blank=True, help_text="1 = helpful, -1 = not helpful")
+    feedback_comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = "AI Message"
+        verbose_name_plural = "AI Messages"
+
+    def __str__(self):
+        return f"[{self.sender}] {self.text[:50]}"
+
+
+class CourseContentChunk(models.Model):
+    """Extracted text chunks & optional vector embeddings from PDF, PPTX, DOCX, SCORM/H5P, and syllabus."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="rag_chunks")
+    variant = models.ForeignKey(Variant, on_delete=models.SET_NULL, null=True, blank=True)
+    variant_item = models.ForeignKey(VariantItem, on_delete=models.CASCADE, null=True, blank=True, related_name="rag_chunks")
+    source_type = models.CharField(max_length=30, default="syllabus", db_index=True)
+    source_title = models.CharField(max_length=255, blank=True, default="")
+    chunk_index = models.PositiveIntegerField(default=0)
+    content = models.TextField()
+    content_hash = models.CharField(max_length=64, db_index=True)
+    embedding = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["course_id", "variant_item_id", "chunk_index"]
+        indexes = [
+            models.Index(fields=["course", "source_type"]),
+        ]
+        verbose_name = "Course Content Chunk"
+        verbose_name_plural = "Course Content Chunks"
+
+    def __str__(self):
+        return f"{self.course_id} | {self.source_type} #{self.chunk_index}: {self.source_title[:40]}"
+
+
+def auto_index_course_rag_on_course_save(sender, instance, **kwargs):
+    """Automatically update CourseContentChunk when a Published course is saved."""
+    if getattr(instance, "platform_status", None) != "Published":
+        return
+    try:
+        from api.services.manta_rag import index_course_content
+        index_course_content(instance, embed=False)
+    except Exception:
+        pass
+
+
+def auto_index_course_rag_on_item_save(sender, instance, **kwargs):
+    """Automatically update CourseContentChunk when a lesson in a Published course is saved."""
+    try:
+        course = instance.variant.course if instance.variant else None
+        if course and getattr(course, "platform_status", None) == "Published":
+            from api.services.manta_rag import index_course_content
+            index_course_content(course, embed=False)
+    except Exception:
+        pass
+
+
 # Connect the signals
 post_save.connect(sync_teacher_with_profile, sender=Teacher)
 post_save.connect(track_course_click, sender=SearchLog)
 post_save.connect(update_search_taxonomy, sender=SearchLog)
+post_save.connect(auto_index_course_rag_on_course_save, sender=Course)
+post_save.connect(auto_index_course_rag_on_item_save, sender=VariantItem)

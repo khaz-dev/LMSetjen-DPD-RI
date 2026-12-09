@@ -385,11 +385,17 @@ urlpatterns = [
 
     # ✨ AI Virtual Assistant (Manta) Endpoints
     path("ai/chat/", api_views.AIAssistantChatAPIView.as_view(), name="ai-assistant-chat"),
+    path("ai/chat/stream/", api_views.AIAssistantChatStreamAPIView.as_view(), name="ai-assistant-chat-stream"),
+    path("ai/tts/", api_views.AIAssistantTTSAPIView.as_view(), name="ai-assistant-tts"),
     path("ai/suggestions/", api_views.AIAssistantSuggestionsAPIView.as_view(), name="ai-assistant-suggestions"),
     path("ai/nudge/", api_views.AILearningNudgeAPIView.as_view(), name="ai-assistant-nudge"),
     path("ai/notes/save/", api_views.AIAssistantSaveNoteAPIView.as_view(), name="ai-assistant-save-note"),
     path("ai/notifications/sync/", api_views.AIMantaNotificationsSyncAPIView.as_view(), name="ai-manta-notifications-sync"),
     path("ai/milestones/", api_views.AIMantaMilestonesAPIView.as_view(), name="ai-manta-milestones"),
+    path("ai/history/", api_views.AIAssistantHistoryAPIView.as_view(), name="ai-assistant-history"),
+    path("ai/feedback/", api_views.AIAssistantFeedbackAPIView.as_view(), name="ai-assistant-feedback"),
+    path("ai/rag/index/", api_views.AIAssistantIndexCourseRAGAPIView.as_view(), name="ai-rag-index"),
+    path("ai/admin/analytics/", api_views.AIAdminAnalyticsAPIView.as_view(), name="ai-admin-analytics"),
 
     # 🎮 MantaType Arcade Typing Game Endpoints
     path("manta-game/config/", api_views.MantaTypePublicConfigAPIView.as_view(), name="manta-game-config"),

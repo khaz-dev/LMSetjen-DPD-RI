@@ -10,6 +10,9 @@ Dirancang dengan prinsip:
 
 import os
 import re
+import io
+import wave
+import base64
 import json
 import logging
 import hashlib
@@ -17,9 +20,10 @@ import random
 import uuid
 import copy
 import math
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Tuple, Optional
 
 from django.conf import settings
+from django.http import HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.core.cache import cache
 from django.db.models import Q
@@ -30,6 +34,7 @@ from rest_framework import status
 import requests
 
 from api import models as api_models
+from api.services import manta_llm, manta_rag
 
 logger = logging.getLogger('api')
 
@@ -760,8 +765,11 @@ class AIAssistantChatAPIView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
-        user_message = request.data.get("message", "").strip()
-        history = request.data.get("history", [])
+        data = request.data if isinstance(request.data, dict) else {}
+        user_message = str(data.get("message") or "").strip()
+        history = data.get("history")
+        if not isinstance(history, list):
+            history = []
 
         if not user_message:
             return Response(
@@ -769,20 +777,153 @@ class AIAssistantChatAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # 1. Ekstraksi Konteks Pengguna (Personalisasi), Role Aktif, & Halaman Aktif (Page Awareness)
-        page_ctx = request.data.get("page_context") or {}
+        page_ctx = data.get("page_context")
+        if not isinstance(page_ctx, dict):
+            page_ctx = {}
+        pathname = page_ctx.get("pathname") or data.get("current_path") or ""
+        role_param = data.get("current_role") or data.get("role") or page_ctx.get("current_role")
+        user_ctx = self._get_user_context(request, role_override=role_param, pathname=pathname)
+
+        resp = self._dispatch_chat(request, user_message, history, page_ctx, pathname, user_ctx)
+        if resp.status_code == status.HTTP_200_OK and isinstance(resp.data, dict):
+            resp_data = dict(resp.data)
+            session_key = str(data.get("session_key") or "").strip()
+            conv_id, bot_msg_id = self._persist_ai_chat_turn(
+                request=request,
+                user_ctx=user_ctx,
+                session_key=session_key,
+                user_message=user_message,
+                response_data=resp_data,
+            )
+            if conv_id:
+                resp_data["conversation_id"] = conv_id
+            if bot_msg_id:
+                resp_data["message_id"] = bot_msg_id
+            return Response(resp_data, status=status.HTTP_200_OK)
+        return resp
+
+    def _persist_ai_chat_turn(
+        self,
+        request,
+        user_ctx: Dict[str, Any],
+        session_key: str,
+        user_message: str,
+        response_data: Dict[str, Any],
+    ) -> Tuple[Any, Any]:
+        """Persist user & Manta AI messages to AIConversation / AIMessage in DB."""
+        try:
+            user_obj = None
+            if request.user and request.user.is_authenticated:
+                user_obj = request.user
+            elif user_ctx.get("user_id"):
+                user_obj = api_models.User.objects.filter(id=user_ctx["user_id"]).first()
+
+            if not user_obj and not session_key:
+                return None, None
+
+            role = user_ctx.get("role", "student")
+            if user_obj:
+                conv = api_models.AIConversation.objects.filter(user=user_obj, role=role).order_by("-updated_at").first()
+                if not conv:
+                    conv = api_models.AIConversation.objects.create(
+                        user=user_obj,
+                        role=role,
+                        title=user_message[:120] or "Percakapan Manta AI",
+                    )
+            else:
+                conv = api_models.AIConversation.objects.filter(
+                    user__isnull=True, session_key=session_key, role=role
+                ).order_by("-updated_at").first()
+                if not conv:
+                    conv = api_models.AIConversation.objects.create(
+                        session_key=session_key,
+                        role=role,
+                        title=user_message[:120] or "Percakapan Manta AI",
+                    )
+
+            api_models.AIMessage.objects.create(
+                conversation=conv,
+                sender="user",
+                text=user_message,
+            )
+            meta_keys = (
+                "recommended_courses",
+                "matched_lessons",
+                "actions",
+                "interactive_quiz",
+                "flashcard_deck",
+                "active_mode",
+                "summary_card",
+                "milestone_gamification",
+                "user_notes",
+                "jp_tracker",
+                "video_jumper",
+                "rag_citations",
+            )
+            metadata = {k: response_data[k] for k in meta_keys if response_data.get(k) is not None}
+            bot_msg = api_models.AIMessage.objects.create(
+                conversation=conv,
+                sender="bot",
+                text=response_data.get("reply", ""),
+                source=str(response_data.get("source", ""))[:60],
+                metadata=metadata,
+            )
+            conv.save(update_fields=["updated_at"])
+            self._log_ai_content_gap_if_unmatched(user_obj, session_key, user_message, response_data)
+            return conv.id, bot_msg.id
+        except Exception as exc:
+            logger.warning(f"Failed to persist AI chat turn: {exc}")
+            return None, None
+
+    @staticmethod
+    def _log_ai_content_gap_if_unmatched(
+        user_obj: Any,
+        session_key: str,
+        user_message: str,
+        response_data: Dict[str, Any],
+    ) -> None:
+        """Record unmatched Manta AI queries into SearchLog & ContentGap for admin curriculum insights."""
+        try:
+            source = response_data.get("source", "")
+            if source not in ("smart_fallback", "cloud_llm", "cloud_llm_stream"):
+                return
+            if (
+                response_data.get("recommended_courses")
+                or response_data.get("matched_lessons")
+                or response_data.get("rag_citations")
+            ):
+                return
+            clean_q = (user_message or "").strip()
+            if len(clean_q) < 4:
+                return
+
+            api_models.SearchLog.log_search(
+                query=clean_q[:255],
+                results_count=0,
+                user=user_obj,
+                session_id=(session_key or "")[:100],
+            )
+            api_models.ContentGap.update_from_failed_searches(days=30)
+        except Exception as exc:
+            logger.warning(f"ContentGap AI logging skipped: {exc}")
+
+    def _resolve_course_and_lesson(
+        self, page_ctx: dict, pathname: str, user_ctx: Dict[str, Any]
+    ) -> Tuple[Any, Any, Optional[str]]:
+        """Resolve (current_course, current_lesson, course_slug) from page_context or pathname."""
         course_slug = page_ctx.get("course_slug")
-        pathname = page_ctx.get("pathname") or request.data.get("current_path") or ""
-        role_param = request.data.get("current_role") or request.data.get("role") or page_ctx.get("current_role")
+        enrollment_id = page_ctx.get("enrollment_id")
+        lesson_id = page_ctx.get("lesson_id")
 
         if not course_slug and "/course-detail/" in pathname:
             slug_match = re.search(r"/course-detail/([^/]+)/?", pathname)
             if slug_match:
                 course_slug = slug_match.group(1)
 
-        user_ctx = self._get_user_context(request, role_override=role_param, pathname=pathname)
-        user_id_str = str(user_ctx.get("user_id") or "guest")
-        role_key = f"_{user_ctx.get('role', 'student')}"
+        if not enrollment_id and "/student/course" in pathname:
+            enr_match = re.search(r"/student/courses?/([^/]+)/?", pathname)
+            if enr_match:
+                enrollment_id = enr_match.group(1)
 
         current_course = None
         if course_slug:
@@ -791,18 +932,83 @@ class AIAssistantChatAPIView(APIView):
             except Exception:
                 current_course = None
 
-        # 2. Normalisasi teks & User-Isolated Caching (termasuk role_key & course_slug jika ada)
+        if not current_course and enrollment_id and user_ctx.get("is_authenticated") and user_ctx.get("user_id"):
+            try:
+                enr_obj = api_models.EnrolledCourse.objects.filter(
+                    enrollment_id=enrollment_id,
+                    user_id=user_ctx["user_id"]
+                ).select_related("course").first()
+                if enr_obj and enr_obj.course:
+                    current_course = enr_obj.course
+                    course_slug = current_course.slug
+            except Exception:
+                current_course = None
+
+        current_lesson = None
+        if lesson_id:
+            try:
+                lesson_qs = api_models.VariantItem.objects.select_related("variant", "variant__course")
+                current_lesson = lesson_qs.filter(variant_item_id=lesson_id).first()
+                if not current_lesson and str(lesson_id).isdigit():
+                    current_lesson = lesson_qs.filter(id=int(lesson_id)).first()
+                if current_lesson and not current_course and current_lesson.variant and current_lesson.variant.course:
+                    if current_lesson.variant.course.platform_status == "Published":
+                        current_course = current_lesson.variant.course
+                        course_slug = current_course.slug
+            except Exception:
+                current_lesson = None
+
+        return current_course, current_lesson, course_slug
+
+    def _dispatch_chat(
+        self,
+        request,
+        user_message: str,
+        history: list,
+        page_ctx: dict,
+        pathname: str,
+        user_ctx: Dict[str, Any],
+        skip_cloud_llm: bool = False,
+    ):
+        # 1. Ekstraksi Konteks Pengguna (Personalisasi), Role Aktif, & Halaman Aktif (Page Awareness)
+        user_id_str = str(user_ctx.get("user_id") or "guest")
+        role_key = f"_{user_ctx.get('role', 'student')}"
+        current_course, current_lesson, course_slug = self._resolve_course_and_lesson(page_ctx, pathname, user_ctx)
+
+        # 2. Normalisasi teks & User-Isolated Caching (termasuk role_key, course_slug, & lesson_id jika ada)
         norm_query = re.sub(r"[^\w\s]", "", user_message.lower()).strip()
         course_slug_key = f"_{course_slug}" if course_slug else ""
-        cache_key = f"ai_manta_chat_{user_id_str}{role_key}{course_slug_key}_{hashlib.md5(norm_query.encode('utf-8')).hexdigest()}"
+        lesson_key = f"_l{current_lesson.id}" if current_lesson else ""
+        cache_key = f"ai_manta_chat_{user_id_str}{role_key}{course_slug_key}{lesson_key}_{hashlib.md5(norm_query.encode('utf-8')).hexdigest()}"
         cached_result = cache.get(cache_key)
         if cached_result:
             return Response(cached_result, status=status.HTTP_200_OK)
+
+        # 2.9. Multi-Intent Orchestrator (Gemini Function Calling) jika pertanyaan menggabungkan >=2 topik
+        ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+        if ai_api_key and re.search(r"\b(dan|sekaligus|serta|lalu|kemudian|sambil)\b", norm_query):
+            intent_hits = sum([
+                bool(re.search(r"\b(rangkum|ringkas|intisari|takeaways?)\b", norm_query)),
+                bool(re.search(r"\b(20\s*jp|jam\s*pelajaran|target\s*jp|jp\s*saya)\b", norm_query)),
+                bool(re.search(r"\b(flashcard|latihan\s*(kuis|soal)|simulasi\s*kuis)\b", norm_query)),
+                bool(re.search(r"\b(kursus\s*saya|progres\s*(belajar|saya)|sertifikat\s*saya)\b", norm_query)),
+                bool(re.search(r"\b(cari\s*kursus|rekomendasi\s*kursus|cari\s*materi)\b", norm_query)),
+            ])
+            if intent_hits >= 2:
+                multi_resp = self._build_cloud_llm_response(
+                    user_message, history, ai_api_key, user_ctx, current_course, current_lesson=current_lesson
+                )
+                if multi_resp:
+                    cache.set(cache_key, multi_resp, timeout=180)
+                    return Response(multi_resp, status=status.HTTP_200_OK)
 
         # 3. Handle Pertanyaan Kontekstual Khusus Halaman Kursus yang Sedang Dilihat
         if current_course:
             is_course_context_query = bool(re.search(
                 r"\b(kursus\s*ini|pelatihan\s*ini|materi\s*ini|silabus|modul\s*ini|bab\s*ini|instruktur(\s*ini)?|pengajar(\s*ini)?|prasyarat|syarat\s*lulus|evaluasi|tentang\s*kursus\s*ini|ringkasan\s*kursus|jadwal\s*kursus)\b",
+                norm_query
+            )) and not bool(re.search(
+                r"\b(rangkum(an)?|ringkas(an)?|intisari|takeaways?|kesimpulan|flashcard|flash\s*card|latihan|simulasi|kartu|menit|detik|timestamp|lompat)\b",
                 norm_query
             ))
             if is_course_context_query:
@@ -1053,9 +1259,9 @@ class AIAssistantChatAPIView(APIView):
                 cache.set(cache_key, course_response, timeout=180)
                 return Response(course_response, status=status.HTTP_200_OK)
 
-        # 10. Cloud AI Engine (Google Gemini / OpenAI) jika tersedia di .env
+        # 10. Cloud AI Engine (Google Gemini dengan Function Calling) jika tersedia di .env
         ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
-        if ai_api_key:
+        if ai_api_key and not skip_cloud_llm:
             # Ambil konteks silabus/modul terkait untuk memperkaya pemahaman LLM
             matched_lessons_ctx = None
             try:
@@ -1076,68 +1282,18 @@ class AIAssistantChatAPIView(APIView):
             except Exception:
                 matched_lessons_ctx = None
 
-            cloud_reply = self._call_gemini_api(user_message, history, ai_api_key, user_ctx, current_course, matched_lessons_ctx)
-            if cloud_reply:
-                active_role = user_ctx.get("role", "student")
-                if active_role == "admin":
-                    actions = [
-                        {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
-                        {"label": "📝 Review Kursus", "url": "/admin/courses/", "type": "route"},
-                        {"label": "👥 Manajemen Pengguna", "url": "/admin/users/", "type": "route"},
-                        {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"}
-                    ]
-                    suggested_qs = [
-                        "Berapa banyak kursus yang sedang menunggu review dan persetujuan admin?",
-                        "Ringkasan statistik LMS Setjen DPD RI saat ini",
-                        "Bagaimana cara mengelola akun dan hak akses pengguna di LMS?"
-                    ]
-                elif active_role == "instructor":
-                    actions = [
-                        {"label": "📊 Dashboard Instruktur", "url": "/instructor/dashboard/", "type": "route"},
-                        {"label": "📚 Kursus Kelolaan", "url": "/instructor/courses/", "type": "route"},
-                        {"label": "➕ Buat Kursus Baru", "url": "/instructor/create-course/", "type": "route"},
-                        {"label": "👥 Daftar Peserta", "url": "/instructor/students/", "type": "route"}
-                    ]
-                    suggested_qs = [
-                        "Bagaimana spesifikasi dan cara mengunggah paket modul SCORM 1.2?",
-                        "Berapa jumlah peserta terdaftar dan ulasan pada kursus yang saya ajar?",
-                        "Bagaimana panduan membuat materi kursus baru?"
-                    ]
-                else:
-                    actions = [
-                        {"label": "🔍 Katalog Kursus", "url": "/search/", "type": "route"},
-                        {"label": "📜 Sertifikat Saya", "url": "/student/sertifikat/", "type": "route"}
-                    ]
-                    if current_course:
-                        actions.insert(0, {
-                            "label": f"📖 Kursus: {current_course.title[:20]}...",
-                            "url": f"/course-detail/{current_course.slug}/",
-                            "type": "route"
-                        })
-                    elif user_ctx["is_authenticated"] and user_ctx.get("latest_course"):
-                        latest = user_ctx["latest_course"]
-                        if not latest.get("is_completed") and latest.get("enrollment_id"):
-                            actions.insert(0, {
-                                "label": "▶️ Lanjut Belajar",
-                                "url": f"/student/courses/{latest['enrollment_id']}/",
-                                "type": "route"
-                            })
-                    suggested_qs = [
-                        "Bagaimana cara unduh sertifikat?",
-                        "Cari kursus terbaru",
-                        "Apa itu LMS Setjen DPD RI?"
-                    ]
-
-                result = {
-                    "status": "success",
-                    "reply": cloud_reply,
-                    "source": "cloud_llm",
-                    "suggested_questions": suggested_qs,
-                    "actions": actions,
-                    "recommended_courses": []
-                }
-                cache.set(cache_key, result, timeout=300)
-                return Response(result, status=status.HTTP_200_OK)
+            cloud_result = self._build_cloud_llm_response(
+                user_message,
+                history,
+                ai_api_key,
+                user_ctx,
+                current_course,
+                matched_lessons_ctx=matched_lessons_ctx,
+                current_lesson=current_lesson,
+            )
+            if cloud_result:
+                cache.set(cache_key, cloud_result, timeout=300)
+                return Response(cloud_result, status=status.HTTP_200_OK)
 
         # 10. Smart Contextual Fallback (Sopan, Ramah, Membantu & Adaptif Sesuai Peran Aktif)
         featured_courses = self._get_featured_courses()
@@ -3056,30 +3212,159 @@ class AIAssistantChatAPIView(APIView):
             }
         }
 
-        # Format teks siap simpan ke Catatan Belajar untuk setiap kartu
-        for deck_key, d in curated_flashcard_decks.items():
-            for c in d["cards"]:
-                c["plain_text_note"] = (
-                    f"📌 FLASHCARD BELAJAR: {c['front_title']}\n"
-                    f"Topik: {d['topic']}\n"
-                    f"Pelatihan: {d['course_title']}\n\n"
-                    f"❓ Pertanyaan / Konsep Kunci:\n{c['front_prompt']}\n\n"
-                    f"💡 Intisari Penjelasan:\n{c['back_summary']}\n\n"
-                    f"🎯 Poin Aksi ASN:\n{c.get('key_takeaway', '')}\n\n"
+        # 0. Coba generate soal latihan & flashcard dinamis berbasis konten kursus aktual via Gemini
+        target_quiz_course = current_course
+        if not target_quiz_course and user_ctx.get("latest_course"):
+            try:
+                target_quiz_course = api_models.Course.objects.filter(
+                    id=user_ctx["latest_course"]["id"], platform_status="Published"
+                ).first()
+            except Exception:
+                target_quiz_course = None
+        if not target_quiz_course:
+            try:
+                target_quiz_course = api_models.Course.objects.filter(
+                    platform_status="Published", is_published_version=True
+                ).order_by("-id").first()
+            except Exception:
+                target_quiz_course = None
+
+        ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+        dynamic_payload = None
+        if target_quiz_course and ai_api_key:
+            try:
+                course_items = list(
+                    api_models.VariantItem.objects.filter(variant__course=target_quiz_course)
+                    .order_by("variant__order", "order")[:12]
+                )
+                dynamic_payload = manta_llm.generate_dynamic_quiz_and_flashcards(
+                    target_quiz_course, course_items, raw_message, ai_api_key
+                )
+            except Exception as dyn_exc:
+                logger.warning(f"Dynamic quiz/flashcard generation skipped: {dyn_exc}")
+
+        if dynamic_payload:
+            dyn_cards = []
+            for idx, card in enumerate(dynamic_payload["cards"], 1):
+                c_obj = {
+                    "id": f"dyn_c_{target_quiz_course.id}_{idx}",
+                    "front_title": card.get("front_title", f"Konsep {idx}"),
+                    "front_prompt": card.get("front_prompt", ""),
+                    "back_summary": card.get("back_summary", ""),
+                    "key_takeaway": card.get("key_takeaway", ""),
+                    "tag": card.get("tag", "Konsep Utama"),
+                }
+                c_obj["plain_text_note"] = (
+                    f"📌 FLASHCARD BELAJAR: {c_obj['front_title']}\n"
+                    f"Topik: {dynamic_payload['deck_topic']}\n"
+                    f"Pelatihan: {target_quiz_course.title}\n\n"
+                    f"❓ Pertanyaan / Konsep Kunci:\n{c_obj['front_prompt']}\n\n"
+                    f"💡 Intisari Penjelasan:\n{c_obj['back_summary']}\n\n"
+                    f"🎯 Poin Aksi ASN:\n{c_obj['key_takeaway']}\n\n"
                     f"(Disimpan dari Manta AI - LMS Setjen DPD RI)"
                 )
+                dyn_cards.append(c_obj)
 
-        # Pilih deck flashcard yang sesuai
-        if "persidangan" in norm_query or "sidang" in norm_query or "paripurna" in norm_query or "tatib" in norm_query:
-            selected_deck = copy.deepcopy(curated_flashcard_decks["tata_tertib"])
-        elif "berakhlak" in norm_query or "asn" in norm_query or "nilai" in norm_query or "akhlak" in norm_query:
-            selected_deck = copy.deepcopy(curated_flashcard_decks["berakhlak"])
+            selected_deck = {
+                "deck_id": f"deck_dyn_{target_quiz_course.id}",
+                "topic": dynamic_payload["deck_topic"],
+                "course_title": target_quiz_course.title,
+                "course_slug": target_quiz_course.slug,
+                "cards": dyn_cards,
+            }
+            dyn_q = dynamic_payload["quiz"]
+            quiz_item = {
+                "id": f"dyn_quiz_{target_quiz_course.id}_{uuid.uuid4().hex[:6]}",
+                "course_title": target_quiz_course.title,
+                "course_slug": target_quiz_course.slug,
+                "topic": dyn_q.get("topic", target_quiz_course.title),
+                "question": dyn_q.get("question", ""),
+                "choices": dyn_q.get("choices", []),
+                "correct_key": dyn_q.get("correct_key", "A"),
+                "explanation": dyn_q.get("explanation", ""),
+            }
         else:
-            selected_deck = copy.deepcopy(curated_flashcard_decks["design_thinking"])
+            # Fallback: Format teks siap simpan ke Catatan Belajar untuk setiap kartu kurasi
+            for deck_key, d in curated_flashcard_decks.items():
+                for c in d["cards"]:
+                    c["plain_text_note"] = (
+                        f"📌 FLASHCARD BELAJAR: {c['front_title']}\n"
+                        f"Topik: {d['topic']}\n"
+                        f"Pelatihan: {d['course_title']}\n\n"
+                        f"❓ Pertanyaan / Konsep Kunci:\n{c['front_prompt']}\n\n"
+                        f"💡 Intisari Penjelasan:\n{c['back_summary']}\n\n"
+                        f"🎯 Poin Aksi ASN:\n{c.get('key_takeaway', '')}\n\n"
+                        f"(Disimpan dari Manta AI - LMS Setjen DPD RI)"
+                    )
 
-        if current_course:
-            selected_deck["course_title"] = current_course.title
-            selected_deck["course_slug"] = current_course.slug
+            # Pilih deck flashcard yang sesuai
+            if "persidangan" in norm_query or "sidang" in norm_query or "paripurna" in norm_query or "tatib" in norm_query:
+                selected_deck = copy.deepcopy(curated_flashcard_decks["tata_tertib"])
+            elif "berakhlak" in norm_query or "asn" in norm_query or "nilai" in norm_query or "akhlak" in norm_query:
+                selected_deck = copy.deepcopy(curated_flashcard_decks["berakhlak"])
+            else:
+                selected_deck = copy.deepcopy(curated_flashcard_decks["design_thinking"])
+
+            if current_course:
+                selected_deck["course_title"] = current_course.title
+                selected_deck["course_slug"] = current_course.slug
+
+            # Ambil pertanyaan dari database kuis nyata LMS jika tersedia
+            db_candidates = []
+            try:
+                q_filter = Q(quiz__course__platform_status="Published")
+                if current_course:
+                    q_filter &= Q(quiz__course=current_course)
+                elif "design" in norm_query or "inovasi" in norm_query:
+                    q_filter &= Q(quiz__course__title__icontains="design")
+
+                db_qq_list = api_models.QuizQuestion.objects.filter(q_filter).select_related('quiz', 'quiz__course')
+                for qq in db_qq_list:
+                    if len(qq.question_text.strip()) < 15 or "asas" in qq.question_text.lower() or "waqq" in qq.question_text.lower():
+                        continue
+                    choices = list(api_models.QuizChoice.objects.filter(question=qq).order_by('id'))
+                    if len(choices) >= 3 and any(c.is_correct for c in choices):
+                        letters = ["A", "B", "C", "D", "E"]
+                        formatted_choices = []
+                        correct_key = "A"
+                        correct_text = ""
+                        for idx, c in enumerate(choices[:4]):
+                            key = letters[idx]
+                            formatted_choices.append({"key": key, "text": c.choice_text})
+                            if c.is_correct:
+                                correct_key = key
+                                correct_text = c.choice_text
+
+                        c_title = qq.quiz.course.title if qq.quiz and qq.quiz.course else "Pelatihan LMS Setjen DPD RI"
+                        c_slug = qq.quiz.course.slug if qq.quiz and qq.quiz.course else "search"
+                        db_candidates.append({
+                            "id": f"db_qq_{qq.id}",
+                            "course_title": c_title,
+                            "course_slug": c_slug,
+                            "topic": qq.quiz.title,
+                            "question": qq.question_text,
+                            "choices": formatted_choices,
+                            "correct_key": correct_key,
+                            "explanation": f"Jawaban yang tepat adalah opsi {correct_key}: '{correct_text}'. Pemahaman materi ini menjadi indikator penting dalam evaluasi kompetensi pada modul {qq.quiz.title}."
+                        })
+            except Exception as e:
+                logger.warning(f"Error fetching database quiz questions: {e}")
+
+            # Gabungkan bank soal
+            pool = []
+            if "persidangan" in norm_query or "sidang" in norm_query or "paripurna" in norm_query:
+                pool = [q for q in curated_quiz_bank if "parlemen" in q["id"] or "risalah" in q["id"]]
+            elif "hukum" in norm_query or "naskah" in norm_query or "legislasi" in norm_query:
+                pool = [q for q in curated_quiz_bank if "legal" in q["id"]]
+            elif "berakhlak" in norm_query or "asn" in norm_query or "nilai" in norm_query:
+                pool = [q for q in curated_quiz_bank if "asn" in q["id"]]
+            elif "design" in norm_query or "inovasi" in norm_query:
+                pool = db_candidates + [q for q in curated_quiz_bank if "dt_" in q["id"]]
+
+            if not pool:
+                pool = db_candidates + curated_quiz_bank
+
+            quiz_item = random.choice(pool)
 
         curated_quiz_bank = [
             {
@@ -3188,63 +3473,6 @@ class AIAssistantChatAPIView(APIView):
                 "explanation": "Risalah Resmi Persidangan memuat transkripsi utuh kata demi kata (verbatim) dari seluruh rekaman jalannya sidang paripurna atau rapat alat kelengkapan DPD RI, yang disusun oleh Perisalah Legislatif sebagai dokumen otentik negara."
             }
         ]
-
-        # Ambil pertanyaan dari database kuis nyata LMS jika tersedia
-        db_candidates = []
-        try:
-            q_filter = Q(quiz__course__platform_status="Published")
-            if current_course:
-                q_filter &= Q(quiz__course=current_course)
-            elif "design" in norm_query or "inovasi" in norm_query:
-                q_filter &= Q(quiz__course__title__icontains="design")
-
-            db_qq_list = api_models.QuizQuestion.objects.filter(q_filter).select_related('quiz', 'quiz__course')
-            for qq in db_qq_list:
-                if len(qq.question_text.strip()) < 15 or "asas" in qq.question_text.lower() or "waqq" in qq.question_text.lower():
-                    continue
-                choices = list(api_models.QuizChoice.objects.filter(question=qq).order_by('id'))
-                if len(choices) >= 3 and any(c.is_correct for c in choices):
-                    letters = ["A", "B", "C", "D", "E"]
-                    formatted_choices = []
-                    correct_key = "A"
-                    correct_text = ""
-                    for idx, c in enumerate(choices[:4]):
-                        key = letters[idx]
-                        formatted_choices.append({"key": key, "text": c.choice_text})
-                        if c.is_correct:
-                            correct_key = key
-                            correct_text = c.choice_text
-
-                    c_title = qq.quiz.course.title if qq.quiz and qq.quiz.course else "Pelatihan LMS Setjen DPD RI"
-                    c_slug = qq.quiz.course.slug if qq.quiz and qq.quiz.course else "search"
-                    db_candidates.append({
-                        "id": f"db_qq_{qq.id}",
-                        "course_title": c_title,
-                        "course_slug": c_slug,
-                        "topic": qq.quiz.title,
-                        "question": qq.question_text,
-                        "choices": formatted_choices,
-                        "correct_key": correct_key,
-                        "explanation": f"Jawaban yang tepat adalah opsi {correct_key}: '{correct_text}'. Pemahaman materi ini menjadi indikator penting dalam evaluasi kompetensi pada modul {qq.quiz.title}."
-                    })
-        except Exception as e:
-            logger.warning(f"Error fetching database quiz questions: {e}")
-
-        # Gabungkan bank soal
-        pool = []
-        if "persidangan" in norm_query or "sidang" in norm_query or "paripurna" in norm_query:
-            pool = [q for q in curated_quiz_bank if "parlemen" in q["id"] or "risalah" in q["id"]]
-        elif "hukum" in norm_query or "naskah" in norm_query or "legislasi" in norm_query:
-            pool = [q for q in curated_quiz_bank if "legal" in q["id"]]
-        elif "berakhlak" in norm_query or "asn" in norm_query or "nilai" in norm_query:
-            pool = [q for q in curated_quiz_bank if "asn" in q["id"]]
-        elif "design" in norm_query or "inovasi" in norm_query:
-            pool = db_candidates + [q for q in curated_quiz_bank if "dt_" in q["id"]]
-
-        if not pool:
-            pool = db_candidates + curated_quiz_bank
-
-        quiz_item = random.choice(pool)
 
         is_flashcard_mode = bool(re.search(r"\b(flashcard|flash\s*card|kartu|hafalan|deck)\b", norm_query))
         active_mode = "flashcards" if is_flashcard_mode else "quiz"
@@ -3370,8 +3598,27 @@ class AIAssistantChatAPIView(APIView):
         elif "bab 3" in norm_query or "prototipe" in norm_query or "prototype" in norm_query:
             chapter_title = variants[2].title if len(variants) > 2 else "Bab 3: Prototyping Cepat & Validasi Solusi"
 
-        # 3. Bentuk konten Golden Takeaways & Action Steps
-        if target_course and "design" in target_course.title.lower():
+        # 3. Bentuk konten Golden Takeaways & Action Steps secara dinamis via LLM (dengan fallback kurasi)
+        ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+        course_items = []
+        if target_course:
+            try:
+                course_items = list(
+                    api_models.VariantItem.objects.filter(variant__course=target_course)
+                    .order_by("variant__order", "order")[:15]
+                )
+            except Exception:
+                course_items = []
+
+        dynamic_summary = manta_llm.generate_dynamic_summary(
+            target_course, chapter_title, variants, course_items, ai_api_key
+        ) if target_course and ai_api_key else None
+
+        if dynamic_summary:
+            topic_label = dynamic_summary["topic_label"]
+            takeaways = dynamic_summary["takeaways"]
+            action_steps = dynamic_summary["action_steps"]
+        elif target_course and "design" in target_course.title.lower():
             topic_label = chapter_title or "Intisari Lengkap Design Thinking ASN"
             takeaways = [
                 "Human-Centered Mindset (Empati Pengguna): Inovasi birokrasi sejati selalu diawali dengan empati mendalam terhadap kebutuhan, keresahan, dan harapan pengguna layanan (Anggota Dewan, publik, dan sesama rekan ASN), bukan sekadar kepatuhan prosedur administratif yang kaku.",
@@ -4516,15 +4763,41 @@ class AIAssistantChatAPIView(APIView):
             
             qs = api_models.Course.objects.filter(platform_status="Published", is_published_version=True)
             
+            matched_courses = None
             if tokens:
                 q_filters = Q()
                 for token in tokens:
                     q_filters |= Q(title__icontains=token) | Q(description__icontains=token)
                 matched_courses = qs.filter(q_filters)[:4]
-            else:
-                matched_courses = qs.order_by("-id")[:4]
+                if not matched_courses.exists():
+                    try:
+                        uid = user_ctx.get("user_id")
+                        u_obj = api_models.User.objects.filter(id=uid).first() if uid else None
+                        api_models.SearchLog.log_search(
+                            query=" ".join(tokens)[:255],
+                            results_count=0,
+                            user=u_obj,
+                        )
+                        api_models.ContentGap.update_from_failed_searches(days=30)
+                    except Exception:
+                        pass
+            elif user_ctx.get("is_authenticated") and user_ctx.get("user_id"):
+                # Prioritaskan rekomendasi personal dari Tier-1 CourseRecommendation jika tersedia
+                pers_recs = (
+                    api_models.CourseRecommendation.objects.filter(
+                        user_id=user_ctx["user_id"],
+                        course__platform_status="Published",
+                        course__is_published_version=True,
+                    )
+                    .select_related("course", "course__category")
+                    .order_by("-score")[:4]
+                )
+                if pers_recs.exists():
+                    matched_courses = [r.course for r in pers_recs]
 
-            if not matched_courses.exists():
+            if matched_courses is None:
+                matched_courses = qs.order_by("-id")[:4]
+            elif hasattr(matched_courses, "exists") and not matched_courses.exists():
                 matched_courses = qs.order_by("-id")[:3]
 
             course_list = []
@@ -4537,7 +4810,7 @@ class AIAssistantChatAPIView(APIView):
                     "level": getattr(c, "level", "Semua Tingkat")
                 })
 
-            if tokens and matched_courses.exists():
+            if tokens and course_list:
                 reply = (
                     f"Berikut adalah beberapa kursus di **LMS Setjen DPD RI** yang sesuai dengan pencarian Anda "
                     f"(*{', '.join(tokens)}*):\n\n"
@@ -4598,80 +4871,182 @@ class AIAssistantChatAPIView(APIView):
         except Exception:
             return []
 
-    def _call_gemini_api(self, message: str, history: List[Dict[str, Any]], api_key: str, user_ctx: Dict[str, Any], current_course: Any = None, matched_lessons_context: List[Dict[str, Any]] = None) -> str:
-        """Panggilan ke Google Gemini API dengan prompt terpersonalisasi, peka konteks kursus, dan silabus aktual."""
-        try:
-            user_name = user_ctx.get("name", "Rekan Pembelajar")
-            auth_status = "Pengguna Terdaftar / Login" if user_ctx.get("is_authenticated") else "Tamu / Belum Login"
-            active_role = user_ctx.get("role", "student")
-            active_role_display = user_ctx.get("role_display", "Peserta")
-            available_roles = ", ".join(user_ctx.get("available_roles", [active_role]))
+    def _build_system_instruction_and_rag(
+        self,
+        message: str,
+        api_key: str,
+        user_ctx: Dict[str, Any],
+        current_course: Any = None,
+        matched_lessons_context: List[Dict[str, Any]] = None,
+        current_lesson: Any = None,
+    ) -> Tuple[str, List[Dict[str, Any]]]:
+        """Build personalized role-aware system instruction + RAG document chunks."""
+        user_name = user_ctx.get("name", "Rekan Pembelajar")
+        auth_status = "Pengguna Terdaftar / Login" if user_ctx.get("is_authenticated") else "Tamu / Belum Login"
+        active_role = user_ctx.get("role", "student")
+        active_role_display = user_ctx.get("role_display", "Peserta")
+        available_roles = ", ".join(user_ctx.get("available_roles", [active_role]))
 
-            enrolled_info = f"{user_ctx.get('enrolled_count', 0)} kursus terdaftar"
-            cert_info = f"{user_ctx.get('certificates_count', 0)} sertifikat diperoleh"
-            latest = user_ctx.get("latest_course")
-            latest_info = f"Kursus aktif terakhir: {latest['title']} ({latest['progress']}%)" if latest else "Belum ada kursus aktif"
+        enrolled_info = f"{user_ctx.get('enrolled_count', 0)} kursus terdaftar"
+        cert_info = f"{user_ctx.get('certificates_count', 0)} sertifikat diperoleh"
+        latest = user_ctx.get("latest_course")
+        latest_info = f"Kursus aktif terakhir: {latest['title']} ({latest['progress']}%)" if latest else "Belum ada kursus aktif"
 
-            role_specific_ctx = ""
-            if active_role == "admin":
-                role_specific_ctx = (
-                    f"\n- Konteks Peran Pengguna: ADMINISTRATOR SISTEM ({active_role_display})\n"
-                    f"  Hak Akses Akun: {available_roles}\n"
-                    f"  Statistik Operasional: {user_ctx.get('admin_total_users', 0)} pengguna terdaftar, {user_ctx.get('admin_total_courses', 0)} kursus katalog, {user_ctx.get('admin_pending_reviews', 0)} kursus menunggu review/kurasi\n"
-                    f"  Pedoman Respons: Berikan jawaban dari sudut pandang administrator pengelola sistem (kurasi dan approval kursus, manajemen user & peran, analitik sistem, template sertifikat). Jangan meminta admin mengerjakan kuis untuk sertifikat kecuali membahas alur peserta.\n"
-                )
-            elif active_role == "instructor":
-                role_specific_ctx = (
-                    f"\n- Konteks Peran Pengguna: INSTRUKTUR ({active_role_display})\n"
-                    f"  Hak Akses Akun: {available_roles}\n"
-                    f"  Statistik Mengajar: {user_ctx.get('teacher_courses_count', 0)} kursus kelolaan ({user_ctx.get('teacher_published_count', 0)} terbit, {user_ctx.get('teacher_draft_count', 0)} draf, {user_ctx.get('teacher_review_count', 0)} review), {user_ctx.get('teacher_students_count', 0)} peserta terdaftar\n"
-                    f"  Pedoman Respons: Berikan jawaban dari sudut pandang instruktur pengampu (pembuatan kurikulum/silabus, spesifikasi paket SCORM 1.2, pembuatan soal kuis, passing grade, manajemen peserta, dan tanya-jawab).\n"
-                )
-            else:
-                role_specific_ctx = (
-                    f"\n- Konteks Peran Pengguna: PESERTA ({active_role_display})\n"
-                    f"  Riwayat Belajar: {enrolled_info}, {cert_info}\n"
-                    f"  Status Terakhir: {latest_info}\n"
-                    f"  Pedoman Respons: Berikan jawaban berorientasi belajar mandiri, pemahaman modul, pencapaian 20 JP ASN LAN RI, pengerjaan kuis, dan pengunduhan sertifikat resmi.\n"
-                )
-
-            course_context_str = ""
-            if current_course:
-                teacher_disp = getattr(current_course.teacher, "full_name", None) or getattr(current_course.teacher, "name", "Instruktur")
-                cat_disp = current_course.category.title if current_course.category else "Kompetensi Umum"
-                course_context_str = (
-                    f"\n- Halaman Kursus Yang Sedang Dibuka Pengguna:\n"
-                    f"  Judul: {current_course.title}\n"
-                    f"  Kategori: {cat_disp}\n"
-                    f"  Instruktur: {teacher_disp}\n"
-                    f"  Tingkat: {current_course.level}\n"
-                )
-
-            syllabus_context_str = ""
-            if matched_lessons_context:
-                syllabus_context_str = "\n- Modul & Materi Terkait di Database LMS:\n" + "\n".join([
-                    f"  * Modul '{item['title']}' di Bab '{item['chapter']}' (Pelatihan: '{item['course_title']}')"
-                    for item in matched_lessons_context[:4]
-                ])
-
-            system_instruction = (
-                "Anda adalah Manta, maskot resmi sekaligus Asisten AI Virtual LMS Sekretariat Jenderal "
-                "Dewan Perwakilan Daerah Republik Indonesia (Setjen DPD RI). Jawablah pertanyaan pengguna "
-                "dengan ramah, cerdas, solutif, dan rapi dalam Bahasa Indonesia yang santun.\n\n"
-                f"Konteks Pengguna Saat Ini:\n"
-                f"- Nama: {user_name}\n"
-                f"- Status Akun: {auth_status}\n"
-                f"{role_specific_ctx}"
-                f"{course_context_str}"
-                f"{syllabus_context_str}\n\n"
-                "Pedoman Balasan:\n"
-                "- Sapalah pengguna dengan hormat sesuai perannya (misalnya 'Bapak/Ibu ' diikuti nama, atau 'Administrator Bapak/Ibu ' atau 'Instruktur Bapak/Ibu ' jika relevan).\n"
-                "- Gunakan Markdown tebal (**teks**), poin bernomor/bullet, dan emoji yang relevan.\n"
-                "- Sadari penuh peran aktif pengguna: sesuaikan jawaban untuk kebutuhan Peserta, Instruktur, atau Administrator.\n"
-                "- Selalu berorientasi mendukung peningkatan kompetensi aparatur di lingkungan Setjen DPD RI."
+        if active_role == "admin":
+            role_specific_ctx = (
+                f"\n- Konteks Peran Pengguna: ADMINISTRATOR SISTEM ({active_role_display})\n"
+                f"  Hak Akses Akun: {available_roles}\n"
+                f"  Statistik Operasional: {user_ctx.get('admin_total_users', 0)} pengguna terdaftar, {user_ctx.get('admin_total_courses', 0)} kursus katalog, {user_ctx.get('admin_pending_reviews', 0)} kursus menunggu review/kurasi\n"
+                f"  Pedoman Respons: Berikan jawaban dari sudut pandang administrator pengelola sistem (kurasi dan approval kursus, manajemen user & peran, analitik sistem, template sertifikat). Jangan meminta admin mengerjakan kuis untuk sertifikat kecuali membahas alur peserta.\n"
+            )
+        elif active_role == "instructor":
+            role_specific_ctx = (
+                f"\n- Konteks Peran Pengguna: INSTRUKTUR ({active_role_display})\n"
+                f"  Hak Akses Akun: {available_roles}\n"
+                f"  Statistik Mengajar: {user_ctx.get('teacher_courses_count', 0)} kursus kelolaan ({user_ctx.get('teacher_published_count', 0)} terbit, {user_ctx.get('teacher_draft_count', 0)} draf, {user_ctx.get('teacher_review_count', 0)} review), {user_ctx.get('teacher_students_count', 0)} peserta terdaftar\n"
+                f"  Pedoman Respons: Berikan jawaban dari sudut pandang instruktur pengampu (pembuatan kurikulum/silabus, spesifikasi paket SCORM 1.2, pembuatan soal kuis, passing grade, manajemen peserta, dan tanya-jawab).\n"
+            )
+        else:
+            role_specific_ctx = (
+                f"\n- Konteks Peran Pengguna: PESERTA ({active_role_display})\n"
+                f"  Riwayat Belajar: {enrolled_info}, {cert_info}\n"
+                f"  Status Terakhir: {latest_info}\n"
+                f"  Pedoman Respons: Berikan jawaban berorientasi belajar mandiri, pemahaman modul, pencapaian 20 JP ASN LAN RI, pengerjaan kuis, dan pengunduhan sertifikat resmi.\n"
             )
 
-            models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite"]
+        course_context_str = ""
+        if current_course:
+            teacher_disp = getattr(current_course.teacher, "full_name", None) or getattr(current_course.teacher, "name", "Instruktur")
+            cat_disp = current_course.category.title if current_course.category else "Kompetensi Umum"
+            course_context_str = (
+                f"\n- Halaman Kursus Yang Sedang Dibuka Pengguna:\n"
+                f"  Judul: {current_course.title}\n"
+                f"  Kategori: {cat_disp}\n"
+                f"  Instruktur: {teacher_disp}\n"
+                f"  Tingkat: {current_course.level}\n"
+            )
+        if current_lesson:
+            lesson_desc = re.sub(r'<[^>]+>', '', (current_lesson.description or '')).strip()
+            chapter_name = current_lesson.variant.title if current_lesson.variant else "-"
+            course_context_str += (
+                f"\n- Modul/Pelajaran Yang Sedang Dibuka:\n"
+                f"  Bab: {chapter_name}\n"
+                f"  Judul Materi: {current_lesson.title}\n"
+                f"  Tipe: {current_lesson.file_type}\n"
+            )
+            if lesson_desc:
+                course_context_str += f"  Ringkasan Materi: {lesson_desc[:350]}\n"
+
+        syllabus_context_str = ""
+        if matched_lessons_context:
+            syllabus_context_str = "\n- Modul & Materi Terkait di Database LMS:\n" + "\n".join([
+                f"  * Modul '{item['title']}' di Bab '{item['chapter']}' (Pelatihan: '{item['course_title']}')"
+                for item in matched_lessons_context[:4]
+            ])
+
+        rag_citations: List[Dict[str, Any]] = []
+        try:
+            rag_chunks = manta_rag.retrieve_relevant_chunks(
+                message, course=current_course, top_k=3, api_key=api_key
+            )
+            if rag_chunks:
+                rag_citations = [
+                    {
+                        "source_title": ch["source_title"],
+                        "source_type": ch["source_type"],
+                        "course_title": ch["course_title"],
+                        "course_slug": ch["course_slug"],
+                        "score": ch["score"],
+                    }
+                    for ch in rag_chunks
+                ]
+                syllabus_context_str += "\n- Kutipan Isi Materi Pembelajaran (RAG):\n" + "\n".join([
+                    f"  * [{ch['source_type'].upper()} - {ch['source_title']}]: {ch['content'][:420]}"
+                    for ch in rag_chunks
+                ])
+        except Exception as rag_exc:
+            logger.warning(f"RAG retrieval skipped: {rag_exc}")
+
+        system_instruction = (
+            "Anda adalah Manta, maskot resmi sekaligus Asisten AI Virtual LMS Sekretariat Jenderal "
+            "Dewan Perwakilan Daerah Republik Indonesia (Setjen DPD RI). Jawablah pertanyaan pengguna "
+            "dengan ramah, cerdas, solutif, dan rapi dalam Bahasa Indonesia yang santun.\n\n"
+            f"Konteks Pengguna Saat Ini:\n"
+            f"- Nama: {user_name}\n"
+            f"- Status Akun: {auth_status}\n"
+            f"{role_specific_ctx}"
+            f"{course_context_str}"
+            f"{syllabus_context_str}\n\n"
+            "Pedoman Balasan:\n"
+            "- Sapalah pengguna dengan hormat sesuai perannya (misalnya 'Bapak/Ibu ' diikuti nama, atau 'Administrator Bapak/Ibu ' atau 'Instruktur Bapak/Ibu ' jika relevan).\n"
+            "- Gunakan Markdown tebal (**teks**), poin bernomor/bullet, dan emoji yang relevan.\n"
+            "- Sadari penuh peran aktif pengguna: sesuaikan jawaban untuk kebutuhan Peserta, Instruktur, atau Administrator.\n"
+            "- Selalu berorientasi mendukung peningkatan kompetensi aparatur di lingkungan Setjen DPD RI."
+        )
+        return system_instruction, rag_citations
+
+    def _call_gemini_api(
+        self,
+        message: str,
+        history: List[Dict[str, Any]],
+        api_key: str,
+        user_ctx: Dict[str, Any],
+        current_course: Any = None,
+        matched_lessons_context: List[Dict[str, Any]] = None,
+        current_lesson: Any = None,
+    ) -> str:
+        """Panggilan ke Google Gemini API dengan prompt terpersonalisasi, peka konteks kursus, dan silabus aktual."""
+        try:
+            system_instruction, rag_citations = self._build_system_instruction_and_rag(
+                message, api_key, user_ctx, current_course, matched_lessons_context, current_lesson
+            )
+            self._last_rag_citations = rag_citations
+
+            tool_outputs_collector: List[Dict[str, Any]] = []
+            try:
+                def _tool_executor(fn_name: str, fn_args: Dict[str, Any]) -> Dict[str, Any]:
+                    q_arg = str(fn_args.get("query") or fn_args.get("topic_hint") or fn_args.get("topic") or message).strip()
+                    q_norm = re.sub(r"[^\w\s]", "", q_arg.lower()).strip()
+                    res = None
+                    if fn_name == "get_my_learning_status":
+                        res = self._handle_personalized_courses(user_ctx)
+                    elif fn_name == "get_asn_jp_status":
+                        res = self._handle_asn_jp_tracker(user_ctx, "20 jp")
+                    elif fn_name == "search_courses":
+                        res = self._search_courses_response(q_arg, q_norm, user_ctx)
+                    elif fn_name == "search_lessons":
+                        res = self._search_lessons_response(q_arg, q_norm, user_ctx, current_course)
+                    elif fn_name == "summarize_course":
+                        res = self._handle_course_summarizer(q_arg, q_norm, user_ctx, current_course)
+                    elif fn_name == "generate_quiz_or_flashcards":
+                        mode_arg = str(fn_args.get("mode") or "quiz").lower()
+                        q_combined = f"{mode_arg} {q_norm}".strip()
+                        res = self._handle_quiz_prep_simulator(q_arg, q_combined, user_ctx, current_course)
+
+                    if not isinstance(res, dict):
+                        return {"llm_summary": "Data tidak ditemukan."}
+
+                    tool_outputs_collector.append({"name": fn_name, "result": res})
+                    return {
+                        "llm_summary": (res.get("reply") or "")[:1200],
+                        "recommended_courses": res.get("recommended_courses", []),
+                        "matched_lessons": res.get("matched_lessons", []),
+                    }
+
+                tool_reply, _ = manta_llm.run_gemini_with_tools(
+                    message=message,
+                    history=history,
+                    api_key=api_key,
+                    system_instruction=system_instruction,
+                    tool_executor=_tool_executor,
+                )
+                if tool_reply:
+                    self._last_tool_outputs = tool_outputs_collector
+                    return tool_reply
+            except Exception as tool_exc:
+                logger.warning(f"Gemini tool orchestrator fallback: {tool_exc}")
+
+            models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]
             
             contents = []
             for h in (history or [])[-4:]:
@@ -4703,6 +5078,7 @@ class AIAssistantChatAPIView(APIView):
                         if candidates and "content" in candidates[0]:
                             parts = candidates[0]["content"].get("parts", [])
                             if parts and "text" in parts[0]:
+                                self._last_tool_outputs = []
                                 return parts[0]["text"].strip()
                     else:
                         logger.info(f"Gemini model {model_name} returned {resp.status_code}: {resp.text[:150]}")
@@ -4712,6 +5088,113 @@ class AIAssistantChatAPIView(APIView):
         except Exception as e:
             logger.info(f"Gemini API fallback skipped: {e}")
         return None
+
+    def _build_cloud_llm_response(
+        self,
+        user_message: str,
+        history: List[Dict[str, Any]],
+        api_key: str,
+        user_ctx: Dict[str, Any],
+        current_course: Any = None,
+        matched_lessons_ctx: List[Dict[str, Any]] = None,
+        current_lesson: Any = None,
+    ) -> Dict[str, Any]:
+        """Build final API response for cloud LLM / tool-calling turns, merging any rich UI payloads."""
+        self._last_tool_outputs = []
+        cloud_reply = self._call_gemini_api(
+            user_message,
+            history,
+            api_key,
+            user_ctx,
+            current_course,
+            matched_lessons_ctx,
+            current_lesson=current_lesson,
+        )
+        if not cloud_reply:
+            return None
+
+        active_role = user_ctx.get("role", "student")
+        if active_role == "admin":
+            actions = [
+                {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
+                {"label": "📝 Review Kursus", "url": "/admin/courses/", "type": "route"},
+                {"label": "👥 Manajemen Pengguna", "url": "/admin/users/", "type": "route"},
+                {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"}
+            ]
+            suggested_qs = [
+                "Berapa banyak kursus yang sedang menunggu review dan persetujuan admin?",
+                "Ringkasan statistik LMS Setjen DPD RI saat ini",
+                "Bagaimana cara mengelola akun dan hak akses pengguna di LMS?"
+            ]
+        elif active_role == "instructor":
+            actions = [
+                {"label": "📊 Dashboard Instruktur", "url": "/instructor/dashboard/", "type": "route"},
+                {"label": "📚 Kursus Kelolaan", "url": "/instructor/courses/", "type": "route"},
+                {"label": "➕ Buat Kursus Baru", "url": "/instructor/create-course/", "type": "route"},
+                {"label": "👥 Daftar Peserta", "url": "/instructor/students/", "type": "route"}
+            ]
+            suggested_qs = [
+                "Bagaimana spesifikasi dan cara mengunggah paket modul SCORM 1.2?",
+                "Berapa jumlah peserta terdaftar dan ulasan pada kursus yang saya ajar?",
+                "Bagaimana panduan membuat materi kursus baru?"
+            ]
+        else:
+            actions = [
+                {"label": "🔍 Katalog Kursus", "url": "/search/", "type": "route"},
+                {"label": "📜 Sertifikat Saya", "url": "/student/sertifikat/", "type": "route"}
+            ]
+            if current_course:
+                actions.insert(0, {
+                    "label": f"📖 Kursus: {current_course.title[:20]}...",
+                    "url": f"/course-detail/{current_course.slug}/",
+                    "type": "route"
+                })
+            elif user_ctx["is_authenticated"] and user_ctx.get("latest_course"):
+                latest = user_ctx["latest_course"]
+                if not latest.get("is_completed") and latest.get("enrollment_id"):
+                    actions.insert(0, {
+                        "label": "▶️ Lanjut Belajar",
+                        "url": f"/student/courses/{latest['enrollment_id']}/",
+                        "type": "route"
+                    })
+            suggested_qs = [
+                "Bagaimana cara unduh sertifikat?",
+                "Cari kursus terbaru",
+                "Apa itu LMS Setjen DPD RI?"
+            ]
+
+        result = {
+            "status": "success",
+            "reply": cloud_reply,
+            "source": "cloud_llm",
+            "suggested_questions": suggested_qs,
+            "actions": actions,
+            "recommended_courses": [],
+        }
+        if getattr(self, "_last_rag_citations", None):
+            result["rag_citations"] = self._last_rag_citations
+
+        # Merge rich structured payloads from any invoked tools
+        for item in getattr(self, "_last_tool_outputs", []) or []:
+            t_res = item.get("result") or {}
+            if t_res.get("recommended_courses") and not result["recommended_courses"]:
+                result["recommended_courses"] = t_res["recommended_courses"]
+            if t_res.get("matched_lessons") and "matched_lessons" not in result:
+                result["matched_lessons"] = t_res["matched_lessons"]
+            if t_res.get("summary_card") and "summary_card" not in result:
+                result["summary_card"] = t_res["summary_card"]
+            if t_res.get("interactive_quiz") and "interactive_quiz" not in result:
+                result["interactive_quiz"] = t_res["interactive_quiz"]
+            if t_res.get("flashcard_deck") and "flashcard_deck" not in result:
+                result["flashcard_deck"] = t_res["flashcard_deck"]
+                result["active_mode"] = t_res.get("active_mode", "quiz")
+            if t_res.get("jp_tracker") and "jp_tracker" not in result:
+                result["jp_tracker"] = t_res["jp_tracker"]
+            for act in t_res.get("actions", [])[:2]:
+                if act not in result["actions"]:
+                    result["actions"].insert(0, act)
+
+        return result
 
 
 def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str = "") -> Dict[str, Any]:
@@ -4862,7 +5345,42 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
                 "enrollment_id": None
             }
 
-    # 3. Nudge untuk Peserta (Default Student Learning Nudge)
+    # 3. Nudge untuk Peserta (Default Student Learning Nudge + Tier-1 At-Risk Assessment)
+    at_risk = (
+        api_models.StudentRiskAssessment.objects.filter(
+            enrollment__user=user,
+            risk_level__in=["HIGH", "MEDIUM"],
+        )
+        .select_related("enrollment", "enrollment__course")
+        .order_by("-risk_score")
+        .first()
+    )
+    if at_risk and at_risk.enrollment and at_risk.enrollment.course:
+        enr = at_risk.enrollment
+        course = enr.course
+        try:
+            pct = round(enr.completion_percentage(), 1)
+        except Exception:
+            pct = 0.0
+        if pct < 100:
+            course_short = course.title[:24] + "..." if len(course.title) > 24 else course.title
+            return {
+                "has_nudge": True,
+                "nudge_type": "at_risk_support",
+                "risk_level": at_risk.risk_level,
+                "risk_score": round(float(at_risk.risk_score), 1),
+                "bubble_text": f"Halo Bapak/Ibu {display_name} 💡 Yuk lanjutkan '{course_short}' ({pct}%) agar target belajar tetap terjaga!",
+                "title": "Dukungan Belajar Proaktif (Manta Care)",
+                "message": f"Pelatihan '{course.title}' saat ini berada di {pct}% dengan prioritas pendampingan {at_risk.risk_level}. Mari tuntaskan modul berikutnya bersama Manta!",
+                "course_title": course.title,
+                "course_slug": course.slug,
+                "enrollment_id": enr.enrollment_id,
+                "progress": pct,
+                "remaining_lessons": 0,
+                "action_label": f"▶️ Lanjutkan Sekarang ({pct}%)",
+                "action_url": f"/student/courses/{enr.enrollment_id}/",
+            }
+
     enrollments = api_models.EnrolledCourse.objects.filter(user=user).select_related('course').order_by('-date')
 
     if not enrollments.exists():
@@ -5715,4 +6233,523 @@ class MantaTypeLeaderboardAPIView(APIView):
                 "status": "error",
                 "message": f"Gagal menyimpan skor: {str(e)}",
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class AIAssistantTTSAPIView(APIView):
+    """
+    Endpoint Text-to-Speech (TTS) Manta AI menggunakan Google Gemini Neural TTS:
+    POST /api/v1/ai/tts/
+    Menghasilkan audio WAV dengan karakter suara anak laki-laki yang ceria & enerjik
+    (seperti teman belajar sebaya).
+    """
+    permission_classes = [AllowAny]
+
+    @staticmethod
+    def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)  # 16-bit PCM
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm_bytes)
+        return buf.getvalue()
+
+    @staticmethod
+    def _generate_edge_tts_mp3(clean_text: str) -> bytes:
+        """Lapis 2 Fallback: Microsoft Edge Neural TTS (Ardi Ceria: id-ID-ArdiNeural)."""
+        import asyncio
+        import edge_tts
+
+        async def _synthesize() -> bytes:
+            comm = edge_tts.Communicate(
+                clean_text,
+                "id-ID-ArdiNeural",
+                pitch="+18Hz",
+                rate="+5%",
+            )
+            buf = io.BytesIO()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio" and chunk.get("data"):
+                    buf.write(chunk["data"])
+            return buf.getvalue()
+
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(_synthesize())
+        finally:
+            loop.close()
+
+    def post(self, request, *args, **kwargs):
+        raw_text = str(request.data.get("text", "") or "").strip()
+        if not raw_text:
+            return Response(
+                {"detail": "Teks untuk dibacakan tidak boleh kosong."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Batasi panjang teks agar latensi tetap responsif
+        clean_text = re.sub(r"\s+", " ", raw_text).strip()
+        if len(clean_text) > 1500:
+            clean_text = clean_text[:1500].rsplit(" ", 1)[0]
+
+        text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+        cache_key = f"manta_tts_v2_fenrir_{text_hash}"
+        cached_wav = cache.get(cache_key)
+        if cached_wav:
+            resp = HttpResponse(cached_wav, content_type="audio/wav")
+            resp["Cache-Control"] = "public, max-age=3600"
+            resp["X-Manta-TTS-Layer"] = "1-gemini-fenrir"
+            return resp
+
+        # Lapis 1 (Prioritas Utama): Google Gemini Neural TTS (Fenrir)
+        ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+        if ai_api_key:
+            tts_prompt = (
+                "Bacakan teks berikut dalam Bahasa Indonesia dengan suara anak laki-laki "
+                "yang ceria, enerjik, antusias, dan akrab seperti teman belajar sebaya. "
+                "Jangan membacakan simbol atau tanda baca aneh:\n\n"
+                f"{clean_text}"
+            )
+
+            payload = {
+                "contents": [{"parts": [{"text": tts_prompt}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {"voiceName": "Fenrir"}
+                        }
+                    },
+                },
+            }
+
+            models_to_try = ["gemini-2.5-flash-preview-tts"]
+            for model_name in models_to_try:
+                try:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={ai_api_key}"
+                    api_resp = requests.post(url, json=payload, timeout=40.0)
+                    if api_resp.status_code != 200:
+                        logger.warning(
+                            f"Gemini TTS {model_name} returned {api_resp.status_code}: {api_resp.text[:200]}"
+                        )
+                        continue
+
+                    data = api_resp.json()
+                    candidates = data.get("candidates", [])
+                    parts = (
+                        candidates[0].get("content", {}).get("parts", [])
+                        if candidates
+                        else []
+                    )
+                    inline_data = parts[0].get("inlineData", {}) if parts else {}
+                    b64_audio = inline_data.get("data")
+                    if not b64_audio:
+                        continue
+
+                    raw_audio = base64.b64decode(b64_audio)
+                    mime_type = inline_data.get("mimeType", "")
+
+                    if "wav" in mime_type.lower():
+                        wav_bytes = raw_audio
+                    else:
+                        rate_match = re.search(r"rate=(\d+)", mime_type)
+                        sample_rate = int(rate_match.group(1)) if rate_match else 24000
+                        wav_bytes = self._pcm_to_wav(raw_audio, sample_rate=sample_rate)
+
+                    cache.set(cache_key, wav_bytes, timeout=3600)
+                    resp = HttpResponse(wav_bytes, content_type="audio/wav")
+                    resp["Cache-Control"] = "public, max-age=3600"
+                    resp["X-Manta-TTS-Layer"] = "1-gemini-fenrir"
+                    return resp
+                except Exception as exc:
+                    logger.warning(f"Gemini TTS {model_name} error: {exc}")
+
+        # Lapis 2 (Fallback Server Bahasa Indonesia): Edge Neural TTS (Ardi Ceria)
+        edge_cache_key = f"manta_tts_v2_edge_ardi_ceria_{text_hash}"
+        cached_mp3 = cache.get(edge_cache_key)
+        if cached_mp3:
+            resp = HttpResponse(cached_mp3, content_type="audio/mpeg")
+            resp["Cache-Control"] = "public, max-age=600"
+            resp["X-Manta-TTS-Layer"] = "2-edge-ardi-ceria"
+            return resp
+
+        try:
+            mp3_bytes = self._generate_edge_tts_mp3(clean_text)
+            if mp3_bytes:
+                cache.set(edge_cache_key, mp3_bytes, timeout=600)
+                resp = HttpResponse(mp3_bytes, content_type="audio/mpeg")
+                resp["Cache-Control"] = "public, max-age=600"
+                resp["X-Manta-TTS-Layer"] = "2-edge-ardi-ceria"
+                return resp
+        except Exception as edge_exc:
+            logger.warning(f"Edge TTS fallback error: {edge_exc}")
+
+        # Jika Lapis 1 & Lapis 2 gagal, frontend otomatis memakai Lapis 3 (Web Speech API)
+        return Response(
+            {"detail": "Layanan Cloud TTS sedang tidak tersedia."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class AIAssistantHistoryAPIView(APIView):
+    """
+    GET /api/v1/ai/history/?role=student&session_key=...
+    DELETE /api/v1/ai/history/?role=student&session_key=...
+    Mengambil atau menghapus riwayat percakapan Manta AI yang tersimpan di database.
+    """
+    permission_classes = [AllowAny]
+
+    def _resolve_conversation(self, request):
+        role = (request.query_params.get("role") or request.data.get("role") or "student").lower().strip()
+        if role in ["teacher", "instructor", "pengajar"]:
+            role = "instructor"
+        elif role in ["admin", "administrator", "superadmin"]:
+            role = "admin"
+        else:
+            role = "student"
+
+        session_key = str(request.query_params.get("session_key") or request.data.get("session_key") or "").strip()
+        if request.user and request.user.is_authenticated:
+            return api_models.AIConversation.objects.filter(user=request.user, role=role).order_by("-updated_at").first()
+        if session_key:
+            return api_models.AIConversation.objects.filter(
+                user__isnull=True, session_key=session_key, role=role
+            ).order_by("-updated_at").first()
+        return None
+
+    def get(self, request, *args, **kwargs):
+        conv = self._resolve_conversation(request)
+        if not conv:
+            return Response({"status": "success", "conversation_id": None, "messages": []}, status=status.HTTP_200_OK)
+
+        msgs = list(conv.messages.order_by("-created_at", "-id")[:40])[::-1]
+        serialized = []
+        for m in msgs:
+            meta = m.metadata or {}
+            serialized.append({
+                "id": m.id,
+                "sender": m.sender,
+                "text": m.text,
+                "time": timezone.localtime(m.created_at).strftime("%H:%M") if m.created_at else "",
+                "feedback_rating": m.feedback_rating,
+                "courses": meta.get("recommended_courses", []),
+                "lessons": meta.get("matched_lessons", []),
+                "actions": meta.get("actions", []),
+                "quiz": meta.get("interactive_quiz"),
+                "flashcard_deck": meta.get("flashcard_deck"),
+                "active_mode": meta.get("active_mode", "quiz"),
+                "summary": meta.get("summary_card"),
+                "milestone_gamification": meta.get("milestone_gamification"),
+                "user_notes": meta.get("user_notes"),
+                "jp_tracker": meta.get("jp_tracker"),
+                "video_jumper": meta.get("video_jumper"),
+                "rag_citations": meta.get("rag_citations", []),
+            })
+        return Response({"status": "success", "conversation_id": conv.id, "messages": serialized}, status=status.HTTP_200_OK)
+
+    def delete(self, request, *args, **kwargs):
+        conv = self._resolve_conversation(request)
+        if conv:
+            conv.delete()
+        return Response({"status": "success", "cleared": True}, status=status.HTTP_200_OK)
+
+
+class AIAssistantFeedbackAPIView(APIView):
+    """
+    POST /api/v1/ai/feedback/
+    Menyimpan penilaian thumbs up (1) / thumbs down (-1) pada pesan balasan Manta AI.
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_msg_id = data.get("message_id")
+        rating = data.get("rating")
+        comment = str(data.get("comment") or "").strip()
+        session_key = str(data.get("session_key") or "").strip()
+
+        try:
+            msg_id = int(raw_msg_id)
+        except (TypeError, ValueError):
+            msg_id = None
+
+        if not msg_id or rating not in (1, -1, "1", "-1"):
+            return Response(
+                {"status": "error", "message": "message_id dan rating (1 atau -1) wajib diisi."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        msg = api_models.AIMessage.objects.select_related("conversation").filter(id=msg_id, sender="bot").first()
+        if not msg:
+            return Response({"status": "error", "message": "Pesan tidak ditemukan."}, status=status.HTTP_404_NOT_FOUND)
+
+        conv = msg.conversation
+        if conv.user_id:
+            if not (request.user and request.user.is_authenticated and request.user.id == conv.user_id):
+                return Response({"status": "error", "message": "Tidak diizinkan."}, status=status.HTTP_403_FORBIDDEN)
+        elif conv.session_key and conv.session_key != session_key:
+            return Response({"status": "error", "message": "Tidak diizinkan."}, status=status.HTTP_403_FORBIDDEN)
+
+        msg.feedback_rating = int(rating)
+        if comment:
+            msg.feedback_comment = comment[:1000]
+        msg.save(update_fields=["feedback_rating", "feedback_comment"])
+
+        return Response(
+            {"status": "success", "message_id": msg.id, "rating": msg.feedback_rating},
+            status=status.HTTP_200_OK,
+        )
+
+
+class AIAssistantIndexCourseRAGAPIView(APIView):
+    """
+    POST /api/v1/ai/rag/index/
+    Mengindeks konten PDF/PPTX/DOCX/SCORM/H5P kursus ke CourseContentChunk untuk RAG.
+    """
+    def post(self, request, *args, **kwargs):
+        is_admin = bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_staff or request.user.is_superuser or getattr(request.user, "is_admin", False))
+        )
+        is_instructor = bool(
+            request.user
+            and request.user.is_authenticated
+            and getattr(request.user, "is_instructor", False)
+        )
+        if not (is_admin or is_instructor):
+            return Response({"status": "error", "message": "Hanya instruktur atau admin yang dapat mengindeks ulang materi."}, status=status.HTTP_403_FORBIDDEN)
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_course_id = data.get("course_id")
+        embed = bool(data.get("embed", False))
+        ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+
+        if raw_course_id is not None and str(raw_course_id).strip() != "":
+            try:
+                course_id = int(raw_course_id)
+            except (TypeError, ValueError):
+                return Response({"status": "error", "message": "course_id tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+            course = api_models.Course.objects.select_related("teacher").filter(id=course_id).first()
+            if not course:
+                return Response({"status": "error", "message": "Kursus tidak ditemukan."}, status=status.HTTP_404_NOT_FOUND)
+            if not is_admin and (not course.teacher or course.teacher.user_id != request.user.id):
+                return Response({"status": "error", "message": "Anda hanya dapat mengindeks kursus milik Anda sendiri."}, status=status.HTTP_403_FORBIDDEN)
+            count = manta_rag.index_course_content(course, embed=embed, api_key=ai_api_key)
+            return Response({"status": "success", "course_id": course.id, "indexed_chunks": count}, status=status.HTTP_200_OK)
+
+        qs = api_models.Course.objects.filter(platform_status="Published", is_published_version=True)
+        if not is_admin:
+            qs = qs.filter(teacher__user=request.user)
+        total = 0
+        for c in qs[:50]:
+            total += manta_rag.index_course_content(c, embed=embed, api_key=ai_api_key)
+        return Response({"status": "success", "indexed_chunks": total}, status=status.HTTP_200_OK)
+
+
+class AIAssistantChatStreamAPIView(AIAssistantChatAPIView):
+    """
+    Endpoint SSE Streaming Manta AI:
+    POST /api/v1/ai/chat/stream/
+    Mengalirkan respons teks secara real-time (`event: chunk`) lalu mengirim payload lengkap (`event: done`).
+    """
+    permission_classes = [AllowAny]
+
+    @staticmethod
+    def _sse_event(event_name: str, data: Dict[str, Any]) -> str:
+        return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    def post(self, request, *args, **kwargs):
+        data = request.data if isinstance(request.data, dict) else {}
+        user_message = str(data.get("message") or "").strip()
+        history = data.get("history")
+        if not isinstance(history, list):
+            history = []
+        if not user_message:
+            return Response(
+                {"status": "error", "message": "Pesan tidak boleh kosong."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        page_ctx = data.get("page_context")
+        if not isinstance(page_ctx, dict):
+            page_ctx = {}
+        pathname = page_ctx.get("pathname") or data.get("current_path") or ""
+        role_param = data.get("current_role") or data.get("role") or page_ctx.get("current_role")
+        session_key = str(data.get("session_key") or "").strip()
+        user_ctx = self._get_user_context(request, role_override=role_param, pathname=pathname)
+
+        def event_stream():
+            ai_api_key = os.environ.get("GEMINI_API_KEY") or getattr(settings, "GEMINI_API_KEY", None)
+            resp = self._dispatch_chat(
+                request, user_message, history, page_ctx, pathname, user_ctx, skip_cloud_llm=True
+            )
+            resp_data = dict(resp.data) if isinstance(resp.data, dict) else {}
+            source = resp_data.get("source", "")
+
+            # Jika jatuh ke smart_fallback dan GEMINI_API_KEY aktif, stream langsung dari Gemini SSE
+            if source == "smart_fallback" and ai_api_key:
+                current_course, current_lesson, _ = self._resolve_course_and_lesson(page_ctx, pathname, user_ctx)
+                sys_prompt, rag_citations = self._build_system_instruction_and_rag(
+                    user_message, ai_api_key, user_ctx, current_course=current_course, current_lesson=current_lesson
+                )
+                collected_parts = []
+                for delta in manta_llm.stream_gemini_text(user_message, history, ai_api_key, sys_prompt):
+                    collected_parts.append(delta)
+                    yield self._sse_event("chunk", {"text": delta})
+
+                if collected_parts:
+                    full_reply = "".join(collected_parts).strip()
+                    resp_data = {
+                        "status": "success",
+                        "reply": full_reply,
+                        "source": "cloud_llm_stream",
+                        "suggested_questions": resp_data.get("suggested_questions", []),
+                        "actions": resp_data.get("actions", []),
+                        "recommended_courses": [],
+                    }
+                    if rag_citations:
+                        resp_data["rag_citations"] = rag_citations
+                    conv_id, bot_msg_id = self._persist_ai_chat_turn(
+                        request, user_ctx, session_key, user_message, resp_data
+                    )
+                    if conv_id:
+                        resp_data["conversation_id"] = conv_id
+                    if bot_msg_id:
+                        resp_data["message_id"] = bot_msg_id
+                    yield self._sse_event("done", resp_data)
+                    return
+
+            # Fast-path / tool-calling / fallback: stream teks per potongan kata agar tetap responsif
+            reply_text = resp_data.get("reply", "")
+            words = reply_text.split(" ")
+            buf = []
+            for w in words:
+                buf.append(w)
+                if len(buf) >= 6:
+                    yield self._sse_event("chunk", {"text": " ".join(buf) + " "})
+                    buf = []
+            if buf:
+                yield self._sse_event("chunk", {"text": " ".join(buf)})
+
+            conv_id, bot_msg_id = self._persist_ai_chat_turn(
+                request, user_ctx, session_key, user_message, resp_data
+            )
+            if conv_id:
+                resp_data["conversation_id"] = conv_id
+            if bot_msg_id:
+                resp_data["message_id"] = bot_msg_id
+            yield self._sse_event("done", resp_data)
+
+        stream_resp = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+        stream_resp["Cache-Control"] = "no-cache"
+        stream_resp["X-Accel-Buffering"] = "no"
+        return stream_resp
+
+
+class AIAdminAnalyticsAPIView(APIView):
+    """
+    GET /api/v1/ai/admin/analytics/
+    Ringkasan evaluasi kualitas Manta AI untuk Administrator:
+    - Rasio feedback 👍 / 👎 (AIMessage)
+    - Daftar balasan dengan rating 👎 untuk perbaikan prompt/materi
+    - Statistik indeks RAG (CourseContentChunk)
+    - Top ContentGap dari pencarian & pertanyaan Manta yang belum memiliki materi
+    """
+    def get(self, request, *args, **kwargs):
+        if not (
+            request.user
+            and request.user.is_authenticated
+            and (request.user.is_staff or request.user.is_superuser or getattr(request.user, "is_admin", False))
+        ):
+            return Response(
+                {"status": "error", "message": "Hanya administrator yang dapat mengakses analitik Manta AI."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from django.db.models import Count
+
+        bot_msgs = api_models.AIMessage.objects.filter(sender="bot")
+        total_bot = bot_msgs.count()
+        thumbs_up = bot_msgs.filter(feedback_rating=1).count()
+        thumbs_down = bot_msgs.filter(feedback_rating=-1).count()
+        rated_total = thumbs_up + thumbs_down
+        satisfaction_rate = round((thumbs_up / rated_total) * 100, 1) if rated_total > 0 else 100.0
+
+        low_rated_qs = (
+            bot_msgs.filter(feedback_rating=-1)
+            .select_related("conversation", "conversation__user")
+            .order_by("-created_at")[:15]
+        )
+        low_rated_list = []
+        for m in low_rated_qs:
+            prev_user = (
+                api_models.AIMessage.objects.filter(
+                    conversation=m.conversation,
+                    sender="user",
+                    id__lt=m.id,
+                )
+                .order_by("-id")
+                .first()
+            )
+            owner = m.conversation.user
+            low_rated_list.append({
+                "id": m.id,
+                "user_name": (owner.full_name or owner.username) if owner else "Tamu",
+                "role": m.conversation.role,
+                "user_query": prev_user.text[:220] if prev_user else "-",
+                "bot_reply": m.text[:260],
+                "source": m.source,
+                "comment": m.feedback_comment,
+                "created_at": timezone.localtime(m.created_at).strftime("%d %b %Y %H:%M") if m.created_at else "",
+            })
+
+        total_chunks = api_models.CourseContentChunk.objects.count()
+        with_embeddings = (
+            api_models.CourseContentChunk.objects.exclude(embedding=[]).exclude(embedding__isnull=True).count()
+        )
+        indexed_courses_count = api_models.CourseContentChunk.objects.values("course_id").distinct().count()
+        source_breakdown = list(
+            api_models.CourseContentChunk.objects.values("source_type").annotate(count=Count("id")).order_by("-count")
+        )
+
+        gaps = api_models.ContentGap.objects.all()[:15]
+        content_gaps = [
+            {
+                "id": g.id,
+                "search_query": g.search_query,
+                "attempt_count": g.attempt_count,
+                "unique_users": g.unique_users,
+                "priority_score": round(float(g.priority_score), 1),
+                "suggested_course_title": g.suggested_course_title,
+                "last_searched": timezone.localtime(g.last_searched).strftime("%d %b %Y %H:%M") if g.last_searched else "",
+            }
+            for g in gaps
+        ]
+
+        return Response(
+            {
+                "status": "success",
+                "feedback_summary": {
+                    "total_conversations": api_models.AIConversation.objects.count(),
+                    "total_bot_messages": total_bot,
+                    "thumbs_up_count": thumbs_up,
+                    "thumbs_down_count": thumbs_down,
+                    "satisfaction_rate": satisfaction_rate,
+                },
+                "low_rated_messages": low_rated_list,
+                "rag_stats": {
+                    "total_chunks": total_chunks,
+                    "chunks_with_embeddings": with_embeddings,
+                    "indexed_courses_count": indexed_courses_count,
+                    "source_breakdown": source_breakdown,
+                },
+                "content_gaps": content_gaps,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+
+
 

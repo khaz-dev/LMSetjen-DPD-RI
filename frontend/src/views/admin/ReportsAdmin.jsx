@@ -7,6 +7,7 @@ import QAReportsTab from "./AdminReportsTabs/QAReportsTab";
 import ForumReportsTab from "./AdminReportsTabs/ForumReportsTab";
 import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
+import MantaAIAnalyticsTab from "./AdminReportsTabs/MantaAIAnalyticsTab";
 import FeedbackAdminDashboard from "../../components/Feedback/FeedbackAdminDashboard";
 import apiInstance from "../../utils/axios";
 import dayjs, { moment } from "../../utils/dayjs";
@@ -35,6 +36,9 @@ const resolveReportsTab = (tabParam) => {
     }
     if (t === "abuse-reports" || t === "abuse" || t === "ulasan") {
         return "abuse-reports";
+    }
+    if (t === "manta-ai" || t === "ai" || t === "manta" || t === "content-gaps") {
+        return "manta-ai";
     }
     return "course-evaluations";
 };
@@ -290,6 +294,18 @@ function ReportsAdmin() {
                 <FeedbackAdminDashboard
                     refreshTrigger={refreshTrigger}
                     onMutationSuccess={handleMutationSuccess}
+                />
+            )
+        },
+        {
+            id: "manta-ai",
+            label: "Manta AI & Content Gap",
+            icon: "fas fa-robot",
+            badge: null,
+            description: "Pantau rasio kepuasan 👍/👎 Manta AI, status indeks materi RAG, dan topik pelatihan yang banyak dicari namun belum tersedia",
+            component: (
+                <MantaAIAnalyticsTab
+                    refreshTrigger={refreshTrigger}
                 />
             )
         }

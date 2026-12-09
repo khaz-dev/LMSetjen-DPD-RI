@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import Cookie from 'js-cookie';
 import apiInstance from '../../utils/axios';
 import UserData from '../../views/plugin/UserData';
 import MantaTypeGame from './MantaTypeGame';
@@ -13,6 +14,20 @@ import mantaIdleWebp from '../../assets/avatar/manta-idle.webp';
 
 // Kunci penyimpanan riwayat sesi chat per-peran
 const getChatStorageKey = (role) => `manta_chat_session_history_${role || 'student'}`;
+
+const getOrCreateSessionKey = () => {
+    if (typeof window === 'undefined') return '';
+    try {
+        let key = localStorage.getItem('manta_ai_session_key');
+        if (!key) {
+            key = 'manta_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+            localStorage.setItem('manta_ai_session_key', key);
+        }
+        return key;
+    } catch {
+        return '';
+    }
+};
 
 // Saran pertanyaan cepat bawaan untuk PESERTA
 const DEFAULT_SUGGESTIONS_STUDENT = [
@@ -177,7 +192,7 @@ const getContextualSuggestions = (pathname, role = 'student') => {
         return [
             { label: '🗂️ Flashcard Materi', query: 'Buatkan flashcard pemahaman materi bab ini' },
             { label: '🧠 Latihan Kuis Mandiri', query: 'Beri saya latihan kuis pemahaman materi ini' },
-            { label: '🎬 Lompat ke Bagian Video', query: 'Di menit berapa pembahasan tentang tahap Empathize?' },
+            { label: '🎬 Cari Bagian Video', query: 'Bantu saya cari pembahasan topik tertentu di materi ini' },
             { label: '🎯 Target 20 JP ASN', query: 'Bagaimana progres pemenuhan 20 JP belajar saya tahun ini?' },
             { label: '📅 AI Study Coach', query: 'Buatkan rencana belajar mingguan untuk mengejar target JP saya' },
             { label: '📊 Progres Belajar Saya', query: 'Bagaimana progres kursus saya saat ini?' },
@@ -231,14 +246,42 @@ const stripMarkdownForTTS = (text) => {
  * - Numbered list (1., 2.) diubah menjadi badge nomor terstruktur
  * - `kode` diubah menjadi badge inline code
  */
-const renderFormattedMessageText = (text) => {
+const renderFormattedMessageText = (text, onNavigate) => {
     if (!text) return null;
 
-    // Helper render format inline (**bold**, `code`, *italic*)
+    // Helper render format inline (**bold**, `code`, *italic*, [label](url))
     const renderInlineFormatting = (str) => {
         if (!str) return null;
-        const parts = str.split(/(\*\*.*?\*\*|`.*?`|\*[^*]+?\*)/g);
+        const parts = str.split(/(\[[^\]]+\]\([^)]+\)|\*\*.*?\*\*|`.*?`|\*[^*]+?\*)/g);
         return parts.map((part, index) => {
+            const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+            if (linkMatch) {
+                const [, label, rawUrl] = linkMatch;
+                const url = rawUrl.trim();
+                const isInternal = url.startsWith('/');
+                const isSafeHttp = /^https?:\/\//i.test(url);
+                if (!isInternal && !isSafeHttp) {
+                    return label;
+                }
+                return (
+                    <a
+                        key={index}
+                        href={url}
+                        className="simanta-inline-link"
+                        style={{ color: '#0d9488', textDecoration: 'underline', fontWeight: 600 }}
+                        target={isInternal ? undefined : '_blank'}
+                        rel={isInternal ? undefined : 'noopener noreferrer'}
+                        onClick={(e) => {
+                            if (isInternal && onNavigate) {
+                                e.preventDefault();
+                                onNavigate(url);
+                            }
+                        }}
+                    >
+                        {label}
+                    </a>
+                );
+            }
             if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
                 return (
                     <strong key={index} className="simanta-text-bold">
@@ -268,6 +311,8 @@ const renderFormattedMessageText = (text) => {
     const blocks = [];
     let currentParagraph = [];
     let currentList = null;
+    let inCodeBlock = false;
+    let codeLines = [];
 
     const flushParagraph = () => {
         if (currentParagraph.length > 0) {
@@ -287,11 +332,40 @@ const renderFormattedMessageText = (text) => {
     };
 
     for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
+        const rawLine = lines[i];
+        const line = rawLine.trim();
+
+        // Fenced code block (```)
+        if (line.startsWith('```')) {
+            flushParagraph();
+            flushList();
+            if (inCodeBlock) {
+                blocks.push({ type: 'codeblock', code: codeLines.join('\n') });
+                codeLines = [];
+                inCodeBlock = false;
+            } else {
+                inCodeBlock = true;
+            }
+            continue;
+        }
+
+        if (inCodeBlock) {
+            codeLines.push(rawLine);
+            continue;
+        }
 
         if (!line) {
             flushParagraph();
             flushList();
+            continue;
+        }
+
+        // Heading (#, ##, ###)
+        const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
+        if (headingMatch) {
+            flushParagraph();
+            flushList();
+            blocks.push({ type: 'heading', level: headingMatch[1].length, text: headingMatch[2] });
             continue;
         }
 
@@ -341,10 +415,42 @@ const renderFormattedMessageText = (text) => {
         currentParagraph.push(line);
     }
 
+    if (inCodeBlock && codeLines.length > 0) {
+        blocks.push({ type: 'codeblock', code: codeLines.join('\n') });
+    }
     flushParagraph();
     flushList();
 
     return blocks.map((block, idx) => {
+        if (block.type === 'codeblock') {
+            return (
+                <pre
+                    key={idx}
+                    className="simanta-msg-codeblock"
+                    style={{
+                        background: 'rgba(15, 23, 42, 0.06)',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        fontSize: '0.82em',
+                        overflowX: 'auto',
+                        margin: '6px 0'
+                    }}
+                >
+                    <code>{block.code}</code>
+                </pre>
+            );
+        }
+        if (block.type === 'heading') {
+            return (
+                <div
+                    key={idx}
+                    className="simanta-msg-heading"
+                    style={{ fontWeight: 700, fontSize: block.level === 1 ? '1.05em' : '0.98em', margin: '8px 0 4px' }}
+                >
+                    {renderInlineFormatting(block.text)}
+                </div>
+            );
+        }
         if (block.type === 'hr') {
             return <hr key={idx} className="simanta-msg-divider" />;
         }
@@ -603,6 +709,15 @@ const SiMantaAvatar = () => {
     const [inputText, setInputText] = useState('');
     const [isTyping, setIsTyping] = useState(false);
     const chatBodyRef = useRef(null);
+    const streamAbortRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (streamAbortRef.current) {
+                try { streamAbortRef.current.abort(); } catch { /* ignore */ }
+            }
+        };
+    }, []);
 
     // Auto-scroll chat body
     useEffect(() => {
@@ -655,8 +770,54 @@ const SiMantaAvatar = () => {
         return () => window.removeEventListener('authRoleChanged', handleRoleChange);
     }, [location.pathname, currentRole, currentUser]);
 
+    // Sinkronisasi riwayat obrolan persisten dari DB (lintas sesi/perangkat)
+    useEffect(() => {
+        let isMounted = true;
+        const loadPersistentHistory = async () => {
+            try {
+                const sessionKey = getOrCreateSessionKey();
+                const resp = await apiInstance.get('ai/history/', {
+                    params: { role: currentRole, session_key: sessionKey }
+                });
+                if (isMounted && resp.data?.status === 'success' && Array.isArray(resp.data.messages) && resp.data.messages.length > 0) {
+                    setChatMessages(resp.data.messages);
+                } else if (isMounted) {
+                    try {
+                        const saved = sessionStorage.getItem(getChatStorageKey(currentRole));
+                        if (saved) {
+                            const parsed = JSON.parse(saved);
+                            if (Array.isArray(parsed) && parsed.length > 0) {
+                                setChatMessages(parsed);
+                                return;
+                            }
+                        }
+                    } catch {
+                        // ignore storage parse error
+                    }
+                    setChatMessages([
+                        {
+                            sender: 'bot',
+                            text: getInitialGreeting(currentUser, currentRole),
+                            time: 'Baru saja',
+                            courses: [],
+                            actions: getInitialActions(currentUser, currentRole)
+                        }
+                    ]);
+                }
+            } catch {
+                // fallback ke sessionStorage jika endpoint belum tersedia
+            }
+        };
+        loadPersistentHistory();
+        return () => { isMounted = false; };
+    }, [currentRole, currentUser?.user_id, currentUser?.id]);
+
     // Mulai sesi obrolan baru (Reset Chat)
     const handleResetChat = () => {
+        if (streamAbortRef.current) {
+            try { streamAbortRef.current.abort(); } catch { /* ignore */ }
+            streamAbortRef.current = null;
+        }
         if (typeof window !== 'undefined') {
             try {
                 sessionStorage.removeItem(getChatStorageKey(currentRole));
@@ -664,6 +825,9 @@ const SiMantaAvatar = () => {
                 console.warn(e);
             }
         }
+        apiInstance.delete('ai/history/', {
+            params: { role: currentRole, session_key: getOrCreateSessionKey() }
+        }).catch(() => {});
         setChatMessages([
             {
                 sender: 'bot',
@@ -674,23 +838,78 @@ const SiMantaAvatar = () => {
             }
         ]);
         setQuickChips(getContextualSuggestions(location.pathname, currentRole));
+        setIsTyping(false);
+        setPose('idle');
         stopSpeaking();
+    };
+
+    const handleMessageFeedback = async (msgIdx, msgId, rating) => {
+        if (!msgId) return;
+        setChatMessages((prev) =>
+            prev.map((m, i) => (i === msgIdx ? { ...m, feedback_rating: rating } : m))
+        );
+        try {
+            await apiInstance.post('ai/feedback/', {
+                message_id: msgId,
+                rating,
+                session_key: getOrCreateSessionKey()
+            });
+        } catch {
+            // ignore network error
+        }
     };
 
     // =========================================================================
     // FITUR INTERAKSI SUARA (VOICE INPUT 🎙️ & TEXT-TO-SPEECH 🔊)
     // =========================================================================
     const [speakingIdx, setSpeakingIdx] = useState(null);
+    const [loadingSpeakIdx, setLoadingSpeakIdx] = useState(null);
     const [isListening, setIsListening] = useState(false);
     const recognitionRef = useRef(null);
+    const ttsAudioRef = useRef(null);
+    const ttsObjectUrlRef = useRef(null);
+    const ttsAbortRef = useRef(null);
+    const ttsCacheRef = useRef(new Map());
+
+    const cleanupTtsAudio = useCallback(() => {
+        if (ttsAbortRef.current) {
+            try {
+                ttsAbortRef.current.abort();
+            } catch {
+                // ignore
+            }
+            ttsAbortRef.current = null;
+        }
+        if (ttsAudioRef.current) {
+            try {
+                ttsAudioRef.current.onended = null;
+                ttsAudioRef.current.onerror = null;
+                ttsAudioRef.current.pause();
+                ttsAudioRef.current.removeAttribute('src');
+            } catch {
+                // ignore
+            }
+            ttsAudioRef.current = null;
+        }
+        if (ttsObjectUrlRef.current) {
+            try {
+                URL.revokeObjectURL(ttsObjectUrlRef.current);
+            } catch {
+                // ignore
+            }
+            ttsObjectUrlRef.current = null;
+        }
+    }, []);
 
     // Hentikan pembacaan suara
     const stopSpeaking = useCallback(() => {
+        cleanupTtsAudio();
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             window.speechSynthesis.cancel();
         }
+        setLoadingSpeakIdx(null);
         setSpeakingIdx(null);
-    }, []);
+    }, [cleanupTtsAudio]);
 
     // Hentikan suara jika jendela obrolan ditutup atau komponen unmount
     useEffect(() => {
@@ -723,47 +942,146 @@ const SiMantaAvatar = () => {
         }
     }, []);
 
-    // Toggle Text-to-Speech (Membacakan pesan bot)
-    const handleToggleSpeak = (text, idx) => {
+    // Fallback Web Speech API jika Cloud TTS tidak tersedia
+    const playFallbackSpeechSynthesis = useCallback((cleanText, idx = null, pitch = 1.28) => {
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-            alert('Peramban Anda belum mendukung fitur Text-to-Speech.');
+            if (idx !== null) {
+                alert('Peramban Anda belum mendukung fitur Text-to-Speech.');
+            }
+            return;
+        }
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.lang = 'id-ID';
+        utterance.rate = 1.06;
+        utterance.pitch = pitch;
+
+        const voices = window.speechSynthesis.getVoices();
+        const idVoices = voices.filter(v =>
+            (v.lang || '').toLowerCase().startsWith('id') ||
+            (v.lang || '').includes('ID') ||
+            (v.name || '').toLowerCase().includes('indonesia')
+        );
+        const voicePool = idVoices.length ? idVoices : voices;
+        const preferredVoice =
+            voicePool.find(v => /ardi/i.test(v.name) && /natural|online/i.test(v.name)) ||
+            voicePool.find(v => /ardi/i.test(v.name)) ||
+            voicePool.find(v => /google/i.test(v.name) && /indonesia/i.test(v.name)) ||
+            voicePool.find(v => /andika/i.test(v.name)) ||
+            voicePool.find(v => /natural|online/i.test(v.name)) ||
+            idVoices[0];
+
+        if (preferredVoice) {
+            utterance.voice = preferredVoice;
+        }
+
+        utterance.onend = () => {
+            if (idx !== null) setSpeakingIdx(null);
+        };
+        utterance.onerror = () => {
+            if (idx !== null) setSpeakingIdx(null);
+        };
+
+        if (idx !== null) setSpeakingIdx(idx);
+        window.speechSynthesis.speak(utterance);
+    }, []);
+
+    // Putar audio dari Blob WAV dan kelola state speakingIdx
+    const playTtsBlob = useCallback((blob, idx = null, fallbackText = null) => {
+        cleanupTtsAudio();
+        const objectUrl = URL.createObjectURL(blob);
+        ttsObjectUrlRef.current = objectUrl;
+        const audio = new Audio(objectUrl);
+        ttsAudioRef.current = audio;
+
+        let settled = false;
+
+        audio.onended = () => {
+            if (settled) return;
+            settled = true;
+            cleanupTtsAudio();
+            if (idx !== null) setSpeakingIdx(null);
+        };
+        audio.onerror = () => {
+            if (settled) return;
+            settled = true;
+            cleanupTtsAudio();
+            if (idx !== null) setSpeakingIdx(null);
+            if (fallbackText) {
+                playFallbackSpeechSynthesis(fallbackText, idx);
+            }
+        };
+
+        if (idx !== null) setSpeakingIdx(idx);
+        audio.play().catch(() => {
+            if (settled) return;
+            settled = true;
+            cleanupTtsAudio();
+            if (idx !== null) setSpeakingIdx(null);
+            if (fallbackText) {
+                playFallbackSpeechSynthesis(fallbackText, idx);
+            }
+        });
+    }, [cleanupTtsAudio, playFallbackSpeechSynthesis]);
+
+    // Ambil dan putar suara Manta AI dari endpoint Gemini TTS (dengan cache & fallback)
+    const speakWithCloudTts = useCallback(async (rawText, idx = null) => {
+        const cleanText = stripMarkdownForTTS(rawText);
+        if (!cleanText) return;
+
+        const cachedBlob = ttsCacheRef.current.get(cleanText);
+        if (cachedBlob) {
+            playTtsBlob(cachedBlob, idx, cleanText);
             return;
         }
 
-        if (speakingIdx === idx) {
+        const controller = new AbortController();
+        ttsAbortRef.current = controller;
+        if (idx !== null) setLoadingSpeakIdx(idx);
+
+        try {
+            const resp = await apiInstance.post(
+                'ai/tts/',
+                { text: cleanText },
+                { responseType: 'blob', signal: controller.signal, timeout: 45000 }
+            );
+            if (controller.signal.aborted) return;
+
+            const audioBlob = resp?.data;
+            if (audioBlob && audioBlob.size > 0 && audioBlob.type.includes('audio')) {
+                if (ttsCacheRef.current.size >= 20) {
+                    const firstKey = ttsCacheRef.current.keys().next().value;
+                    ttsCacheRef.current.delete(firstKey);
+                }
+                ttsCacheRef.current.set(cleanText, audioBlob);
+                if (idx !== null) setLoadingSpeakIdx(null);
+                playTtsBlob(audioBlob, idx, cleanText);
+                return;
+            }
+            throw new Error('Invalid TTS audio response');
+        } catch (err) {
+            if (idx !== null) setLoadingSpeakIdx(null);
+            if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+                return;
+            }
+            console.warn('Cloud TTS gagal, beralih ke Web Speech API fallback:', err?.message || err);
+            playFallbackSpeechSynthesis(cleanText, idx);
+        } finally {
+            if (ttsAbortRef.current === controller) {
+                ttsAbortRef.current = null;
+            }
+        }
+    }, [playTtsBlob, playFallbackSpeechSynthesis]);
+
+    // Toggle Text-to-Speech (Membacakan pesan bot)
+    const handleToggleSpeak = (text, idx) => {
+        if (speakingIdx === idx || loadingSpeakIdx === idx) {
             stopSpeaking();
             return;
         }
 
         stopSpeaking();
-
-        const cleanText = stripMarkdownForTTS(text);
-        if (!cleanText) return;
-
-        const utterance = new SpeechSynthesisUtterance(cleanText);
-        utterance.lang = 'id-ID';
-        utterance.rate = 1.0;
-        utterance.pitch = 1.05;
-
-        const voices = window.speechSynthesis.getVoices();
-        const idVoice = voices.find(v => 
-            v.lang.toLowerCase().startsWith('id') || 
-            v.lang.includes('ID') || 
-            v.name.toLowerCase().includes('indonesia')
-        );
-        if (idVoice) {
-            utterance.voice = idVoice;
-        }
-
-        utterance.onend = () => {
-            setSpeakingIdx(null);
-        };
-        utterance.onerror = () => {
-            setSpeakingIdx(null);
-        };
-
-        setSpeakingIdx(idx);
-        window.speechSynthesis.speak(utterance);
+        speakWithCloudTts(text, idx);
     };
 
     // Inisialisasi SpeechRecognition (Input Suara Mikrofon)
@@ -1210,8 +1528,8 @@ const SiMantaAvatar = () => {
 
     // Kirim pesan interaktif ke Backend AI
     const handleSendMessage = async (textToSend) => {
-        const query = textToSend || inputText.trim();
-        if (!query) return;
+        const query = (textToSend || inputText).trim();
+        if (!query || isTyping) return;
 
         stopSpeaking();
         if (isListening && recognitionRef.current) {
@@ -1236,62 +1554,177 @@ const SiMantaAvatar = () => {
 
         const courseSlugMatch = location.pathname.match(/\/course-detail\/([^/]+)/);
         const currentCourseSlug = courseSlugMatch ? courseSlugMatch[1] : null;
+        const enrollmentMatch = location.pathname.match(/\/student\/courses?\/([^/]+)/);
+        const currentEnrollmentId = enrollmentMatch ? enrollmentMatch[1] : null;
+        const urlParams = new URLSearchParams(location.search || '');
+        const currentLessonId = urlParams.get('lesson') || null;
+
+        const requestPayload = {
+            message: query,
+            user_id: currentUser?.user_id || currentUser?.id || null,
+            user_name: currentUser?.full_name || currentUser?.username || '',
+            current_role: currentRole,
+            session_key: getOrCreateSessionKey(),
+            page_context: {
+                pathname: location.pathname,
+                course_slug: currentCourseSlug,
+                enrollment_id: currentEnrollmentId,
+                lesson_id: currentLessonId,
+                current_role: currentRole
+            },
+            history: chatMessages.slice(-6).map((m) => ({
+                role: m.sender === 'user' ? 'user' : 'assistant',
+                content: m.text
+            }))
+        };
+
+        const buildBotMessageObj = (data) => ({
+            id: data.message_id || null,
+            sender: 'bot',
+            text: data.reply || '',
+            time: timeString,
+            feedback_rating: null,
+            courses: data.recommended_courses || [],
+            lessons: data.matched_lessons || [],
+            actions: data.actions || [],
+            quiz: data.interactive_quiz || null,
+            flashcard_deck: data.flashcard_deck || null,
+            active_mode: data.active_mode || 'quiz',
+            summary: data.summary_card || null,
+            milestone_gamification: data.milestone_gamification || null,
+            user_notes: data.user_notes || null,
+            jp_tracker: data.jp_tracker || null,
+            video_jumper: data.video_jumper || null,
+            rag_citations: data.rag_citations || []
+        });
 
         try {
-            // Panggil Backend AI LMS Setjen DPD RI dengan konteks pengguna, peran aktif & konteks halaman aktif
-            const response = await apiInstance.post('ai/chat/', {
-                message: query,
-                user_id: currentUser?.user_id || currentUser?.id || null,
-                user_name: currentUser?.full_name || currentUser?.username || '',
-                current_role: currentRole,
-                page_context: {
-                    pathname: location.pathname,
-                    course_slug: currentCourseSlug,
-                    current_role: currentRole
-                },
-                history: chatMessages.slice(-6).map((m) => ({
-                    role: m.sender === 'user' ? 'user' : 'assistant',
-                    content: m.text
-                }))
-            });
+            let streamCompleted = false;
+            const streamKey = `stream_${Date.now()}`;
+            let hasStreamMessage = false;
 
-            if (response.data && response.data.status === 'success') {
-                const replyText = response.data.reply;
-                const recCourses = response.data.recommended_courses || [];
-                const matchedLessons = response.data.matched_lessons || [];
-                const nextSuggestions = response.data.suggested_questions || [];
-                const replyActions = response.data.actions || [];
-                const interactiveQuiz = response.data.interactive_quiz || null;
-                const flashcardDeck = response.data.flashcard_deck || null;
-                const activeMode = response.data.active_mode || 'quiz';
-                const summaryCard = response.data.summary_card || null;
-                const milestoneGamification = response.data.milestone_gamification || null;
-                if (milestoneGamification?.has_new_celebration) {
-                    triggerConfetti();
-                }
-
-                setChatMessages((prev) => [
-                    ...prev,
-                    {
-                        sender: 'bot',
-                        text: replyText,
-                        time: timeString,
-                        courses: recCourses,
-                        lessons: matchedLessons,
-                        actions: replyActions,
-                        quiz: interactiveQuiz,
-                        flashcard_deck: flashcardDeck,
-                        active_mode: activeMode,
-                        summary: summaryCard,
-                        milestone_gamification: milestoneGamification
+            if (typeof fetch !== 'undefined' && typeof ReadableStream !== 'undefined') {
+                try {
+                    const base = (apiInstance.defaults.baseURL || '/api/v1/').replace(/\/+$/, '');
+                    const accessToken = Cookie.get('access_token');
+                    const headers = { 'Content-Type': 'application/json' };
+                    if (accessToken && accessToken.trim() !== '') {
+                        headers.Authorization = `Bearer ${accessToken}`;
                     }
-                ]);
 
-                if (nextSuggestions.length > 0) {
-                    setQuickChips(nextSuggestions.map((s) => ({ label: s, query: s })));
+                    if (streamAbortRef.current) {
+                        try { streamAbortRef.current.abort(); } catch { /* ignore */ }
+                    }
+                    const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    streamAbortRef.current = abortCtrl;
+
+                    const streamResp = await fetch(`${base}/ai/chat/stream/`, {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify(requestPayload),
+                        ...(abortCtrl ? { signal: abortCtrl.signal } : {})
+                    });
+
+                    if (streamResp.ok && streamResp.body) {
+                        const reader = streamResp.body.getReader();
+                        const decoder = new TextDecoder('utf-8');
+                        let buffer = '';
+                        let currentEvent = 'message';
+
+                        let reading = true;
+                        while (reading) {
+                            const { value, done } = await reader.read();
+                            if (done) {
+                                reading = false;
+                                break;
+                            }
+                            buffer += decoder.decode(value, { stream: true });
+
+                            const lines = buffer.split('\n');
+                            buffer = lines.pop() || '';
+
+                            for (const rawLine of lines) {
+                                const line = rawLine.trimEnd();
+                                if (!line) {
+                                    currentEvent = 'message';
+                                    continue;
+                                }
+                                if (line.startsWith('event:')) {
+                                    currentEvent = line.slice(6).trim();
+                                    continue;
+                                }
+                                if (line.startsWith('data:')) {
+                                    const jsonStr = line.slice(5).trim();
+                                    if (!jsonStr) continue;
+                                    try {
+                                        const parsed = JSON.parse(jsonStr);
+                                        if (currentEvent === 'chunk' && parsed.text) {
+                                            setIsTyping(false);
+                                            if (!hasStreamMessage) {
+                                                hasStreamMessage = true;
+                                                setChatMessages((prev) => [
+                                                    ...prev,
+                                                    { _streamKey: streamKey, sender: 'bot', text: parsed.text, time: timeString, courses: [], actions: [] }
+                                                ]);
+                                            } else {
+                                                setChatMessages((prev) =>
+                                                    prev.map((m) => (m._streamKey === streamKey ? { ...m, text: m.text + parsed.text } : m))
+                                                );
+                                            }
+                                        } else if (currentEvent === 'done' && parsed.status === 'success') {
+                                            streamCompleted = true;
+                                            if (parsed.milestone_gamification?.has_new_celebration) {
+                                                triggerConfetti();
+                                            }
+                                            const finalMsg = buildBotMessageObj(parsed);
+                                            if (hasStreamMessage) {
+                                                setChatMessages((prev) =>
+                                                    prev.map((m) => (m._streamKey === streamKey ? finalMsg : m))
+                                                );
+                                            } else {
+                                                setChatMessages((prev) => [...prev, finalMsg]);
+                                            }
+                                            if (Array.isArray(parsed.suggested_questions) && parsed.suggested_questions.length > 0) {
+                                                setQuickChips(parsed.suggested_questions.map((s) => ({ label: s, query: s })));
+                                            }
+                                        }
+                                    } catch {
+                                        // ignore malformed SSE JSON chunk
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (streamErr) {
+                    if (streamErr?.name === 'AbortError' || streamAbortRef.current?.signal?.aborted) {
+                        return;
+                    }
+                    // fallback to standard POST ai/chat/ below
                 }
-            } else {
-                throw new Error('Format balasan backend tidak valid');
+            }
+
+            if (streamAbortRef.current?.signal?.aborted) {
+                return;
+            }
+
+            if (!streamCompleted) {
+                if (hasStreamMessage) {
+                    setChatMessages((prev) => prev.filter((m) => m._streamKey !== streamKey));
+                }
+                const response = await apiInstance.post('ai/chat/', requestPayload);
+                if (response.data && response.data.status === 'success') {
+                    if (response.data.milestone_gamification?.has_new_celebration) {
+                        triggerConfetti();
+                    }
+                    const finalMsg = buildBotMessageObj(response.data);
+                    setChatMessages((prev) => [...prev, finalMsg]);
+                    const nextSuggestions = response.data.suggested_questions || [];
+                    if (nextSuggestions.length > 0) {
+                        setQuickChips(nextSuggestions.map((s) => ({ label: s, query: s })));
+                    }
+                } else {
+                    throw new Error('Format balasan backend tidak valid');
+                }
             }
         } catch (error) {
             console.warn('Backend AI offline / fallback lokal diaktifkan:', error);
@@ -1350,9 +1783,11 @@ const SiMantaAvatar = () => {
     };
 
     const handleKeyDown = (e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            handleSendMessage();
+            if (!isTyping) {
+                handleSendMessage();
+            }
         }
     };
 
@@ -1441,24 +1876,10 @@ const SiMantaAvatar = () => {
                 return nextMessages;
             });
 
-            // Putar audio ucapan suara ramah jika SpeechSynthesis tersedia di peramban
+            // Putar audio ucapan suara Manta AI (Gemini TTS dengan fallback SpeechSynthesis)
             try {
-                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
-                    const cheerAudioText = `Selamat ${userName}! Anda telah berhasil menyelesaikan pelatihan dan menerbitkan sertifikat resmi. Prestasi yang luar biasa!`;
-                    const utterance = new SpeechSynthesisUtterance(cheerAudioText);
-                    utterance.lang = 'id-ID';
-                    utterance.rate = 1.0;
-                    utterance.pitch = 1.1;
-                    const voices = window.speechSynthesis.getVoices();
-                    const idVoice = voices.find(v => 
-                        v.lang.toLowerCase().startsWith('id') || 
-                        v.lang.includes('ID') || 
-                        v.name.toLowerCase().includes('indonesia')
-                    );
-                    if (idVoice) utterance.voice = idVoice;
-                    window.speechSynthesis.speak(utterance);
-                }
+                const cheerAudioText = `Selamat ${userName}! Anda telah berhasil menyelesaikan pelatihan dan menerbitkan sertifikat resmi. Prestasi yang luar biasa!`;
+                speakWithCloudTts(cheerAudioText, null);
             } catch (ttsErr) {
                 console.warn('TTS perayaan sertifikat tidak dapat diputar:', ttsErr);
             }
@@ -1823,7 +2244,10 @@ const SiMantaAvatar = () => {
                                 className={`simanta-msg ${msg.sender === 'user' ? 'simanta-msg-user' : 'simanta-msg-bot'}`}
                             >
                                 <div className="simanta-msg-content">
-                                    {renderFormattedMessageText(msg.text)}
+                                    {renderFormattedMessageText(msg.text, (url) => {
+                                        setIsChatOpen(false);
+                                        navigate(url);
+                                    })}
 
                                     {/* Kartu Uji Pemahaman Mandiri: Dual-Mode Interactive Self-Quiz & 3D Flashcards */}
                                     {Boolean(msg.quiz || msg.flashcard_deck) && (() => {
@@ -2890,18 +3314,58 @@ const SiMantaAvatar = () => {
                                             ))}
                                         </div>
                                     )}
+                                    {msg.rag_citations && msg.rag_citations.length > 0 && (
+                                        <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dashed rgba(148,163,184,0.35)', fontSize: 11, color: '#475569' }}>
+                                            <span style={{ fontWeight: 600 }}>📚 Sumber Materi: </span>
+                                            {msg.rag_citations.map((cit, cIdx) => (
+                                                <span key={cIdx} style={{ display: 'inline-block', marginRight: 6, background: 'rgba(13,148,136,0.1)', color: '#0f766e', padding: '1px 6px', borderRadius: 6 }}>
+                                                    {cit.source_title} ({String(cit.source_type || '').toUpperCase()})
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="simanta-msg-meta">
                                     <span className="simanta-msg-time">{msg.time}</span>
+                                    {msg.sender === 'bot' && msg.id && (
+                                        <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6 }}>
+                                            <button
+                                                type="button"
+                                                className={`simanta-tts-btn ${msg.feedback_rating === 1 ? 'active' : ''}`}
+                                                onClick={() => handleMessageFeedback(idx, msg.id, 1)}
+                                                title="Jawaban membantu"
+                                                aria-label="Jawaban membantu"
+                                            >
+                                                👍
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`simanta-tts-btn ${msg.feedback_rating === -1 ? 'active' : ''}`}
+                                                onClick={() => handleMessageFeedback(idx, msg.id, -1)}
+                                                title="Jawaban kurang tepat"
+                                                aria-label="Jawaban kurang tepat"
+                                            >
+                                                👎
+                                            </button>
+                                        </span>
+                                    )}
                                     {msg.sender === 'bot' && (
                                         <button
                                             type="button"
                                             className={`simanta-tts-btn ${speakingIdx === idx ? 'active' : ''}`}
                                             onClick={() => handleToggleSpeak(msg.text, idx)}
-                                            title={speakingIdx === idx ? "Hentikan suara pembacaan" : "Dengarkan suara Manta"}
-                                            aria-label={speakingIdx === idx ? "Hentikan suara" : "Dengarkan pesan"}
+                                            title={
+                                                loadingSpeakIdx === idx
+                                                    ? "Menyiapkan suara Manta..."
+                                                    : (speakingIdx === idx ? "Hentikan suara pembacaan" : "Dengarkan suara Manta")
+                                            }
+                                            aria-label={
+                                                loadingSpeakIdx === idx
+                                                    ? "Menyiapkan suara"
+                                                    : (speakingIdx === idx ? "Hentikan suara" : "Dengarkan pesan")
+                                            }
                                         >
-                                            {speakingIdx === idx ? '⏹️' : '🔊'}
+                                            {loadingSpeakIdx === idx ? '⏳' : (speakingIdx === idx ? '⏹️' : '🔊')}
                                         </button>
                                     )}
                                 </div>
@@ -2954,7 +3418,7 @@ const SiMantaAvatar = () => {
                         <button
                             className="simanta-chat-send-btn"
                             onClick={() => handleSendMessage()}
-                            disabled={!inputText.trim()}
+                            disabled={!inputText.trim() || isTyping}
                             title="Kirim pesan"
                             aria-label="Kirim pesan"
                         >
