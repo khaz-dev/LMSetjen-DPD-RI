@@ -400,6 +400,35 @@ function CourseDetail() {
     const videoPlayerRef = useRef(null);  // ✨ PHASE 4.105: Ref to VideoPlayer component
 
     const videoPlayerContainerRef = useRef(null);  // ✨ PHASE X.X: Ref to video player container for auto-scroll
+    const playerScrollTimerRef = useRef(null);
+
+    // Scroll ke elemen player hanya jika berada di luar viewport (mencegah layar bergeser naik-turun saat navigasi)
+    const scrollElementIntoViewIfNeeded = useCallback((element, topOffset = 120) => {
+        if (!element) return;
+        if (document.fullscreenElement || document.webkitFullscreenElement) return;
+
+        const rect = element.getBoundingClientRect();
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+        const isVisibleInViewport = rect.bottom > topOffset + 80 && rect.top < viewportHeight - 80;
+        if (isVisibleInViewport) return;
+
+        const targetTop = Math.max(0, rect.top + window.scrollY - topOffset);
+        window.scrollTo({
+            top: targetTop,
+            behavior: 'smooth'
+        });
+    }, []);
+
+    const scheduleScrollToPlayer = useCallback((getTarget, delay = 80, topOffset = 120) => {
+        if (playerScrollTimerRef.current) {
+            clearTimeout(playerScrollTimerRef.current);
+        }
+        playerScrollTimerRef.current = setTimeout(() => {
+            playerScrollTimerRef.current = null;
+            const target = typeof getTarget === 'function' ? getTarget() : getTarget;
+            scrollElementIntoViewIfNeeded(target, topOffset);
+        }, delay);
+    }, [scrollElementIntoViewIfNeeded]);
 
     const lecturesTabProgressRef = useRef(null);  // ✨ PHASE 4.115: Ref to external progress update callback
 
@@ -484,12 +513,7 @@ function CourseDetail() {
             const tabInstance = window.bootstrap?.Tab?.getOrCreateInstance(gamificationTabBtn);
             if (tabInstance) tabInstance.show();
         }
-        setTimeout(() => {
-            const playerCol = document.querySelector('.game-player-column');
-            if (playerCol) {
-                playerCol.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-        }, 100);
+        scheduleScrollToPlayer(() => document.querySelector('.game-player-column'), 100, 120);
     };
 
     const handleCloseGame = () => {
@@ -1423,45 +1447,16 @@ function CourseDetail() {
 
     // ✨ Preferensi tampil/sembunyikan deskripsi pelajaran dipertahankan antar-materi (disimpan di localStorage)
 
-    // ✨ PHASE X.X: Auto-scroll to lesson description or video player when lesson item is clicked
-
+    // ✨ PHASE X.X: Auto-scroll to lesson description or video player when lesson item is clicked (only if outside viewport)
     useEffect(() => {
-
         if (variantItem && (videoPlayerContainerRef.current || lessonDescriptionRef.current)) {
-
-            // Use setTimeout to ensure the DOM has updated
-
-            setTimeout(() => {
-
-                const targetElement = (variantItem?.description && lessonDescriptionRef.current) 
-                    ? lessonDescriptionRef.current 
+            scheduleScrollToPlayer(() => {
+                return (variantItem?.description && lessonDescriptionRef.current)
+                    ? lessonDescriptionRef.current
                     : videoPlayerContainerRef.current;
-
-                if (targetElement) {
-
-                    const headerOffset = 120;  // Offset for fixed header
-
-                    const elementPosition = targetElement.getBoundingClientRect().top + window.scrollY;
-
-                    const offsetPosition = elementPosition - headerOffset;
-
-
-
-                    window.scrollTo({
-
-                        top: offsetPosition,
-
-                        behavior: 'smooth'
-
-                    });
-
-                }
-
-            }, 100);
-
+            }, 100, 120);
         }
-
-    }, [variantItem]);
+    }, [variantItem?.variant_item_id, variantItem?.id, scheduleScrollToPlayer]);
 
 
 
@@ -4492,13 +4487,9 @@ function CourseDetail() {
             }
             switched = true;
         }
-        setTimeout(() => {
-            if (videoPlayerContainerRef.current) {
-                videoPlayerContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-        }, 50);
+        scheduleScrollToPlayer(() => videoPlayerContainerRef.current, 60, 120);
         return switched;
-    }, [activeTab, selectedGame]);
+    }, [activeTab, selectedGame, scheduleScrollToPlayer]);
 
 
 
@@ -4602,19 +4593,8 @@ function CourseDetail() {
 
 
 
-            // ✨ PHASE 11.168: Scroll to inline quiz container when quiz is opened
-
-            // ✨ PHASE 11.168a: Center quiz view vertically in viewport
-
-            setTimeout(() => {
-
-                if (inlineQuizContainerRef.current) {
-
-                    inlineQuizContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-                }
-
-            }, 100);
+            // ✨ PHASE 11.168: Scroll to inline quiz container when quiz is opened (only if outside viewport)
+            scheduleScrollToPlayer(() => inlineQuizContainerRef.current, 100, 120);
 
         } catch (error) {
 

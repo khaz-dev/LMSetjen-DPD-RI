@@ -804,8 +804,24 @@ const LecturesTab = ({
                 if (collapseParent && !collapseParent.classList.contains('show')) {
                     collapseParent.classList.add('show');
                 }
-                // Fokus visual dan scroll dengan mulus ke item aktif
-                activeElem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                // Scroll hanya pada kontainer sidebar yang scrollable (jangan menggeser window utama)
+                let scrollParent = activeElem.parentElement;
+                while (scrollParent && scrollParent !== document.body && scrollParent !== document.documentElement) {
+                    const style = window.getComputedStyle(scrollParent);
+                    const isScrollableY = (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+                        scrollParent.scrollHeight > scrollParent.clientHeight;
+                    if (isScrollableY) {
+                        const parentRect = scrollParent.getBoundingClientRect();
+                        const elemRect = activeElem.getBoundingClientRect();
+                        if (elemRect.top < parentRect.top) {
+                            scrollParent.scrollBy({ top: elemRect.top - parentRect.top - 8, behavior: 'smooth' });
+                        } else if (elemRect.bottom > parentRect.bottom) {
+                            scrollParent.scrollBy({ top: elemRect.bottom - parentRect.bottom + 8, behavior: 'smooth' });
+                        }
+                        break;
+                    }
+                    scrollParent = scrollParent.parentElement;
+                }
             }
         }, 150);
 
