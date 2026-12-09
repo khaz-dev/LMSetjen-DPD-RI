@@ -126,7 +126,9 @@ const LecturesTab = ({
     hasCompletedPosttest = true,
     canTakePostTest = false,
     postTestLockReason = null,
-    onShowPlayer = null
+    onShowPlayer = null,
+    selectedGame = null,
+    activeTab = null
 }) => {
     // Video player ref
     const playerRef = useRef(null);
@@ -624,13 +626,14 @@ const LecturesTab = ({
     const isPostTestSelectedGlobal = Boolean(
         isSelectedPrePostQuiz && (activePrePostMode === 'post_test' || activePrePostMode === 'completed')
     );
+    const isGamificationFocused = Boolean(selectedGame) || activeTab === 'gamification';
 
     // ✨ Temukan index bagian (section) yang memuat materi / kuis yang sedang aktif
     const activeSectionIndex = (course?.curriculum || []).findIndex(sec => {
         const items = sec.variant_items || sec.items || [];
         return items.some(it => {
             const isLessonActive = Boolean(
-                !selectedQuiz && variantItem && (
+                !selectedQuiz && !isGamificationFocused && variantItem && (
                     String(it.variant_item_id) === String(variantItem.variant_item_id) ||
                     String(it.id) === String(variantItem.id) ||
                     String(it.variant_item_id) === String(variantItem.id) ||
@@ -784,13 +787,17 @@ const LecturesTab = ({
 
     // ✨ Auto-scroll & focus kurikulum di sidebar ke materi / kuis yang sedang aktif
     useEffect(() => {
+        if (isGamificationFocused) return;
+
         const targetVariantId = variantItem?.variant_item_id || variantItem?.id;
         const targetQuizId = selectedQuiz?.quiz_id || selectedQuiz?.id;
 
         if (!targetVariantId && !targetQuizId) return;
 
         const timer = setTimeout(() => {
-            const activeElem = document.querySelector('.course-sidebar-right-column .lesson-item.active');
+            const activeElem = document.querySelector(
+                '.course-sidebar-right-column .lesson-item.active, .course-sidebar-right-column .pretest-curriculum-item.active, .course-sidebar-right-column .posttest-curriculum-item.active'
+            );
             if (activeElem) {
                 // Pastikan section accordion pembungkus dalam keadaan terbuka (show)
                 const collapseParent = activeElem.closest('.collapse');
@@ -803,7 +810,7 @@ const LecturesTab = ({
         }, 150);
 
         return () => clearTimeout(timer);
-    }, [variantItem?.variant_item_id, variantItem?.id, selectedQuiz?.quiz_id, selectedQuiz?.id, selectedQuiz?.current_mode]);
+    }, [variantItem?.variant_item_id, variantItem?.id, selectedQuiz?.quiz_id, selectedQuiz?.id, selectedQuiz?.current_mode, isGamificationFocused]);
     
 	// Video Progress Tracking Functions
 	const saveVideoProgress = async (variantItemId, position, duration, isCompleted = false) => {
@@ -1664,13 +1671,17 @@ const LecturesTab = ({
     // ✨ Handle aria-expanded attribute and chevron rotation on collapse toggle
     useEffect(() => {
         // Set initial aria-expanded state for all collapse buttons
-        const collapseButtons = document.querySelectorAll('[data-bs-toggle="collapse"]');
+        const collapseButtons = document.querySelectorAll('#lectures [data-bs-toggle="collapse"]');
+        const cleanups = [];
         
         collapseButtons.forEach(button => {
             const target = button.getAttribute("data-bs-target");
             if (target) {
                 const collapseElement = document.querySelector(target);
                 if (collapseElement) {
+                    if (isGamificationFocused && collapseElement.classList.contains("show")) {
+                        collapseElement.classList.remove("show");
+                    }
                     // Set initial state based on whether collapse has 'show' class
                     const isExpanded = collapseElement.classList.contains("show");
                     button.setAttribute("aria-expanded", isExpanded ? "true" : "false");
@@ -1688,10 +1699,18 @@ const LecturesTab = ({
                     };
                     collapseElement.addEventListener("show.bs.collapse", onShow);
                     collapseElement.addEventListener("hide.bs.collapse", onHide);
+                    cleanups.push(() => {
+                        collapseElement.removeEventListener("show.bs.collapse", onShow);
+                        collapseElement.removeEventListener("hide.bs.collapse", onHide);
+                    });
                 }
             }
         });
-    }, [course?.curriculum, activeSectionIndex]);
+
+        return () => {
+            cleanups.forEach(fn => fn());
+        };
+    }, [course?.curriculum, activeSectionIndex, isGamificationFocused]);
 
     return (
         <div className="tab-pane fade show active" id="lectures" role="tabpanel">
@@ -1712,7 +1731,7 @@ const LecturesTab = ({
             {/* 📌 Pre-test Diagnostic: Auto-pinned at top of curriculum */}
             {prePostQuiz && !isPreTestEmbedded && (
                 <div 
-                    className={`pretest-curriculum-item mb-3 p-3 rounded-3 border ${isPreTestSelectedGlobal ? 'active border-teal shadow-sm bg-light' : hasCompletedPretest ? 'completed border-success-subtle bg-light' : 'pending border-warning bg-white shadow-sm'}`}
+                    className={`pretest-curriculum-item mb-3 p-3 rounded-3 border ${isPreTestSelectedGlobal ? 'active shadow-sm' : hasCompletedPretest ? 'completed border-success-subtle bg-light' : 'pending border-warning bg-white shadow-sm'}`}
                     onClick={() => {
                         if (onSelectQuiz) {
                             onSelectQuiz({ ...prePostQuiz, current_mode: 'pre_test' });
@@ -1822,9 +1841,12 @@ const LecturesTab = ({
                         return { locked: false, reason: "" };
                     })();
 
-                    // ✨ Requirement: seluruh lecture-card-locked retracted secara default kecuali Bagian yang pelajarannya sedang aktif
+                    // ✨ Requirement: seluruh lecture-card retracted secara default kecuali Bagian yang pelajarannya sedang aktif,
+                    // dan saat user fokus pada gamifikasi seluruh bagian kurikulum ditutup
                     const isSectionActive = activeSectionIndex === index;
-                    const isSectionExpanded = isSectionActive || (!isSectionLocked.locked && (activeSectionIndex === -1 && index === 0));
+                    const isSectionExpanded = !isGamificationFocused && (
+                        isSectionActive || (!isSectionLocked.locked && (activeSectionIndex === -1 && index === 0))
+                    );
 
                     return (
                     <div key={c.variant_id || index} className={`lecture-card ${isSectionLocked.locked ? 'lecture-card-locked' : ''}`}>
@@ -2160,7 +2182,7 @@ const LecturesTab = ({
                                 return (
                                     <div key={l.variant_item_id || lessonIndex} className="mb-0">
                                         <div 
-                                            className={`lesson-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${isCompleted ? "completed" : isInProgress ? "in-progress" : ""} ${!selectedQuiz && variantItem?.variant_item_id === l.variant_item_id ? "active" : ""} position-relative`}
+                                            className={`lesson-item ${lessonLockStatus.locked ? "lesson-item-locked" : ""} ${isCompleted ? "completed" : isInProgress ? "in-progress" : ""} ${!selectedQuiz && !isGamificationFocused && variantItem?.variant_item_id === l.variant_item_id ? "active" : ""} position-relative`}
                                             onClick={(e) => {
                                                 if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT' && e.target.closest('button') === null) {
                                                     if (lessonLockStatus.locked) {
@@ -2361,7 +2383,7 @@ const LecturesTab = ({
 {/* 📌 Post-test Evaluation: Auto-pinned at end of curriculum */}
             {prePostQuiz && !isPostTestEmbedded && (
                 <div 
-                    className={`posttest-curriculum-item mt-3 p-3 rounded-3 border ${isPostTestSelectedGlobal ? 'active border-danger shadow-sm bg-light' : hasCompletedPosttest ? 'completed border-success-subtle bg-light' : !canTakePostTest ? 'locked border-secondary-subtle bg-light opacity-75' : 'pending border-danger bg-white shadow-sm'}`}
+                    className={`posttest-curriculum-item mt-3 p-3 rounded-3 border ${isPostTestSelectedGlobal ? 'active shadow-sm' : hasCompletedPosttest ? 'completed border-success-subtle bg-light' : !canTakePostTest ? 'locked border-secondary-subtle bg-light opacity-75' : 'pending border-danger bg-white shadow-sm'}`}
                     onClick={() => {
                         if (!canTakePostTest) {
                             Toast().fire({

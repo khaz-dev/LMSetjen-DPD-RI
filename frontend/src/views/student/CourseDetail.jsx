@@ -12884,6 +12884,10 @@ function CourseDetail() {
 
                                                     onSelectQuiz={handleQuizShow}
 
+                                                    selectedGame={selectedGame}
+
+                                                    activeTab={activeTab}
+
                                                 />
 
                                             </div>

@@ -1247,6 +1247,24 @@ const GamePlayer = ({
         (activeGame?.best_score ?? activeGame?.user_best_score ?? 0) >= 70 ||
         curriculumNav?.isCurrentCompleted
     );
+    const attemptsList = Array.isArray(activeGame?.attempts) ? activeGame.attempts : [];
+    const baseBestScore = activeGame?.user_best_score ?? activeGame?.best_score ?? (
+        attemptsList.length > 0 ? Math.max(...attemptsList.map((a) => Number(a?.score ?? 0))) : 0
+    );
+    const bestScore = submissionResult?.score !== undefined
+        ? Math.max(Number(baseBestScore || 0), Number(submissionResult.score || 0))
+        : Number(baseBestScore || 0);
+    const lastAttemptScore = attemptsList.length > 0
+        ? Number(attemptsList[attemptsList.length - 1]?.score ?? 0)
+        : null;
+    const lastScore = submissionResult?.score !== undefined
+        ? Number(submissionResult.score)
+        : lastAttemptScore;
+    const hasAttemptHistory = attemptsUsed > 0 || attemptsList.length > 0 || submissionResult !== null;
+    const formatPointValue = (val) => {
+        const num = Number(val || 0);
+        return Number.isInteger(num) ? `${num}` : num.toFixed(1).replace(/\.0$/, "");
+    };
 
     return (
         <div ref={arenaCardRef} className={`game-player-arena-card ${isFullscreen ? "is-fullscreen" : ""}`}>
@@ -1350,9 +1368,21 @@ const GamePlayer = ({
                                 <span className="text-muted">Reward Poin XP:</span>
                                 <strong className="text-warning">+{activeGame.points_reward || 50} Poin</strong>
                             </div>
-                            <div className="d-flex justify-content-between small">
+                            <div className="d-flex justify-content-between mb-2 small">
                                 <span className="text-muted">Batas Waktu:</span>
                                 <strong>{activeGame.time_limit_seconds > 0 ? `${activeGame.time_limit_seconds} Detik` : "Tidak Dibatasi"}</strong>
+                            </div>
+                            <div className="d-flex justify-content-between mb-2 small">
+                                <span className="text-muted">Poin Tertinggi:</span>
+                                <strong className="text-success">
+                                    {hasAttemptHistory ? `${formatPointValue(bestScore)} Poin` : "Belum ada"}
+                                </strong>
+                            </div>
+                            <div className="d-flex justify-content-between small">
+                                <span className="text-muted">Poin Terakhir:</span>
+                                <strong className="text-info">
+                                    {lastScore !== null ? `${formatPointValue(lastScore)} Poin` : "Belum ada"}
+                                </strong>
                             </div>
                         </div>
 
@@ -1854,6 +1884,14 @@ const GamePlayer = ({
                             <div className="d-flex justify-content-between mb-2">
                                 <span className="text-muted">Waktu Pengerjaan:</span>
                                 <strong>{timerSeconds} Detik</strong>
+                            </div>
+                            <div className="d-flex justify-content-between mb-2">
+                                <span className="text-muted">Poin Tertinggi:</span>
+                                <strong className="text-success">{formatPointValue(bestScore)} Poin</strong>
+                            </div>
+                            <div className="d-flex justify-content-between mb-2">
+                                <span className="text-muted">Poin Terakhir:</span>
+                                <strong className="text-info">{formatPointValue(lastScore ?? 0)} Poin</strong>
                             </div>
                             <div className="d-flex justify-content-between">
                                 <span className="text-muted">Sisa Kesempatan:</span>
