@@ -54,41 +54,48 @@ const CourseStatistics = ({ course }) => {
     // Total lesson count
     const totalLessonsCount = allLessons.length || (isScorm ? 1 : (course?.curriculum?.length || 1));
 
-    // Calculate completion distribution from enrolled students
-    const completionData = course?.students && course.students.length > 0
-        ? [
-            { name: 'Selesai', value: Math.round((course.students.filter(s => s.completion_percentage >= 100).length / course.students.length) * 100), color: '#28a745' },
-            { name: 'Sedang Berlangsung', value: Math.round((course.students.filter(s => s.completion_percentage >= 50 && s.completion_percentage < 100).length / course.students.length) * 100), color: '#ffc107' },
-            { name: 'Belum Dimulai', value: Math.round((course.students.filter(s => s.completion_percentage < 50).length / course.students.length) * 100), color: '#6c757d' }
-        ]
-        : [
-            { name: 'Selesai', value: 0, color: '#28a745' },
-            { name: 'Sedang Berlangsung', value: 0, color: '#ffc107' },
-            { name: 'Belum Dimulai', value: 100, color: '#6c757d' }
-        ];
+    // Calculate completion distribution from aggregated statistics_summary (or fallback to students array)
+    const statsSummary = course?.statistics_summary;
+    const completionData = statsSummary?.completion_distribution
+        ? statsSummary.completion_distribution
+        : course?.students && course.students.length > 0
+            ? [
+                { name: 'Selesai', value: Math.round((course.students.filter(s => s.completion_percentage >= 100).length / course.students.length) * 100), color: '#28a745' },
+                { name: 'Sedang Berlangsung', value: Math.round((course.students.filter(s => s.completion_percentage >= 50 && s.completion_percentage < 100).length / course.students.length) * 100), color: '#ffc107' },
+                { name: 'Belum Dimulai', value: Math.round((course.students.filter(s => s.completion_percentage < 50).length / course.students.length) * 100), color: '#6c757d' }
+            ]
+            : [
+                { name: 'Selesai', value: 0, color: '#28a745' },
+                { name: 'Sedang Berlangsung', value: 0, color: '#ffc107' },
+                { name: 'Belum Dimulai', value: 100, color: '#6c757d' }
+            ];
 
-    // Get enrollment trends from enrolled students
-    const enrollmentData = course?.students ? course.students
-        .reduce((acc, student) => {
-            if (student.date) {
-                const date = new Date(student.date);
-                const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-                const monthName = date.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
-                const existing = acc.find(item => item.monthKey === monthKey);
-                if (existing) {
-                    existing.students += 1;
-                } else {
-                    acc.push({ monthKey, month: monthName, students: 1 });
+    // Get enrollment trends from aggregated statistics_summary (or fallback to students array)
+    const enrollmentData = statsSummary?.enrollment_trends
+        ? statsSummary.enrollment_trends
+        : course?.students ? course.students
+            .reduce((acc, student) => {
+                if (student.date) {
+                    const date = new Date(student.date);
+                    const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                    const monthName = date.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
+                    const existing = acc.find(item => item.monthKey === monthKey);
+                    if (existing) {
+                        existing.students += 1;
+                    } else {
+                        acc.push({ monthKey, month: monthName, students: 1 });
+                    }
                 }
-            }
-            return acc;
-        }, [])
-        .slice(-6)
-        : [];
+                return acc;
+            }, [])
+            .slice(-6)
+            : [];
 
-    const completionRate = course?.students && course.students.length > 0
-        ? Math.round(course.students.reduce((sum, s) => sum + (s.completion_percentage || 0), 0) / course.students.length)
-        : 0;
+    const completionRate = typeof statsSummary?.completion_rate === 'number'
+        ? statsSummary.completion_rate
+        : course?.students && course.students.length > 0
+            ? Math.round(course.students.reduce((sum, s) => sum + (s.completion_percentage || 0), 0) / course.students.length)
+            : 0;
 
     // Rating logic: only show rating if there are actual reviews/ratings
     const ratingCount = Number(course?.rating_count || 0);
@@ -127,7 +134,7 @@ const CourseStatistics = ({ course }) => {
                             </div>
                             <div className="overflow-hidden">
                                 <div className="text-muted text-uppercase" style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0px" }}>Total Peserta</div>
-                                <div className="h6 mb-0 fw-bold text-dark" style={{ fontSize: "0.95rem" }}>{course?.students?.length || 0}</div>
+                                <div className="h6 mb-0 fw-bold text-dark" style={{ fontSize: "0.95rem" }}>{course?.students_count ?? course?.students?.length ?? 0}</div>
                             </div>
                         </div>
                     </div>

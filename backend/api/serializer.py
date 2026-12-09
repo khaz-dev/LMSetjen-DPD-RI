@@ -2556,6 +2556,164 @@ class CompactCourseSummarySerializer(serializers.ModelSerializer):
         fields = ["id", "course_id", "slug", "title"]
 
 
+class PublicVariantItemSerializer(serializers.ModelSerializer):
+    """Lightweight lesson serializer for public course detail curriculum."""
+    content_duration = serializers.ReadOnlyField()
+    file_type = serializers.ReadOnlyField()
+    file_icon = serializers.ReadOnlyField()
+    duration_seconds = serializers.SerializerMethodField()
+    content_type = serializers.SerializerMethodField()
+    quiz_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = api_models.VariantItem
+        fields = [
+            "id", "variant_item_id", "title", "duration", "content_duration",
+            "duration_seconds", "preview", "item_type", "content_type",
+            "file_type", "file_icon", "file", "media_type", "quiz_id",
+        ]
+
+    def get_duration_seconds(self, obj):
+        if obj.duration:
+            return int(obj.duration.total_seconds())
+        return 0
+
+    def get_quiz_id(self, obj):
+        return obj.quiz_id
+
+    def get_content_type(self, obj):
+        if obj.item_type == "open_assignment":
+            return "open_assignment"
+        if obj.item_type in ["quiz", "pre_test", "post_test"] or obj.quiz_id:
+            return obj.item_type if obj.item_type in ["pre_test", "post_test"] else "quiz"
+        if obj.learning_module_id:
+            return "scorm"
+        if getattr(obj, "media_type", None) and obj.media_type != "auto":
+            if obj.media_type in ["pdf", "document"]:
+                return "document"
+            return obj.media_type
+        ft = obj.file_type
+        if ft in ["presentation", "ppt", "pptx"]:
+            return "presentation"
+        if ft in ["document", "pdf"]:
+            return "document"
+        if ft == "image":
+            return "image"
+        if ft == "audio":
+            return "audio"
+        if ft == "video":
+            return "video"
+        return "document"
+
+
+class PublicVariantSerializer(serializers.ModelSerializer):
+    """Lightweight section serializer for public course detail curriculum."""
+    variant_items = PublicVariantItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = api_models.Variant
+        fields = ["id", "variant_id", "title", "variant_items"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Share the already-serialized list for components reading `items`
+        data["items"] = data["variant_items"]
+        return data
+
+
+class PublicCourseDetailSerializer(CourseListSerializer):
+    """
+    Lightweight serializer for public CourseDetailAPIView (/course/course-detail/<slug>/).
+    Omits heavy/private nested arrays (students, completed_lesson, full quizzes with
+    correct_answer, duplicate lectures) while preserving all UI fields and aggregated stats.
+    """
+    tags = TagSerializer(many=True, read_only=True)
+    curriculum = PublicVariantSerializer(many=True, read_only=True)
+    reviews = ReviewSerializer(many=True, read_only=True)
+    features = CourseFeatureSerializer(many=True, read_only=True)
+    requirements = CourseRequirementSerializer(many=True, read_only=True)
+    learning_outcomes = CourseLearningOutcomeSerializer(many=True, read_only=True)
+    resources = CourseResourceSerializer(many=True, read_only=True)
+    learning_module = LearningModuleSerializer(read_only=True)
+    curriculum_summary = serializers.SerializerMethodField()
+    games = serializers.SerializerMethodField()
+    statistics_summary = serializers.SerializerMethodField()
+
+    class Meta(CourseListSerializer.Meta):
+        fields = CourseListSerializer.Meta.fields + [
+            "file", "description", "target_audience", "tags",
+            "is_published_version", "curriculum", "reviews",
+            "features", "requirements", "learning_outcomes", "resources",
+            "learning_module", "curriculum_summary", "games",
+            "statistics_summary",
+        ]
+
+    def get_curriculum_summary(self, obj):
+        sections_count = obj.curriculum.count()
+        lessons_count = api_models.VariantItem.objects.filter(variant__course=obj).exclude(item_type="quiz").count()
+        curriculum_quizzes_count = api_models.VariantItem.objects.filter(variant__course=obj, item_type="quiz").count()
+        if curriculum_quizzes_count == 0:
+            curriculum_quizzes_count = obj.quizzes.filter(quiz_type="quiz").count()
+        return {
+            "sections_count": sections_count,
+            "lessons_count": lessons_count,
+            "quizzes_count": curriculum_quizzes_count,
+        }
+
+    def get_games(self, obj):
+        games = obj.games.filter(is_active=True)
+        return CourseGameSerializer(games, many=True, context=self.context).data
+
+    def get_statistics_summary(self, obj):
+        enrollments = list(obj.students().only("id", "date", "course_id", "user_id"))
+        total = len(enrollments)
+        if total == 0:
+            return {
+                "completion_rate": 0,
+                "completion_distribution": [
+                    {"name": "Selesai", "value": 0, "color": "#28a745"},
+                    {"name": "Sedang Berlangsung", "value": 0, "color": "#ffc107"},
+                    {"name": "Belum Dimulai", "value": 100, "color": "#6c757d"},
+                ],
+                "enrollment_trends": [],
+            }
+
+        completed = 0
+        in_progress = 0
+        not_started = 0
+        total_pct = 0
+        month_buckets = {}
+
+        for enrollment in enrollments:
+            pct = enrollment.completion_percentage() or 0
+            total_pct += pct
+            if pct >= 100:
+                completed += 1
+            elif pct >= 50:
+                in_progress += 1
+            else:
+                not_started += 1
+
+            if enrollment.date:
+                dt = enrollment.date
+                month_key = f"{dt.year}-{dt.month:02d}"
+                month_label = dt.strftime("%b %y")
+                if month_key not in month_buckets:
+                    month_buckets[month_key] = {"monthKey": month_key, "month": month_label, "students": 0}
+                month_buckets[month_key]["students"] += 1
+
+        trends = sorted(month_buckets.values(), key=lambda x: x["monthKey"])[-6:]
+        return {
+            "completion_rate": round(total_pct / total),
+            "completion_distribution": [
+                {"name": "Selesai", "value": round((completed / total) * 100), "color": "#28a745"},
+                {"name": "Sedang Berlangsung", "value": round((in_progress / total) * 100), "color": "#ffc107"},
+                {"name": "Belum Dimulai", "value": round((not_started / total) * 100), "color": "#6c757d"},
+            ],
+            "enrollment_trends": trends,
+        }
+
+
 class CompactEnrolledCourseSerializer(serializers.ModelSerializer):
     """Lightweight enrollment serializer for filter dropdowns (no nested quizzes/completions)."""
     course = CompactCourseSummarySerializer(read_only=True)

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
 import BaseHeader from "../partials/BaseHeader";
@@ -21,6 +21,7 @@ import { getImageUrl, getCourseCurriculumSummary, calculateCourseJP } from "../.
 import useAxios from "../../utils/useAxios";
 import UserData from "../plugin/UserData";
 import Toast from "../plugin/Toast";
+import { WishlistContext } from "../plugin/Context";
 import Swal from "sweetalert2";
 
 import "./CourseDetail.css";
@@ -72,33 +73,22 @@ function CourseDetail() {
     const [isLoadingWishlist, setIsLoadingWishlist] = useState(false);
     const userData = UserData();
     const isTeacher = userData?.role === "teacher" || userData?.role === "instructor";
+    const [, , refreshWishlistCount, wishlistItems] = useContext(WishlistContext) || [];
 
     // Fetch course data from backend
     const { course, isLoading } = useCourse(slug);
     const totalJP = calculateCourseJP(course);
 
-    // Check wishlist status on component mount (skip for teachers)
+    // Derive wishlist status from global WishlistContext (avoids duplicate GET student/wishlist/ call)
     useEffect(() => {
-        if (course?.id && !isTeacher) {
-            checkWishlistStatus();
+        if (!course?.id || isTeacher) {
+            setIsInWishlist(false);
+            return;
         }
-    }, [course?.id, isTeacher]);
-
-    const checkWishlistStatus = async () => {
-        const userData = UserData();
-        if (!userData || isTeacher) return;
-
-        try {
-            const response = await useAxios.get(`student/wishlist/${userData.user_id}/`);
-            // Handle paginated API response
-            const wishlistData = response.data?.results || response.data || [];
-            const wishlistItems = Array.isArray(wishlistData) ? wishlistData : [];
-            const isInList = wishlistItems.some(item => item.course?.id === course.id);
-            setIsInWishlist(isInList);
-        } catch (error) {
-            console.error("Error checking wishlist:", error);
-        }
-    };
+        const items = Array.isArray(wishlistItems) ? wishlistItems : [];
+        const isInList = items.some(item => (item.course?.id ?? item.course) === course.id);
+        setIsInWishlist(isInList);
+    }, [course?.id, isTeacher, wishlistItems]);
 
     const handleWishlist = async () => {
         const userData = UserData();
@@ -149,6 +139,9 @@ function CourseDetail() {
                     text: "Kursus telah ditambahkan ke daftar kursus yang ingin Anda pelajari",
                 });
                 setIsInWishlist(true);
+            }
+            if (typeof refreshWishlistCount === "function") {
+                refreshWishlistCount();
             }
         } catch (error) {
             console.error("Error updating wishlist:", error);

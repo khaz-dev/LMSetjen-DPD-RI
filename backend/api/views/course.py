@@ -1828,14 +1828,31 @@ class CourseApprovalAPIView(APIView):
 class CourseDetailAPIView(generics.RetrieveAPIView):
     """
     Public Course Detail API (Read-only)
+    Uses lightweight PublicCourseDetailSerializer with select_related/prefetch_related
+    to avoid deep nested serialization (students, full quizzes, completed_lesson).
     """
-    serializer_class = api_serializer.CourseSerializer
+    serializer_class = api_serializer.PublicCourseDetailSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
 
     def get_object(self):
         slug = self.kwargs['slug']
-        return api_models.Course.objects.get(slug=slug)
+        from django.shortcuts import get_object_or_404
+        queryset = api_models.Course.objects.select_related(
+            'category',
+            'teacher',
+            'teacher__user',
+            'learning_module',
+            'parent_course',
+        ).prefetch_related(
+            'tags',
+            'features',
+            'requirements',
+            'learning_outcomes',
+            'resources',
+            'games',
+        )
+        return get_object_or_404(queryset, slug=slug)
 
 
 

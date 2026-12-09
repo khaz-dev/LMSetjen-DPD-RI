@@ -16,6 +16,7 @@ const CourseSidebar = ({
 }) => {
     const [activeAccordion, setActiveAccordion] = useState("");
     const [isEnrolled, setIsEnrolled] = useState(false);
+    const [enrollmentId, setEnrollmentId] = useState(null);
     const [localIsInWishlist, setLocalIsInWishlist] = useState(false);
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
@@ -45,6 +46,7 @@ const CourseSidebar = ({
         try {
             const response = await useAxios.get(`course/check-enrollment/${course.id}/${userData.user_id}/`);
             setIsEnrolled(response.data.is_enrolled);
+            setEnrollmentId(response.data.enrollment_id || null);
             if (response.data.can_access !== undefined) {
                 setAccessInfo({
                     canAccess: response.data.can_access,
@@ -113,6 +115,9 @@ const CourseSidebar = ({
             });
 
             setIsEnrolled(true);
+            if (response.data?.enrollment_id) {
+                setEnrollmentId(response.data.enrollment_id);
+            }
 
             // Redirect to student dashboard or course player
             setTimeout(() => {
@@ -210,16 +215,15 @@ const CourseSidebar = ({
         }
     };
 
-    // Check if user is instructor and owns this course
-    // ✨ PHASE 8c: Fixed - Filter out students (teacher_id = 0) before comparing IDs
-    const isInstructorCourse = userData?.teacher_id > 0 && course?.teacher?.id === userData.teacher_id;
-    // Fix: Check if teacher_id is a valid positive number (students have teacher_id = 0)
-    const isInstructor = userData?.teacher_id && userData.teacher_id > 0;
-
-    // ✨ PHASE 8d: Multi-role support - Check if user is currently in student mode
-    // For multi-role users, use current_role if available, fallback to role
+    // Multi-role support: check active role (admin, instructor, student)
     const currentRole = userData?.current_role || userData?.role;
     const isStudentMode = currentRole === "student";
+    const isAdmin = (currentRole === "admin" || userData?.role === "admin") && !isStudentMode;
+    // Filter out students (teacher_id = 0) before comparing teacher IDs
+    const isInstructorCourse = userData?.teacher_id > 0 && course?.teacher?.id === userData.teacher_id;
+    const showManageInstructor = isInstructorCourse && !isStudentMode;
+    const isPendingReview = ["Review", "Draft", "Rejected"].includes(course?.platform_status);
+    const isAccessRestricted = !isAdmin && !showManageInstructor && !isEnrolled && accessInfo.canAccess === false;
 
     // ✅ ALL HARDCODED DATA REMOVED - Now using backend data:
     // - course.features (replaces courseFeatures)
@@ -229,7 +233,8 @@ const CourseSidebar = ({
     // - No more courseIncludes array - can be derived from course data
 
     // Derive smart features if course.features is empty
-    const durationData = calculateTotalDuration(course?.lectures || []);
+    const curriculumLessons = (course?.curriculum || []).flatMap(s => s.variant_items || s.items || []);
+    const durationData = calculateTotalDuration(course?.lectures?.length ? course.lectures : curriculumLessons);
     const { sectionsCount, lessonsCount } = getCourseCurriculumSummary(course);
     const totalJP = calculateCourseJP(course);
     const smartFeatures = (course?.features && course.features.length > 0)
@@ -405,7 +410,7 @@ const CourseSidebar = ({
                         </div>
 
                         {/* Ineligibility Warning if not allowed */}
-                        {accessInfo.canAccess === false && !isEnrolled && (
+                        {isAccessRestricted && (
                             <div className="alert alert-warning py-2 px-2 rounded-2 mt-2 mb-0 d-flex align-items-start gap-2" style={{ fontSize: '0.75rem', lineHeight: 1.35 }}>
                                 <i className="fas fa-lock text-warning mt-1"></i>
                                 <div>
@@ -417,7 +422,24 @@ const CourseSidebar = ({
 
                     {/* Primary Action Button */}
                     <div className="mb-3">
-                        {isInstructorCourse && !isStudentMode ? (
+                        {isAdmin ? (
+                            <button
+                                onClick={() => navigate(
+                                    isPendingReview
+                                        ? `/admin/review-course/${course.course_id}/`
+                                        : `/admin/courses/${course.course_id}/edit/`
+                                )}
+                                className="btn w-100 text-white fw-bold py-2 rounded-3 d-flex align-items-center justify-content-center shadow-sm"
+                                style={{
+                                    background: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)',
+                                    border: 'none',
+                                    fontSize: '0.92rem'
+                                }}
+                            >
+                                <i className={`fas ${isPendingReview ? 'fa-clipboard-check' : 'fa-sliders'} me-2`}></i>
+                                {isPendingReview ? 'Review Kursus (Admin)' : 'Kelola Kursus (Admin)'}
+                            </button>
+                        ) : showManageInstructor ? (
                             <button
                                 onClick={() => navigate(`/instructor/edit-course/${course.course_id}/`)}
                                 className="btn w-100 text-white fw-bold py-2 rounded-3 d-flex align-items-center justify-content-center shadow-sm"
@@ -432,7 +454,7 @@ const CourseSidebar = ({
                             </button>
                         ) : isEnrolled ? (
                             <button
-                                onClick={() => navigate('/student/courses/')}
+                                onClick={() => navigate(enrollmentId ? `/student/courses/${enrollmentId}/` : '/student/courses/')}
                                 className="btn w-100 text-white fw-bold py-2 rounded-3 d-flex align-items-center justify-content-center shadow-sm"
                                 style={{
                                     background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
@@ -442,6 +464,22 @@ const CourseSidebar = ({
                             >
                                 <i className="fas fa-play-circle me-2"></i>
                                 Lanjutkan Belajar
+                            </button>
+                        ) : isAccessRestricted ? (
+                            <button
+                                type="button"
+                                disabled
+                                className="btn w-100 text-white fw-bold py-2 rounded-3 d-flex align-items-center justify-content-center shadow-sm"
+                                style={{
+                                    background: '#94a3b8',
+                                    border: 'none',
+                                    fontSize: '0.92rem',
+                                    cursor: 'not-allowed'
+                                }}
+                                title={accessInfo.message || 'Kategori akun Anda tidak sesuai dengan target peserta kursus ini.'}
+                            >
+                                <i className="fas fa-lock me-2"></i>
+                                Akses Terbatas
                             </button>
                         ) : (
                             <button
@@ -460,6 +498,11 @@ const CourseSidebar = ({
                                         <i className="fas fa-spinner fa-spin me-2"></i>
                                         Memproses...
                                     </>
+                                ) : !userData?.user_id ? (
+                                    <>
+                                        <i className="fas fa-sign-in-alt me-2"></i>
+                                        Login untuk Mendaftar
+                                    </>
                                 ) : (
                                     <>
                                         <i className="fas fa-user-plus me-2"></i>
@@ -472,7 +515,21 @@ const CourseSidebar = ({
 
                     {/* Secondary Action Buttons (Side by Side to save vertical space) */}
                     <div className="row g-2 mb-2 mt-2 pb-1">
-                        {!isInstructor && (
+                        {isAdmin && (
+                            <div className="col-6">
+                                <button
+                                    onClick={() => navigate(`/admin/courses/${course.course_id}/evaluation/`)}
+                                    className="btn btn-sm btn-outline-primary w-100 py-2 rounded-3 fw-medium d-flex align-items-center justify-content-center gap-2"
+                                    style={{ fontSize: '0.82rem' }}
+                                    title="Lihat Evaluasi & Progres Peserta Kursus"
+                                >
+                                    <i className="fas fa-chart-line"></i>
+                                    <span className="text-truncate">Evaluasi</span>
+                                </button>
+                            </div>
+                        )}
+
+                        {!isAdmin && !showManageInstructor && (
                             <div className="col-6">
                                 <button
                                     onClick={handleWishlist}
@@ -496,7 +553,7 @@ const CourseSidebar = ({
                             </div>
                         )}
 
-                        <div className={!isInstructor ? "col-6" : "col-12"}>
+                        <div className={!showManageInstructor ? "col-6" : "col-12"}>
                             <button
                                 className="btn btn-sm btn-outline-secondary w-100 py-2 rounded-3 fw-medium d-flex align-items-center justify-content-center gap-2"
                                 style={{ fontSize: '0.82rem' }}
