@@ -14,7 +14,13 @@ import {
 import { QAAttachmentInputPreview, QAAttachmentDisplay, QAImageLightboxModal } from "./QAAttachmentTools";
 import { validateQAFile, compressImageFile, formatFileSize } from "../../utils/qaCompression";
 import Toast from "../../views/plugin/Toast";
-import { useAvatarPreview } from "../Common/AvatarPreviewContext";
+import UserAvatar from "../Common/UserAvatar";
+
+const resolveDiscussionAvatarUrl = (image, getMediaUrl) => {
+    if (!image || typeof image !== "string") return null;
+    if (image.startsWith("http") || image.startsWith("/images/")) return image;
+    return getMediaUrl(image);
+};
 
 /**
  * ✨ PILAR 5: Official Executive DPD RI Role Badges
@@ -176,7 +182,6 @@ const DiscussionTab = ({
     isCourseInstructorOrStaff,
 }) => {
     const currentUser = UserData();
-    const { getAvatarPreviewProps } = useAvatarPreview();
 
     const [replyAttachment, setReplyAttachment] = React.useState(null);
     const [isCompressingReplyAttachment, setIsCompressingReplyAttachment] = React.useState(false);
@@ -444,44 +449,18 @@ const DiscussionTab = ({
                         <div className="forum-post-header">
                             <div className="forum-user-info">
                                 <div className="forum-user-avatar-wrapper">
-                                    {selectedConversation.profile?.image ? (
-                                        <img
-                                            src={selectedConversation.profile.image.startsWith("http")
-                                                ? selectedConversation.profile.image
-                                                : selectedConversation.profile.image.startsWith("/images/")
-                                                    ? selectedConversation.profile.image
-                                                    : getMediaUrl(selectedConversation.profile.image)}
-                                            alt={selectedConversation.profile?.full_name || "User"}
-                                            className="forum-user-avatar"
-                                            onError={(e) => {
-                                                e.target.onerror = null;
-                                                e.target.src = "/images/placeholders/default-avatar.svg";
-                                            }}
-                                            {...getAvatarPreviewProps({
-                                                imageUrl: selectedConversation.profile.image.startsWith("http")
-                                                    ? selectedConversation.profile.image
-                                                    : selectedConversation.profile.image.startsWith("/images/")
-                                                        ? selectedConversation.profile.image
-                                                        : getMediaUrl(selectedConversation.profile.image),
-                                                name: selectedConversation.profile?.full_name || "Pengguna",
-                                                role: selectedConversation.profile?.position_name || selectedConversation.profile?.organization_unit_name || "Peserta",
-                                            })}
-                                        />
-                                    ) : (
-                                        <div className="forum-user-avatar-placeholder">
-                                            {selectedConversation.profile?.full_name ? (
-                                                selectedConversation.profile.full_name
-                                                    .split(' ')
-                                                    .filter(Boolean)
-                                                    .map(n => n[0])
-                                                    .slice(0, 2)
-                                                    .join('')
-                                                    .toUpperCase()
-                                            ) : (
-                                                <i className="fas fa-user"></i>
-                                            )}
-                                        </div>
-                                    )}
+                                    <UserAvatar
+                                        src={resolveDiscussionAvatarUrl(selectedConversation.profile?.image, getMediaUrl)}
+                                        name={selectedConversation.profile?.full_name || "Pengguna Anonim"}
+                                        userId={selectedConversation.profile?.user || selectedConversation.profile?.id}
+                                        role={selectedConversation.profile?.position_name || selectedConversation.profile?.organization_unit_name || "Peserta"}
+                                        userType={selectedConversation.profile?.user_type}
+                                        organization={selectedConversation.profile?.unor_nama || selectedConversation.profile?.organization_unit_name}
+                                        position={selectedConversation.profile?.position_name}
+                                        instansi={selectedConversation.profile?.instansi_asal}
+                                        size={42}
+                                        className="forum-user-avatar"
+                                    />
                                 </div>
                                 <div className="forum-user-details">
                                     <div className="forum-user-name d-flex align-items-center gap-1 flex-wrap">
@@ -650,44 +629,18 @@ const DiscussionTab = ({
                                             <div className="forum-post-header">
                                                 <div className="forum-user-info">
                                                     <div className="forum-user-avatar-wrapper">
-                                                        {msg.profile?.image ? (
-                                                            <img
-                                                                src={msg.profile.image.startsWith("http")
-                                                                    ? msg.profile.image
-                                                                    : msg.profile.image.startsWith("/images/")
-                                                                        ? msg.profile.image
-                                                                        : getMediaUrl(msg.profile.image)}
-                                                                alt={`${msg.profile?.full_name || "User"} avatar`}
-                                                                className="forum-user-avatar"
-                                                                onError={(e) => {
-                                                                    e.target.onerror = null;
-                                                                    e.target.src = "/images/placeholders/default-avatar.svg";
-                                                                }}
-                                                                {...getAvatarPreviewProps({
-                                                                    imageUrl: msg.profile.image.startsWith("http")
-                                                                        ? msg.profile.image
-                                                                        : msg.profile.image.startsWith("/images/")
-                                                                            ? msg.profile.image
-                                                                            : getMediaUrl(msg.profile.image),
-                                                                    name: msg.profile?.full_name || "Pengguna",
-                                                                    role: msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta",
-                                                                })}
-                                                            />
-                                                        ) : (
-                                                            <div className="forum-user-avatar-placeholder">
-                                                                {msg.profile?.full_name ? (
-                                                                    msg.profile.full_name
-                                                                        .split(' ')
-                                                                        .filter(Boolean)
-                                                                        .map(n => n[0])
-                                                                        .slice(0, 2)
-                                                                        .join('')
-                                                                        .toUpperCase()
-                                                                ) : (
-                                                                    <i className="fas fa-user"></i>
-                                                                )}
-                                                            </div>
-                                                        )}
+                                                        <UserAvatar
+                                                            src={resolveDiscussionAvatarUrl(msg.profile?.image, getMediaUrl)}
+                                                            name={msg.profile?.full_name || "Pengguna Anonim"}
+                                                            userId={msg.profile?.user || msg.profile?.id}
+                                                            role={msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta"}
+                                                            userType={msg.profile?.user_type}
+                                                            organization={msg.profile?.unor_nama || msg.profile?.organization_unit_name}
+                                                            position={msg.profile?.position_name}
+                                                            instansi={msg.profile?.instansi_asal}
+                                                            size={38}
+                                                            className="forum-user-avatar"
+                                                        />
                                                     </div>
                                                     <div className="forum-user-details">
                                                         <div className="forum-user-name d-flex align-items-center gap-1 flex-wrap">
@@ -1123,44 +1076,18 @@ const DiscussionTab = ({
                                     {/* Content Row: Avatar + Title & Snippet */}
                                     <div className="d-flex align-items-start gap-2 mb-2">
                                         <div className="avatar-compact-wrapper flex-shrink-0">
-                                            {q.profile?.image ? (
-                                                <img
-                                                    src={q.profile.image.startsWith("http")
-                                                        ? q.profile.image
-                                                        : q.profile.image.startsWith("/images/")
-                                                            ? q.profile.image
-                                                            : getMediaUrl(q.profile.image)}
-                                                    alt={q.profile?.full_name || "User"}
-                                                    className="avatar-compact"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = "/images/placeholders/default-avatar.svg";
-                                                    }}
-                                                    {...getAvatarPreviewProps({
-                                                        imageUrl: q.profile.image.startsWith("http")
-                                                            ? q.profile.image
-                                                            : q.profile.image.startsWith("/images/")
-                                                                ? q.profile.image
-                                                                : getMediaUrl(q.profile.image),
-                                                        name: q.profile?.full_name || "Pengguna",
-                                                        role: q.profile?.position_name || q.profile?.organization_unit_name || "Peserta",
-                                                    })}
-                                                />
-                                            ) : (
-                                                <div className="avatar-compact-placeholder">
-                                                    {q.profile?.full_name ? (
-                                                        q.profile.full_name
-                                                            .split(' ')
-                                                            .filter(Boolean)
-                                                            .map(n => n[0])
-                                                            .slice(0, 2)
-                                                            .join('')
-                                                            .toUpperCase()
-                                                    ) : (
-                                                        <i className="fas fa-user"></i>
-                                                    )}
-                                                </div>
-                                            )}
+                                            <UserAvatar
+                                                src={resolveDiscussionAvatarUrl(q.profile?.image, getMediaUrl)}
+                                                name={q.profile?.full_name || "Pengguna"}
+                                                userId={q.profile?.user || q.profile?.id}
+                                                role={q.profile?.position_name || q.profile?.organization_unit_name || "Peserta"}
+                                                userType={q.profile?.user_type}
+                                                organization={q.profile?.unor_nama || q.profile?.organization_unit_name}
+                                                position={q.profile?.position_name}
+                                                instansi={q.profile?.instansi_asal}
+                                                size={34}
+                                                className="avatar-compact"
+                                            />
                                         </div>
                                         <div className="flex-grow-1 overflow-hidden">
                                             <h5 className="question-title-compact text-truncate mb-1">

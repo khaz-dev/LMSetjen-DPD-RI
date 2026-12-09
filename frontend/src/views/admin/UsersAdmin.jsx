@@ -22,7 +22,7 @@ import {
     INDONESIA_PROVINCES_AND_CITIES,
 } from "../../data/onboardingData";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
-import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../components/Common/UserAvatar";
 import "./UsersAdmin.css";
 import "../../styles/PasswordInput.css";
 
@@ -51,7 +51,6 @@ const resolveUserAvatar = (user) => {
 };
 
 function UsersAdmin() {
-    const { getAvatarPreviewProps } = useAvatarPreview();
     const [users, setUsers] = useState([]);
     const [filteredUsers, setFilteredUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -1332,38 +1331,21 @@ function UsersAdmin() {
                                             </td>
                                             <td className="col-user">
                                                 <div className="user-profile-compact">
-                                                    {(() => {
-                                                        const avatarUrl = resolveUserAvatar(user);
-                                                        return (
-                                                            <div className="avatar-compact user-avatar-compact">
-                                                                {avatarUrl ? (
-                                                                    <img 
-                                                                        src={avatarUrl} 
-                                                                        alt={user.full_name || user.username || "Avatar"} 
-                                                                        className="user-avatar-img"
-                                                                        onError={(e) => {
-                                                                            e.currentTarget.style.display = 'none';
-                                                                            if (e.currentTarget.nextElementSibling) {
-                                                                                e.currentTarget.nextElementSibling.style.display = 'inline-flex';
-                                                                            }
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: avatarUrl,
-                                                                            name: user.full_name || user.username,
-                                                                            role: user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta"),
-                                                                            profileUrl: user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null,
-                                                                        })}
-                                                                    />
-                                                                ) : null}
-                                                                <span 
-                                                                    className="user-avatar-initials"
-                                                                    style={{ display: avatarUrl ? 'none' : 'inline-flex' }}
-                                                                >
-                                                                    {(user.full_name || user.username || "U").charAt(0).toUpperCase()}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    })()}
+                                                    <div className="avatar-compact user-avatar-compact">
+                                                        <UserAvatar
+                                                            src={resolveUserAvatar(user)}
+                                                            name={user.full_name || user.username || "Pengguna"}
+                                                            userId={user.id}
+                                                            role={user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta")}
+                                                            userType={user.user_type}
+                                                            organization={user.unor_nama || user.organization_unit_name}
+                                                            position={user.position_name}
+                                                            instansi={user.instansi_asal}
+                                                            pekerjaan={user.pekerjaan}
+                                                            profileUrl={user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null}
+                                                            size={36}
+                                                        />
+                                                    </div>
                                                     <div className="user-texts">
                                                         <div className="user-name-line" title={user.full_name}>
                                                             {user.full_name || "-"}
@@ -1606,35 +1588,23 @@ function UsersAdmin() {
                                             {/* User Identity Hero Card */}
                                             <div className="view-hero-card">
                                                 {(() => {
-                                                    const heroAvatarUrl = resolveUserAvatar(selectedUser?.user_info || selectedUser);
+                                                    const info = selectedUser?.user_info || selectedUser;
                                                     return (
                                                         <div className="view-hero-avatar">
-                                                            {heroAvatarUrl ? (
-                                                                <img 
-                                                                    src={heroAvatarUrl} 
-                                                                    alt={selectedUser?.user_info?.full_name || "Avatar"} 
-                                                                    className="view-hero-avatar-img"
-                                                                    onError={(e) => {
-                                                                        e.currentTarget.style.display = 'none';
-                                                                        if (e.currentTarget.nextElementSibling) {
-                                                                            e.currentTarget.nextElementSibling.style.display = 'inline-flex';
-                                                                        }
-                                                                    }}
-                                                                    {...getAvatarPreviewProps({
-                                                                        imageUrl: heroAvatarUrl,
-                                                                        name: selectedUser?.user_info?.full_name || selectedUser?.user_info?.username,
-                                                                        role: selectedUser?.user_info?.position_name || "Pengguna",
-                                                                        profileUrl: selectedUser?.user_info?.teacher_id ? `/instructor-profile/${selectedUser.user_info.teacher_id}/` : null,
-                                                                    })}
-                                                                />
-                                                            ) : null}
-                                                            <span 
-                                                                className="view-hero-avatar-initials"
-                                                                style={{ display: heroAvatarUrl ? 'none' : 'inline-flex' }}
-                                                            >
-                                                                {selectedUser?.user_info?.full_name ? selectedUser.user_info.full_name.charAt(0).toUpperCase() : "U"}
-                                                            </span>
-                                                            <span className={`hero-status-dot ${selectedUser?.user_info?.is_active ? "active" : "inactive"}`} title={selectedUser?.user_info?.is_active ? "Akun Aktif" : "Akun Nonaktif"}></span>
+                                                            <UserAvatar
+                                                                src={resolveUserAvatar(info)}
+                                                                name={info?.full_name || info?.username || "Pengguna"}
+                                                                userId={info?.id}
+                                                                role={info?.position_name || (info?.is_instructor ? "Instruktur" : info?.is_staff ? "Admin" : "Peserta")}
+                                                                userType={info?.user_type}
+                                                                organization={info?.unor_nama || info?.organization_unit_name}
+                                                                position={info?.position_name}
+                                                                instansi={info?.instansi_asal}
+                                                                pekerjaan={info?.pekerjaan}
+                                                                profileUrl={info?.teacher_id ? `/instructor-profile/${info.teacher_id}/` : null}
+                                                                size={64}
+                                                            />
+                                                            <span className={`hero-status-dot ${info?.is_active ? "active" : "inactive"}`} title={info?.is_active ? "Akun Aktif" : "Akun Nonaktif"}></span>
                                                         </div>
                                                     );
                                                 })()}

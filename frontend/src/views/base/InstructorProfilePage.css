@@ -6,7 +6,10 @@
 /* Page Wrapper */
 .instructor-profile-wrapper {
     background-color: #f8fafc;
-    min-height: calc(100vh - 180px);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
     padding-top: 0; /* body already has global padding-top for fixed BaseHeader */
 }
 

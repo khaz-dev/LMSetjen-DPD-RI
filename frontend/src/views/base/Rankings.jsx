@@ -336,8 +336,8 @@ function Rankings() {
                     </h6>
                     <span className="small text-muted" style={{ fontSize: '0.8rem' }}>
                       {gamificationTab === 'instructor'
-                        ? 'Sistem ranking terintegrasi secara otomatis dengan 5 tingkat reputasi pengajar, evaluasi kepuasan peserta, dan 8 Lencana Pengajaran.'
-                        : 'Sistem ranking terintegrasi secara otomatis dengan kurva level ASN, Study Streak, dan 8 Lencana Prestasi belajar.'}
+                        ? 'Sistem ranking terintegrasi secara otomatis dengan 5 tingkat reputasi pengajar, evaluasi kepuasan peserta, dan 6 Lencana Kontribusi Pengajaran.'
+                        : 'Sistem ranking terintegrasi secara otomatis dengan kurva level ASN, Study Streak, dan 9 Lencana Prestasi belajar.'}
                     </span>
                   </div>
                 </div>
@@ -521,11 +521,11 @@ function Rankings() {
                     <i className="fas fa-certificate text-teal me-1"></i>
                     {gamificationTab === 'instructor' ? (
                       <>
-                        <strong>8 Lencana Prestasi Pengajaran:</strong> Inisiator Modul • Pencetak Talenta ASN • Widyaiswara Bintang Lima • Jangkauan Parlemen Luas • Arsitek Kurikulum • Inovator E-Learning • Kolaborator AI Manta • Pemberdaya Kompetensi ASN
+                        <strong>6 Lencana Kontribusi Pengajar:</strong> Perintis Kurikulum • Arsitek Pengetahuan • Pembimbing Lulusan • Instruktur Favorit • Sahabat Diskusi • Penjaga Integritas
                       </>
                     ) : (
                       <>
-                        <strong>8 Lencana Prestasi Manta:</strong> Langkah Perdana • Pembelajar Tangguh • Jawara Evaluasi • Lulusan Kompeten • Ksatria 20 JP • Penjelajah Pengetahuan • Maestro Recall • Multitalenta Parlemen
+                        <strong>9 Lencana Prestasi Manta:</strong> Langkah Perdana • Pembelajar Tangguh • Jawara Evaluasi • Lulusan Kompeten • Ksatria 20 JP • Penjelajah Pengetahuan • Maestro Active Recall • Multitalenta Parlemen • Jagoan Ketik Manta
                       </>
                     )}
                   </small>

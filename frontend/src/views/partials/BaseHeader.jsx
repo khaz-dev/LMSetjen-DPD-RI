@@ -11,6 +11,7 @@ import Toast, { LogoutConfirmation } from "../plugin/Toast";
 import { getImageUrl } from "../../utils/courseUtils";  // ✨ PHASE 4.77: Image URL utility
 import RoleIndicator from "../../components/RoleIndicator";
 import InAppNotificationBell from "../../components/Notification/InAppNotificationBell";
+import UserAvatar from "../../components/Common/UserAvatar";
 import './BaseHeader.css';
 
 // Module-level cache for trending searches across page navigations
@@ -427,37 +428,19 @@ function BaseHeader() {
     };
 
     // ✨ PHASE X: Render admin avatar in navigation - same as student/instructor
-    // ✨ Shows avatar image from ProfileContext or fallback to initials
+    // ✨ Shows avatar image from ProfileContext or fallback to deterministic initials
     const renderAdminAvatarInNav = () => {
-        // Show avatar image from profile context if available
-        if (profile?.image && !avatarLoadFailed) {
-            return (
-                <div className="nav-avatar-wrapper">
-                    <img
-                        src={profile.image}
-                        className="nav-avatar-image"
-                        alt={`${profile?.full_name || "Admin"} avatar`}
-                        title={profile?.full_name || "Profil Admin"}
-                        onError={() => setAvatarLoadFailed(true)}
-                    />
-                </div>
-            );
-        }
-
-        // Default avatar with initials or icon
-        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "A";
-        const initials = fullName
-            .split(' ')
-            .slice(0, 2)
-            .map(word => word[0])
-            .join('')
-            .toUpperCase();
-
+        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "Admin";
         return (
-            <div className="nav-avatar-wrapper default">
-                <div className="nav-avatar-default">
-                    <span>{initials}</span>
-                </div>
+            <div className="nav-avatar-wrapper">
+                <UserAvatar
+                    src={profile?.image}
+                    name={fullName}
+                    userId={userData?.user_id}
+                    size={34}
+                    previewable={false}
+                    className="nav-avatar-image"
+                />
             </div>
         );
     };
@@ -465,70 +448,34 @@ function BaseHeader() {
     // ✨ PHASE 4.X: Render student profile avatar in navigation
     // ✨ PHASE 11.2: Render profile avatar from ProfileContext (updated when user changes profile picture)
     const renderProfileAvatarInNav = () => {
-        // Show avatar image from profile context if available
-        if (profile?.image && !avatarLoadFailed) {
-            return (
-                <div className="nav-avatar-wrapper">
-                    <img
-                        src={profile.image}
-                        className="nav-avatar-image"
-                        alt={`${profile?.full_name || "Pengguna"} avatar`}
-                        title={profile?.full_name || "Profil Saya"}
-                        onError={() => setAvatarLoadFailed(true)}
-                    />
-                </div>
-            );
-        }
-
-        // Default avatar with initials or icon
-        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "U";
-        const initials = fullName
-            .split(' ')
-            .slice(0, 2)
-            .map(word => word[0])
-            .join('')
-            .toUpperCase();
-
+        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "Pengguna";
         return (
-            <div className="nav-avatar-wrapper default">
-                <div className="nav-avatar-default">
-                    <span>{initials}</span>
-                </div>
+            <div className="nav-avatar-wrapper">
+                <UserAvatar
+                    src={profile?.image}
+                    name={fullName}
+                    userId={userData?.user_id}
+                    size={34}
+                    previewable={false}
+                    className="nav-avatar-image"
+                />
             </div>
         );
     };
 
     // ✨ PHASE 11.2: Render instructor avatar - same as student, from ProfileContext
     const renderInstructorAvatarInNav = () => {
-        // Show avatar image from profile context if available
-        if (profile?.image && !avatarLoadFailed) {
-            return (
-                <div className="nav-avatar-wrapper">
-                    <img
-                        src={profile.image}
-                        className="nav-avatar-image"
-                        alt={`${profile?.full_name || "Pengguna"} avatar`}
-                        title={profile?.full_name || "Profil Saya"}
-                        onError={() => setAvatarLoadFailed(true)}
-                    />
-                </div>
-            );
-        }
-
-        // Default avatar with initials or icon
-        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "I";
-        const initials = fullName
-            .split(' ')
-            .slice(0, 2)
-            .map(word => word[0])
-            .join('')
-            .toUpperCase();
-
+        const fullName = allUserData?.full_name || userData?.full_name || profile?.full_name || "Instruktur";
         return (
-            <div className="nav-avatar-wrapper default">
-                <div className="nav-avatar-default">
-                    <span>{initials}</span>
-                </div>
+            <div className="nav-avatar-wrapper">
+                <UserAvatar
+                    src={profile?.image}
+                    name={fullName}
+                    userId={userData?.user_id}
+                    size={34}
+                    previewable={false}
+                    className="nav-avatar-image"
+                />
             </div>
         );
     };

@@ -376,8 +376,10 @@ class TeacherPublishedCoursesAPIView(generics.ListAPIView):
     
     Different from TeacherCourseListAPIView which returns draft courses for instructor dashboard.
     This endpoint is specifically for the public instructor profile page.
+    Uses lightweight CourseListSerializer to avoid deep nested serialization (students,
+    curriculum, quizzes, completed_lesson) and N+1 queries.
     """
-    serializer_class = api_serializer.CourseSerializer
+    serializer_class = api_serializer.CourseListSerializer
     permission_classes = [AllowAny]
     pagination_class = None  # Direct array response
 
@@ -388,18 +390,22 @@ class TeacherPublishedCoursesAPIView(generics.ListAPIView):
         if not teacher_id or teacher_id == 0:
             return api_models.Course.objects.none()
         
-        try:
-            teacher = api_models.Teacher.objects.get(id=teacher_id)
-            # ✨ PHASE 4.77: Return PUBLISHED courses (visible to students)
-            # - is_published_version=True: Only published versions
-            # These are the courses students can enroll in and see on the public profile
-            return api_models.Course.objects.filter(
-                teacher=teacher,
-                is_published_version=True,  # Only published courses
-                platform_status='Published'  # Ensure they're actually published
-            ).order_by('-date')
-        except api_models.Teacher.DoesNotExist:
+        if not api_models.Teacher.objects.filter(id=teacher_id).exists():
             return api_models.Course.objects.none()
+
+        # ✨ PHASE 4.77: Return PUBLISHED courses (visible to students)
+        # - is_published_version=True: Only published versions
+        # These are the courses students can enroll in and see on the public profile
+        return api_models.Course.objects.filter(
+            teacher_id=teacher_id,
+            is_published_version=True,  # Only published courses
+            platform_status='Published'  # Ensure they're actually published
+        ).select_related(
+            'category',
+            'teacher',
+            'teacher__user',
+            'parent_course',
+        ).order_by('-date')
 
 
 
@@ -1632,8 +1638,6 @@ class InstructorPointsBreakdownAPIView(APIView):
                         description=f"Publikasi Kursus: {pub_course.title}"
                     )
                     
-        points_record = api_models.InstructorPoints.objects.filter(user=target_user).first()
-        
         # Valid instructor point activity types in accordance with platform gamification rules
         VALID_INSTRUCTOR_ACTIVITIES = [
             'course_published',
@@ -1648,38 +1652,18 @@ class InstructorPointsBreakdownAPIView(APIView):
         from django.utils import timezone
         now = timezone.now()
         
+        # Self-healing synchronization via InstructorPoints.reconcile_points
+        points_record = api_models.InstructorPoints.reconcile_points(target_user)
+        lifetime_points_actual = points_record.lifetime_points
+        yearly_points_actual = points_record.yearly_points
+        monthly_points_actual = points_record.monthly_points
+        
         # Base queryset for valid instructor logs
         instructor_logs_qs = api_models.PointsAuditLog.objects.filter(
             user=target_user,
             points_type='instructor',
             activity_type__in=VALID_INSTRUCTOR_ACTIVITIES
         )
-        
-        # Self-healing synchronization: compute actual totals from audit logs
-        lifetime_points_actual = sum(
-            l.points_awarded for l in instructor_logs_qs
-        )
-        yearly_points_actual = sum(
-            l.points_awarded for l in instructor_logs_qs.filter(awarded_at__year=now.year)
-        )
-        monthly_points_actual = sum(
-            l.points_awarded for l in instructor_logs_qs.filter(
-                awarded_at__year=now.year,
-                awarded_at__month=now.month
-            )
-        )
-        
-        if points_record:
-            if (points_record.lifetime_points != lifetime_points_actual or 
-                points_record.yearly_points != yearly_points_actual or 
-                points_record.monthly_points != monthly_points_actual):
-                points_record.lifetime_points = lifetime_points_actual
-                points_record.yearly_points = yearly_points_actual
-                points_record.yearly_year = now.year
-                points_record.monthly_points = monthly_points_actual
-                points_record.monthly_year = now.year
-                points_record.monthly_month = now.month
-                points_record.save()
         
         # Filter audit logs and points based on period (lifetime, yearly, monthly)
         period = request.query_params.get('period', 'lifetime')
@@ -1812,6 +1796,100 @@ class InstructorPointsBreakdownAPIView(APIView):
                 'description': 'Diberikan sebagai apresiasi kontribusi testimoni dan feedback instruktur pada platform.'
             }
         ]
+
+        # Build instructor gamification tier & contribution badges (lifetime metrics)
+        all_instructor_logs = list(instructor_logs_qs)
+        published_count = sum(1 for l in all_instructor_logs if l.activity_type == 'course_published')
+        completion_count = sum(1 for l in all_instructor_logs if l.activity_type == 'student_completion')
+        rating_count = sum(1 for l in all_instructor_logs if l.activity_type == 'student_rating' and 'testimonial' not in (l.description or '').lower())
+        qa_count = sum(1 for l in all_instructor_logs if l.activity_type == 'qa_answer')
+        exam_verif_count = sum(1 for l in all_instructor_logs if l.activity_type == 'exam_verification')
+
+        pts = lifetime_points_actual
+        level, level_name, level_icon, level_color, min_xp, next_level_xp, next_level_name, max_level = (
+            lambda info: (info[0], info[1], info[3], info[2], info[4], info[5], info[6], info[7])
+        )(api_models.InstructorPoints.get_level_info(pts))
+
+        if level < max_level:
+            span = max(1, next_level_xp - min_xp)
+            xp_progress_pct = min(100, int(((pts - min_xp) / float(span)) * 100))
+            remaining_xp = max(0, next_level_xp - pts)
+        else:
+            xp_progress_pct = 100
+            remaining_xp = 0
+
+        instructor_badges = [
+            {
+                'id': 'course_creator',
+                'title': 'Perintis Kurikulum',
+                'icon': 'fas fa-rocket',
+                'color': '#10b981',
+                'description': 'Mempublikasikan minimal 1 kursus pelatihan di LMS Setjen DPD RI.',
+                'is_unlocked': published_count >= 1,
+                'progress': f'{min(published_count, 1)}/1 Kursus',
+            },
+            {
+                'id': 'multi_author',
+                'title': 'Arsitek Pengetahuan',
+                'icon': 'fas fa-layer-group',
+                'color': '#0ea5e9',
+                'description': 'Mempublikasikan 3 kursus pelatihan atau lebih.',
+                'is_unlocked': published_count >= 3,
+                'progress': f'{min(published_count, 3)}/3 Kursus',
+            },
+            {
+                'id': 'mentor_graduates',
+                'title': 'Pembimbing Lulusan',
+                'icon': 'fas fa-graduation-cap',
+                'color': '#6366f1',
+                'description': 'Meluluskan minimal 5 peserta hingga meraih sertifikat.',
+                'is_unlocked': completion_count >= 5,
+                'progress': f'{min(completion_count, 5)}/5 Lulusan',
+            },
+            {
+                'id': 'star_educator',
+                'title': 'Instruktur Favorit',
+                'icon': 'fas fa-star',
+                'color': '#f59e0b',
+                'description': 'Menerima minimal 3 ulasan bintang dari peserta.',
+                'is_unlocked': rating_count >= 3,
+                'progress': f'{min(rating_count, 3)}/3 Ulasan',
+            },
+            {
+                'id': 'qa_supporter',
+                'title': 'Sahabat Diskusi',
+                'icon': 'fas fa-comments',
+                'color': '#0d9488',
+                'description': 'Aktif menjawab minimal 5 pertanyaan peserta di ruang Q&A.',
+                'is_unlocked': qa_count >= 5,
+                'progress': f'{min(qa_count, 5)}/5 Jawaban',
+            },
+            {
+                'id': 'integrity_guardian',
+                'title': 'Penjaga Integritas',
+                'icon': 'fas fa-shield-halved',
+                'color': '#8b5cf6',
+                'description': 'Memverifikasi dan mengesahkan integritas ujian peserta.',
+                'is_unlocked': exam_verif_count >= 1,
+                'progress': f'{min(exam_verif_count, 1)}/1 Verifikasi',
+            },
+        ]
+        gamification_data = {
+            'level': level,
+            'max_level': max_level,
+            'level_name': level_name,
+            'level_icon': level_icon,
+            'level_color': level_color,
+            'xp': pts,
+            'xp_progress_pct': xp_progress_pct,
+            'next_level_name': next_level_name,
+            'remaining_xp': remaining_xp,
+            'total_published_courses': published_count,
+            'total_graduates': completion_count,
+            'unlocked_count': sum(1 for b in instructor_badges if b['is_unlocked']),
+            'total_badges': len(instructor_badges),
+            'badges': instructor_badges,
+        }
         
         return Response({
             'user_id': target_user.id,
@@ -1824,7 +1902,8 @@ class InstructorPointsBreakdownAPIView(APIView):
             'rank_position': rank_pos,
             'summary': summary,
             'history': history,
-            'rules': rules
+            'rules': rules,
+            'gamification': gamification_data
         }, status=status.HTTP_200_OK)
 
 

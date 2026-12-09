@@ -6,7 +6,7 @@
 /* Page Base Canvas */
 .modern-forum-page {
     background: transparent !important;
-    min-height: calc(100vh - 140px);
+    flex: 1 0 auto;
     padding-top: 0.35rem !important;
     padding-bottom: 1.5rem !important;
     margin-bottom: 0 !important;
@@ -31,12 +31,12 @@
     box-sizing: border-box !important;
 }
 
-/* Eliminate gap between modern-forum-page and base-footer / footer-top-accent */
-.modern-forum-page + .base-footer,
-.modern-forum-page ~ .base-footer,
-body.is-student-portal .base-footer {
-    margin-top: 0 !important;
+/* Eliminate gap between modern-forum-page and footer-wrapper while keeping sticky footer */
+.modern-forum-page + .footer-wrapper,
+.modern-forum-page ~ .footer-wrapper {
+    margin-top: auto !important;
     margin-bottom: 0 !important;
+    flex-shrink: 0;
 }
 
 /* Flush Header & Content Row Alignment */

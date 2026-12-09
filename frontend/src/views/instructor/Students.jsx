@@ -12,14 +12,13 @@ import { useInstructorSidebarCollapse } from "./Partials/useInstructorSidebarCol
 import { getMediaUrl } from "../../utils/constants";
 import { usePageCache } from "../../utils/usePageCache";
 import Toast from "../plugin/Toast";
-import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../components/Common/UserAvatar";
 
 // Import Students specific styles
 import "./Students.css";
 
 function Students() {
     const isCollapsed = useInstructorSidebarCollapse();
-    const { getAvatarPreviewProps } = useAvatarPreview();
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedCourse, setSelectedCourse] = useState("all");
     const [sortBy, setSortBy] = useState("newest");
@@ -83,8 +82,7 @@ function Students() {
             return getMediaUrl(student.image);
         }
 
-        const name = student?.full_name || "Peserta";
-        return `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&size=96&background=0f766e&color=ffffff&bold=true`;
+        return null;
     };
 
     // Helper: Display Name
@@ -592,19 +590,17 @@ function Students() {
                                                     {/* Card Body */}
                                                     <div className="student-card-main text-center">
                                                         <div className="student-avatar-wrap">
-                                                            <img
+                                                            <UserAvatar
                                                                 src={studentAvatar}
+                                                                name={studentName}
+                                                                userId={student.user_id}
+                                                                role={student.position_name || student.organization_unit_name || "Peserta"}
+                                                                userType={student.user_type}
+                                                                organization={student.organization_unit_name || student.unor_nama}
+                                                                position={student.position_name}
+                                                                instansi={student.instansi_asal}
+                                                                size={72}
                                                                 className="student-avatar-img"
-                                                                alt={`${studentName} avatar`}
-                                                                loading="lazy"
-                                                                onError={(e) => {
-                                                                    e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(studentName)}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                }}
-                                                                {...getAvatarPreviewProps({
-                                                                    imageUrl: studentAvatar,
-                                                                    name: studentName,
-                                                                    role: student.position_name || student.organization_unit_name || "Peserta",
-                                                                })}
                                                             />
                                                         </div>
 
@@ -688,19 +684,17 @@ function Students() {
                                                         <tr key={student.user_id || index}>
                                                             <td>
                                                                 <div className="d-flex align-items-center gap-2">
-                                                                    <img
+                                                                    <UserAvatar
                                                                         src={studentAvatar}
+                                                                        name={studentName}
+                                                                        userId={student.user_id}
+                                                                        role={student.position_name || student.organization_unit_name || "Peserta"}
+                                                                        userType={student.user_type}
+                                                                        organization={student.organization_unit_name || student.unor_nama}
+                                                                        position={student.position_name}
+                                                                        instansi={student.instansi_asal}
+                                                                        size={36}
                                                                         className="table-avatar"
-                                                                        alt={studentName}
-                                                                        loading="lazy"
-                                                                        onError={(e) => {
-                                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(studentName)}&size=80&background=0f766e&color=ffffff&bold=true`;
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: studentAvatar,
-                                                                            name: studentName,
-                                                                            role: student.position_name || student.organization_unit_name || "Peserta",
-                                                                        })}
                                                                     />
                                                                     <div className="table-student-info">
                                                                         <div className="table-student-name" title={studentName}>
@@ -904,18 +898,17 @@ function Students() {
                                         <div className="student-modal-body">
                                             {/* Profile Meta Header */}
                                             <div className="modal-profile-header d-flex align-items-center gap-3 mb-3 p-3 rounded">
-                                                <img
+                                                <UserAvatar
                                                     src={getStudentImage(selectedStudent)}
+                                                    name={getStudentName(selectedStudent)}
+                                                    userId={selectedStudent.user_id}
+                                                    role={selectedStudent.position_name || selectedStudent.organization_unit_name || "Peserta"}
+                                                    userType={selectedStudent.user_type}
+                                                    organization={selectedStudent.organization_unit_name || selectedStudent.unor_nama}
+                                                    position={selectedStudent.position_name}
+                                                    instansi={selectedStudent.instansi_asal}
+                                                    size={64}
                                                     className="modal-profile-avatar"
-                                                    alt={getStudentName(selectedStudent)}
-                                                    onError={(e) => {
-                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(getStudentName(selectedStudent))}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                    }}
-                                                    {...getAvatarPreviewProps({
-                                                        imageUrl: getStudentImage(selectedStudent),
-                                                        name: getStudentName(selectedStudent),
-                                                        role: selectedStudent.position_name || selectedStudent.organization_unit_name || "Peserta",
-                                                    })}
                                                 />
                                                 <div className="modal-profile-info flex-grow-1">
                                                     <h4 className="modal-profile-name mb-1">

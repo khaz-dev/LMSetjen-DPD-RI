@@ -21,6 +21,9 @@ body:has(.capaian-page-wrapper)::after {
 
 .capaian-page-wrapper {
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
   background: transparent !important;
   color: #1e293b;
   font-family: inherit;

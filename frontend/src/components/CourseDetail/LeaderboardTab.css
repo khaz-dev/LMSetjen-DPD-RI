@@ -515,8 +515,69 @@
     border: 1px solid #e2e8f0;
     border-radius: 8px;
     padding: 0.85rem;
-    border-left: 3px solid #0d9488;
+    border-left: 4px solid #0d9488;
 }
+
+.formula-item.pillar-quiz { border-left-color: #0d9488; }
+.formula-item.pillar-gain { border-left-color: #10b981; }
+.formula-item.pillar-game { border-left-color: #8b5cf6; }
+.formula-item.pillar-pace { border-left-color: #f59e0b; }
+
+.pillar-chip.pillar-quiz { border-left: 3px solid #0d9488; }
+.pillar-chip.pillar-gain { border-left: 3px solid #10b981; }
+.pillar-chip.pillar-game { border-left: 3px solid #8b5cf6; }
+.pillar-chip.pillar-pace { border-left: 3px solid #f59e0b; }
+
+.pillar-point-pill {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    margin-top: 0.2rem;
+    line-height: 1.2;
+}
+
+.pillar-point-pill.quiz {
+    background: #ccfbf1;
+    color: #0f766e;
+    border: 1px solid #99f6e4;
+}
+
+.pillar-point-pill.gain {
+    background: #d1fae5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+
+.pillar-point-pill.game {
+    background: #ede9fe;
+    color: #6d28d9;
+    border: 1px solid #ddd6fe;
+}
+
+.pillar-point-pill.pace {
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+
+.course-points-bar {
+    display: flex;
+    width: 100%;
+    min-width: 96px;
+    max-width: 160px;
+    height: 6px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 0.35rem auto 0;
+}
+
+.course-points-bar .seg-quiz { background: #0d9488; }
+.course-points-bar .seg-gain { background: #10b981; }
+.course-points-bar .seg-game { background: #8b5cf6; }
+.course-points-bar .seg-pace { background: #f59e0b; }
 
 .formula-item h6 {
     font-size: 0.85rem;

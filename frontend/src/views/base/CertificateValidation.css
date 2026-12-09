@@ -28,7 +28,7 @@
    PAGE CONTAINER & CARD WRAPPER
    ========================================================================== */
 .val-page-container {
-    min-height: calc(100vh - 140px);
+    flex: 1 0 auto;
     padding: 1.5rem 1rem 2.5rem;
     display: flex;
     align-items: center;
@@ -1058,7 +1058,7 @@
     nav,
     header,
     footer,
-    .base-footer,
+    .footer-wrapper,
     .val-action-bar,
     .val-visual-actions,
     .val-btn-copy,

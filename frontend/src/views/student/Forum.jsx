@@ -5,7 +5,7 @@ import relativeTime from "dayjs/plugin/relativeTime";
 import "dayjs/locale/id";
 
 import BaseHeader from "../partials/BaseHeader";
-import BaseFooter from "../partials/BaseFooter";
+import Footer from "../partials/Footer";
 import Sidebar from "./Partials/Sidebar";
 import Header from "./Partials/Header";
 
@@ -28,7 +28,7 @@ import {
     validateQAFile,
     compressImageFile,
 } from "../../utils/qaCompression";
-import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../components/Common/UserAvatar";
 
 import "./Forum.css";
 
@@ -42,8 +42,8 @@ const extractList = (data) => {
     return [];
 };
 
-// Robust avatar resolver for real user profile images and high-fidelity fallback
-const getUserAvatarUrl = (profile, fullName = "ASN") => {
+// Robust avatar resolver for real user profile images (returns null for initials fallback)
+const getUserAvatarUrl = (profile) => {
     const rawImage = profile?.image;
     if (rawImage && typeof rawImage === 'string') {
         const trimmed = rawImage.trim();
@@ -60,7 +60,7 @@ const getUserAvatarUrl = (profile, fullName = "ASN") => {
             return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
         }
     }
-    return `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
+    return null;
 };
 
 // Author verification role badge renderer
@@ -242,7 +242,6 @@ const renderFormattedContent = (content) => {
 
 function Forum() {
     const navigate = useNavigate();
-    const { getAvatarPreviewProps } = useAvatarPreview();
     const [searchParams, setSearchParams] = useSearchParams();
     const userData = UserData();
     const replyTextareaRef = useRef(null);
@@ -2248,20 +2247,18 @@ function Forum() {
                                     <div className="thread-inplace-main-card">
                                         <div className="thread-header-row">
                                             <div className="card-author-compact">
-                                                <img
-                                                    src={getUserAvatarUrl(viewingTopic.profile, viewingTopic.profile?.full_name)}
-                                                    alt={viewingTopic.profile?.full_name || "Anonim"}
+                                                <UserAvatar
+                                                    src={getUserAvatarUrl(viewingTopic.profile)}
+                                                    name={viewingTopic.profile?.full_name || "Anonim"}
+                                                    userId={viewingTopic.profile?.user || viewingTopic.profile?.id}
+                                                    role={viewingTopic.profile?.position_name || viewingTopic.profile?.organization_unit_name || "Peserta Setjen DPD RI"}
+                                                    userType={viewingTopic.profile?.user_type}
+                                                    organization={viewingTopic.profile?.unor_nama || viewingTopic.profile?.organization_unit_name}
+                                                    position={viewingTopic.profile?.position_name}
+                                                    instansi={viewingTopic.profile?.instansi_asal}
+                                                    profileUrl={viewingTopic.profile?.teacher_id ? `/instructor-profile/${viewingTopic.profile.teacher_id}/` : null}
+                                                    size={44}
                                                     className="thread-author-avatar-lg"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(viewingTopic.profile?.full_name || "Anonim")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                    }}
-                                                    {...getAvatarPreviewProps({
-                                                        imageUrl: getUserAvatarUrl(viewingTopic.profile, viewingTopic.profile?.full_name),
-                                                        name: viewingTopic.profile?.full_name || "Anonim",
-                                                        role: viewingTopic.profile?.position_name || viewingTopic.profile?.organization_unit_name || "Peserta Setjen DPD RI",
-                                                        profileUrl: viewingTopic.profile?.teacher_id ? `/instructor-profile/${viewingTopic.profile.teacher_id}/` : null,
-                                                    })}
                                                 />
                                                 <div>
                                                     <div className="card-author-name-compact fw-bold d-flex align-items-center flex-wrap">
@@ -2598,20 +2595,18 @@ function Forum() {
 
                                                             <div className="reply-card-header">
                                                                 <div className="card-author-compact">
-                                                                    <img
-                                                                        src={getUserAvatarUrl(reply.profile, reply.profile?.full_name)}
-                                                                        alt={reply.profile?.full_name || "Rekan ASN"}
+                                                                    <UserAvatar
+                                                                        src={getUserAvatarUrl(reply.profile)}
+                                                                        name={reply.profile?.full_name || "Rekan ASN"}
+                                                                        userId={reply.profile?.user || reply.profile?.id}
+                                                                        role={reply.profile?.position_name || reply.profile?.organization_unit_name || "Peserta Setjen DPD RI"}
+                                                                        userType={reply.profile?.user_type}
+                                                                        organization={reply.profile?.unor_nama || reply.profile?.organization_unit_name}
+                                                                        position={reply.profile?.position_name}
+                                                                        instansi={reply.profile?.instansi_asal}
+                                                                        profileUrl={reply.profile?.teacher_id ? `/instructor-profile/${reply.profile.teacher_id}/` : null}
+                                                                        size={32}
                                                                         className="card-author-avatar-compact"
-                                                                        onError={(e) => {
-                                                                            e.target.onerror = null;
-                                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(reply.profile?.full_name || "Rekan ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: getUserAvatarUrl(reply.profile, reply.profile?.full_name),
-                                                                            name: reply.profile?.full_name || "Rekan ASN",
-                                                                            role: reply.profile?.position_name || reply.profile?.organization_unit_name || "Peserta Setjen DPD RI",
-                                                                            profileUrl: reply.profile?.teacher_id ? `/instructor-profile/${reply.profile.teacher_id}/` : null,
-                                                                        })}
                                                                     />
                                                                     <div>
                                                                         <div className="card-author-name-compact fw-bold d-flex align-items-center flex-wrap">
@@ -2957,20 +2952,18 @@ function Forum() {
                                     <div className="thread-inplace-main-card">
                                         <div className="thread-header-row">
                                             <div className="card-author-compact">
-                                                <img
-                                                    src={getUserAvatarUrl(viewingCourseQA.profile, viewingCourseQA.profile?.full_name)}
-                                                    alt={viewingCourseQA.profile?.full_name || "Penanya Kursus"}
+                                                <UserAvatar
+                                                    src={getUserAvatarUrl(viewingCourseQA.profile)}
+                                                    name={viewingCourseQA.profile?.full_name || "Penanya Kursus"}
+                                                    userId={viewingCourseQA.profile?.user || viewingCourseQA.profile?.id}
+                                                    role={viewingCourseQA.profile?.position_name || viewingCourseQA.profile?.organization_unit_name || "Peserta"}
+                                                    userType={viewingCourseQA.profile?.user_type}
+                                                    organization={viewingCourseQA.profile?.unor_nama || viewingCourseQA.profile?.organization_unit_name}
+                                                    position={viewingCourseQA.profile?.position_name}
+                                                    instansi={viewingCourseQA.profile?.instansi_asal}
+                                                    profileUrl={viewingCourseQA.profile?.teacher_id ? `/instructor-profile/${viewingCourseQA.profile.teacher_id}/` : null}
+                                                    size={44}
                                                     className="thread-author-avatar-lg"
-                                                    onError={(e) => {
-                                                        e.target.onerror = null;
-                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(viewingCourseQA.profile?.full_name || "Penanya Kursus")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                    }}
-                                                    {...getAvatarPreviewProps({
-                                                        imageUrl: getUserAvatarUrl(viewingCourseQA.profile, viewingCourseQA.profile?.full_name),
-                                                        name: viewingCourseQA.profile?.full_name || "Penanya Kursus",
-                                                        role: viewingCourseQA.profile?.position_name || viewingCourseQA.profile?.organization_unit_name || "Peserta",
-                                                        profileUrl: viewingCourseQA.profile?.teacher_id ? `/instructor-profile/${viewingCourseQA.profile.teacher_id}/` : null,
-                                                    })}
                                                 />
                                                 <div>
                                                     <div className="card-author-name-compact fw-bold d-flex align-items-center gap-1 flex-wrap">
@@ -3048,20 +3041,18 @@ function Forum() {
                                                     <div key={idx} className="thread-reply-card">
                                                         <div className="reply-card-header">
                                                             <div className="card-author-compact">
-                                                                <img
-                                                                    src={getUserAvatarUrl(msg.profile, msg.profile?.full_name)}
-                                                                    alt={msg.profile?.full_name || "Pengguna"}
+                                                                <UserAvatar
+                                                                    src={getUserAvatarUrl(msg.profile)}
+                                                                    name={msg.profile?.full_name || "Pengguna"}
+                                                                    userId={msg.profile?.user || msg.profile?.id}
+                                                                    role={msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta"}
+                                                                    userType={msg.profile?.user_type}
+                                                                    organization={msg.profile?.unor_nama || msg.profile?.organization_unit_name}
+                                                                    position={msg.profile?.position_name}
+                                                                    instansi={msg.profile?.instansi_asal}
+                                                                    profileUrl={msg.profile?.teacher_id ? `/instructor-profile/${msg.profile.teacher_id}/` : null}
+                                                                    size={32}
                                                                     className="card-author-avatar-compact"
-                                                                    onError={(e) => {
-                                                                        e.target.onerror = null;
-                                                                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(msg.profile?.full_name || "Pengguna")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                    }}
-                                                                    {...getAvatarPreviewProps({
-                                                                        imageUrl: getUserAvatarUrl(msg.profile, msg.profile?.full_name),
-                                                                        name: msg.profile?.full_name || "Pengguna",
-                                                                        role: msg.profile?.position_name || msg.profile?.organization_unit_name || "Peserta",
-                                                                        profileUrl: msg.profile?.teacher_id ? `/instructor-profile/${msg.profile.teacher_id}/` : null,
-                                                                    })}
                                                                 />
                                                                 <div>
                                                                     <div className="d-flex align-items-center gap-1 flex-wrap">
@@ -3230,19 +3221,16 @@ function Forum() {
                                                                         #{contributor.rank}
                                                                     </div>
                                                                     <div className="podium-avatar-wrap">
-                                                                        <img
-                                                                            src={contributor.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`}
-                                                                            alt={contributor.full_name}
+                                                                        <UserAvatar
+                                                                            src={contributor.avatar}
+                                                                            name={contributor.full_name}
+                                                                            userId={contributor.user_id}
+                                                                            role={contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI"}
+                                                                            userType={contributor.user_type}
+                                                                            organization={contributor.organization_unit_name}
+                                                                            position={contributor.position_name}
+                                                                            size={56}
                                                                             className="podium-avatar"
-                                                                            onError={(e) => {
-                                                                                e.target.onerror = null;
-                                                                                e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                            }}
-                                                                            {...getAvatarPreviewProps({
-                                                                                imageUrl: contributor.avatar,
-                                                                                name: contributor.full_name,
-                                                                                role: contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI",
-                                                                            })}
                                                                         />
                                                                     </div>
                                                                     <div className="podium-user-info">
@@ -3274,19 +3262,16 @@ function Forum() {
                                                             {leaderboard.slice(3, 5).map((contributor) => (
                                                                 <div key={contributor.user_id} className="leaderboard-runner-item">
                                                                     <span className="runner-rank-num">#{contributor.rank}</span>
-                                                                    <img
-                                                                        src={contributor.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`}
-                                                                        alt={contributor.full_name}
+                                                                    <UserAvatar
+                                                                        src={contributor.avatar}
+                                                                        name={contributor.full_name}
+                                                                        userId={contributor.user_id}
+                                                                        role={contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI"}
+                                                                        userType={contributor.user_type}
+                                                                        organization={contributor.organization_unit_name}
+                                                                        position={contributor.position_name}
+                                                                        size={36}
                                                                         className="runner-avatar"
-                                                                        onError={(e) => {
-                                                                            e.target.onerror = null;
-                                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(contributor.full_name || "ASN")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: contributor.avatar,
-                                                                            name: contributor.full_name,
-                                                                            role: contributor.position_name || contributor.organization_unit_name || "Setjen DPD RI",
-                                                                        })}
                                                                     />
                                                                     <div className="runner-info text-truncate">
                                                                         <span className="runner-name text-truncate">{contributor.full_name}</span>
@@ -3385,20 +3370,18 @@ function Forum() {
 
                                                             <div className="card-bottom-meta">
                                                                 <div className="card-author-compact">
-                                                                    <img
-                                                                        src={getUserAvatarUrl(topic.profile, topic.profile?.full_name)}
-                                                                        alt={topic.profile?.full_name || "Anonim"}
+                                                                    <UserAvatar
+                                                                        src={getUserAvatarUrl(topic.profile)}
+                                                                        name={topic.profile?.full_name || "Anonim"}
+                                                                        userId={topic.profile?.user || topic.profile?.id}
+                                                                        role={topic.profile?.position_name || topic.profile?.organization_unit_name || "Peserta Setjen DPD RI"}
+                                                                        userType={topic.profile?.user_type}
+                                                                        organization={topic.profile?.unor_nama || topic.profile?.organization_unit_name}
+                                                                        position={topic.profile?.position_name}
+                                                                        instansi={topic.profile?.instansi_asal}
+                                                                        profileUrl={topic.profile?.teacher_id ? `/instructor-profile/${topic.profile.teacher_id}/` : null}
+                                                                        size={32}
                                                                         className="card-author-avatar-compact"
-                                                                        onError={(e) => {
-                                                                            e.target.onerror = null;
-                                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(topic.profile?.full_name || "Anonim")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: getUserAvatarUrl(topic.profile, topic.profile?.full_name),
-                                                                            name: topic.profile?.full_name || "Anonim",
-                                                                            role: topic.profile?.position_name || topic.profile?.organization_unit_name || "Peserta Setjen DPD RI",
-                                                                            profileUrl: topic.profile?.teacher_id ? `/instructor-profile/${topic.profile.teacher_id}/` : null,
-                                                                        })}
                                                                     />
                                                                     <span className="card-author-name-compact d-inline-flex align-items-center flex-wrap">
                                                                         <span>{topic.profile?.full_name || "Anonim"}</span>
@@ -3528,20 +3511,18 @@ function Forum() {
 
                                                             <div className="card-bottom-meta">
                                                                 <div className="card-author-compact">
-                                                                    <img
-                                                                        src={getUserAvatarUrl(qa.profile, qa.profile?.full_name)}
-                                                                        alt={qa.profile?.full_name || "Peserta"}
+                                                                    <UserAvatar
+                                                                        src={getUserAvatarUrl(qa.profile)}
+                                                                        name={qa.profile?.full_name || "Peserta"}
+                                                                        userId={qa.profile?.user || qa.profile?.id}
+                                                                        role={qa.profile?.position_name || qa.profile?.organization_unit_name || "Peserta"}
+                                                                        userType={qa.profile?.user_type}
+                                                                        organization={qa.profile?.unor_nama || qa.profile?.organization_unit_name}
+                                                                        position={qa.profile?.position_name}
+                                                                        instansi={qa.profile?.instansi_asal}
+                                                                        profileUrl={qa.profile?.teacher_id ? `/instructor-profile/${qa.profile.teacher_id}/` : null}
+                                                                        size={32}
                                                                         className="card-author-avatar-compact"
-                                                                        onError={(e) => {
-                                                                            e.target.onerror = null;
-                                                                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(qa.profile?.full_name || "Peserta")}&size=96&background=0f766e&color=ffffff&bold=true`;
-                                                                        }}
-                                                                        {...getAvatarPreviewProps({
-                                                                            imageUrl: getUserAvatarUrl(qa.profile, qa.profile?.full_name),
-                                                                            name: qa.profile?.full_name || "Peserta",
-                                                                            role: qa.profile?.position_name || qa.profile?.organization_unit_name || "Peserta",
-                                                                            profileUrl: qa.profile?.teacher_id ? `/instructor-profile/${qa.profile.teacher_id}/` : null,
-                                                                        })}
                                                                     />
                                                                     <span className="card-author-name-compact d-inline-flex align-items-center flex-wrap gap-1">
                                                                         <span>{qa.profile?.full_name || "Peserta"}</span>
@@ -4333,7 +4314,7 @@ function Forum() {
                 onHide={() => setLightboxImage(null)}
             />
 
-            <BaseFooter />
+            <Footer />
         </>
     );
 }

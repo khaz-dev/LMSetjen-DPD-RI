@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import BaseHeader from '../partials/BaseHeader';
 import Footer from '../partials/Footer';
@@ -10,6 +9,7 @@ import UserData from '../plugin/UserData';
 import { moment } from '../../utils/dayjs';
 import { useInstructorSidebarCollapse } from './Partials/useInstructorSidebarCollapse';
 import { usePageCache } from '../../utils/usePageCache';
+import PointsBreakdownModal from '../../components/Rankings/PointsBreakdownModal';
 import './InstructorNotifications.css';
 
 /**
@@ -47,6 +47,7 @@ function InstructorNotifications() {
     const [pointsData, setPointsData] = useState(null);
     const [loadingPoints, setLoadingPoints] = useState(false);
     const [showPointsModal, setShowPointsModal] = useState(false);
+    const [pointsPeriod, setPointsPeriod] = useState('lifetime');
 
     // Lock body scroll and handle Escape key when points modal is open
     useEffect(() => {
@@ -114,10 +115,10 @@ function InstructorNotifications() {
         { value: 'search_query', label: 'Cari Kursus', icon: 'fa-magnifying-glass', color: 'slate', role: 'student' },
     ];
 
-    const fetchPointsBreakdown = async () => {
+    const fetchPointsBreakdown = async (targetPeriod = pointsPeriod) => {
         try {
             setLoadingPoints(true);
-            const res = await useAxios.get('instructor/points-breakdown/');
+            const res = await useAxios.get(`instructor/points-breakdown/?period=${targetPeriod}`);
             if (res.data) {
                 setPointsData(res.data);
             }
@@ -126,6 +127,11 @@ function InstructorNotifications() {
         } finally {
             setLoadingPoints(false);
         }
+    };
+
+    const handlePointsPeriodChange = (newPeriod) => {
+        setPointsPeriod(newPeriod);
+        fetchPointsBreakdown(newPeriod);
     };
 
     const fetchPendingVerifications = async () => {
@@ -142,7 +148,7 @@ function InstructorNotifications() {
     };
 
     useEffect(() => {
-        fetchPointsBreakdown();
+        fetchPointsBreakdown('lifetime');
         fetchPendingVerifications();
     }, []);
 
@@ -928,127 +934,18 @@ function InstructorNotifications() {
                             </div>
 
                             {/* =========================================================================
-                                4. MODAL RINCIAN POIN & GAMIFIKASI (Enhanced & Compact - Portaled to document.body)
+                                4. MODAL RINCIAN POIN & GAMIFIKASI (Shared PointsBreakdownModal)
                                 ========================================================================= */}
-                            {showPointsModal && typeof document !== 'undefined' && createPortal(
-                                <div className="points-modal-overlay" onClick={() => setShowPointsModal(false)}>
-                                    <div className="points-modal-card" onClick={(e) => e.stopPropagation()}>
-                                        <div className="points-modal-header">
-                                            <div className="d-flex align-items-center gap-2">
-                                                <div className="act-modal-header-icon">
-                                                    <i className="fas fa-award text-warning"></i>
-                                                </div>
-                                                <div>
-                                                    <h5 className="mb-0">Rincian Perolehan Poin Instruktur</h5>
-                                                    <small className="opacity-75">Transparansi gamifikasi dan riwayat audit perolehan poin</small>
-                                                </div>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="points-modal-close"
-                                                onClick={() => setShowPointsModal(false)}
-                                            >
-                                                <i className="fas fa-times"></i>
-                                            </button>
-                                        </div>
-
-                                        <div className="points-modal-body">
-                                            {/* Summary Cards */}
-                                            <div className="row g-2 mb-3">
-                                                <div className="col-4">
-                                                    <div className="act-modal-stat-card">
-                                                        <small className="text-muted d-block mb-1">Sepanjang Masa</small>
-                                                        <h4 className="fw-bold text-teal mb-0">{pointsData?.lifetime_points || 0} <span className="fs-6">pt</span></h4>
-                                                    </div>
-                                                </div>
-                                                <div className="col-4">
-                                                    <div className="act-modal-stat-card">
-                                                        <small className="text-muted d-block mb-1">Tahun Ini</small>
-                                                        <h4 className="fw-bold text-blue mb-0">{pointsData?.yearly_points || 0} <span className="fs-6">pt</span></h4>
-                                                    </div>
-                                                </div>
-                                                <div className="col-4">
-                                                    <div className="act-modal-stat-card">
-                                                        <small className="text-muted d-block mb-1">Peringkat</small>
-                                                        <h4 className="fw-bold text-amber mb-0">#{pointsData?.rank_position || '-'}</h4>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Category Breakdown Badges */}
-                                            <div className="p-3 bg-light rounded-3 border mb-3">
-                                                <small className="fw-bold text-muted d-block mb-2 text-uppercase" style={{ fontSize: '0.72rem', letterSpacing: '0px' }}>
-                                                    Sumber Akumulasi Poin:
-                                                </small>
-                                                <div className="d-flex flex-wrap gap-2">
-                                                    <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1">
-                                                        <i className="fas fa-rocket text-success"></i>
-                                                        <span>Publikasi Kursus: <strong>{pointsData?.summary?.course_published?.count || 0}</strong> ({pointsData?.summary?.course_published?.points || 0} pt)</span>
-                                                    </div>
-                                                    <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1">
-                                                        <i className="fas fa-graduation-cap text-success"></i>
-                                                        <span>Kelulusan Peserta: <strong>{pointsData?.summary?.student_completion?.count || 0}</strong> ({pointsData?.summary?.student_completion?.points || 0} pt)</span>
-                                                    </div>
-                                                    <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1">
-                                                        <i className="fas fa-user-graduate text-info"></i>
-                                                        <span>Peserta Terdaftar: <strong>{pointsData?.summary?.student_enrollment?.count || 0}</strong> ({pointsData?.summary?.student_enrollment?.points || 0} pt)</span>
-                                                    </div>
-                                                    <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1">
-                                                        <i className="fas fa-heart text-warning"></i>
-                                                        <span>Testimoni Platform: <strong>{pointsData?.summary?.platform_testimonial?.count || 0}</strong> ({pointsData?.summary?.platform_testimonial?.points || 0} pt)</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Point History */}
-                                            <h6 className="fw-bold mb-2 small text-dark d-flex align-items-center gap-1">
-                                                <i className="fas fa-history text-teal"></i>
-                                                Riwayat Audit Perolehan Poin
-                                            </h6>
-                                            {pointsData?.history && pointsData.history.length > 0 ? (
-                                                <div className="points-history-list mb-3">
-                                                    {pointsData.history.map((h) => (
-                                                        <div key={h.id} className="points-history-item">
-                                                            <div className="badge-points-gold">
-                                                                +{h.points_awarded} pt
-                                                            </div>
-                                                            <div className="flex-grow-1">
-                                                                <div className="d-flex align-items-center gap-2">
-                                                                    <span className="fw-bold text-dark small">{h.description}</span>
-                                                                    <span className="badge bg-soft-info text-info border" style={{ fontSize: '0.7rem' }}>
-                                                                        {h.activity_type_display}
-                                                                    </span>
-                                                                </div>
-                                                                <small className="text-muted">{moment(h.awarded_at).format('DD MMM YYYY, HH:mm')}</small>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            ) : (
-                                                <p className="text-muted small mb-3">Belum ada catatan audit perolehan poin.</p>
-                                            )}
-
-                                            {/* Point Earning Rules */}
-                                            <h6 className="fw-bold mb-2 small text-dark d-flex align-items-center gap-1">
-                                                <i className="fas fa-book-open text-primary"></i>
-                                                Cara Memperoleh Poin Instruktur
-                                            </h6>
-                                            <div className="points-rules-list">
-                                                {pointsData?.rules?.map((rule) => (
-                                                    <div key={rule.key} className="points-rule-card">
-                                                        <div className="d-flex justify-content-between align-items-center mb-1">
-                                                            <strong className="text-dark small">{rule.title}</strong>
-                                                            <span className="badge bg-success">{rule.points_text}</span>
-                                                        </div>
-                                                        <small className="text-muted">{rule.description}</small>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>,
-                                document.body
-                            )}
+                            <PointsBreakdownModal
+                                show={showPointsModal}
+                                onClose={() => setShowPointsModal(false)}
+                                role="instructor"
+                                variant="activity"
+                                data={pointsData}
+                                loading={loadingPoints}
+                                period={pointsPeriod}
+                                onPeriodChange={handlePointsPeriodChange}
+                            />
 
                         </div>
                     </div>

@@ -4517,6 +4517,26 @@ class RankedInstructorSerializer(serializers.Serializer):
     monthly_points = serializers.SerializerMethodField()
     rank = serializers.SerializerMethodField()
     rank_position = serializers.SerializerMethodField()
+    manta_level = serializers.SerializerMethodField()
+    manta_level_name = serializers.SerializerMethodField()
+    manta_level_color = serializers.SerializerMethodField()
+    manta_level_icon = serializers.SerializerMethodField()
+
+    def _get_level_info(self, obj):
+        pts = getattr(obj, 'lifetime_points', 0) or 0
+        return api_models.InstructorPoints.get_level_info(pts)
+
+    def get_manta_level(self, obj):
+        return self._get_level_info(obj)[0]
+
+    def get_manta_level_name(self, obj):
+        return self._get_level_info(obj)[1]
+
+    def get_manta_level_color(self, obj):
+        return self._get_level_info(obj)[2]
+
+    def get_manta_level_icon(self, obj):
+        return self._get_level_info(obj)[3]
     
     def get_teacher_id(self, obj):
         if getattr(obj, 'teacher', None):

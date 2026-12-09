@@ -6116,6 +6116,24 @@ class InstructorPoints(models.Model):
         obj.save()
         return obj
 
+    @staticmethod
+    def get_level_info(points):
+        """
+        Return standardized 5-tier Widyaiswara/Instructor level metadata:
+        (level, name, color, icon, min_xp, next_level_xp, next_level_name, max_level)
+        """
+        pts = points or 0
+        if pts < 250:
+            return (1, "Widyaiswara Pratama", "#0ea5e9", "fas fa-chalkboard-user", 0, 250, "Fasilitator Terampil", 5)
+        elif pts < 600:
+            return (2, "Fasilitator Terampil", "#10b981", "fas fa-award", 250, 600, "Mentor Teladan", 5)
+        elif pts < 1200:
+            return (3, "Mentor Teladan", "#6366f1", "fas fa-gem", 600, 1200, "Pakar Kurikulum Parlemen", 5)
+        elif pts < 2500:
+            return (4, "Pakar Kurikulum Parlemen", "#8b5cf6", "fas fa-medal", 1200, 2500, "Maestro Widyaiswara DPD RI", 5)
+        else:
+            return (5, "Maestro Widyaiswara DPD RI", "#f59e0b", "fas fa-crown", 2500, pts, "Puncak Reputasi Widyaiswara", 5)
+
 
 class PointsAuditLog(models.Model):
     """

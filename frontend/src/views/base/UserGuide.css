@@ -20,7 +20,9 @@ body:has(.user-guide-compact-wrapper)::after {
 }
 
 .user-guide-page.user-guide-compact-wrapper {
-    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
     padding-bottom: 0;
     background: transparent !important;
     position: relative;

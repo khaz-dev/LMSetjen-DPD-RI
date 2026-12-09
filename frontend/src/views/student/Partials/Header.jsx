@@ -4,6 +4,7 @@ import { moment } from "../../../utils/dayjs";
 import { ProfileContext } from "../../plugin/Context";
 import UserData from "../../plugin/UserData";
 import RoleIndicator from "../../../components/RoleIndicator";
+import UserAvatar from "../../../components/Common/UserAvatar";
 import { getValidProfileImageUrl } from "../../../utils/imageUtils";
 import "./Header.css";
 
@@ -279,11 +280,21 @@ function Header({ defaultCollapsed = false }) {
               <div className="d-flex align-items-center justify-content-between gap-3">
                 <div className="d-flex align-items-center gap-2 min-w-0">
                   <div className="student-avatar-mini flex-shrink-0">
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt={fullName} />
-                    ) : (
-                      <span className="student-avatar-mini-initials">{getInitials(fullName)}</span>
-                    )}
+                    <UserAvatar
+                      src={avatarUrl}
+                      name={fullName}
+                      userId={userData?.user_id}
+                      role="Peserta"
+                      userType={profile?.user_type || userData?.user_type}
+                      organization={profile?.unor_nama || profile?.organization_unit_name}
+                      position={profile?.position_name}
+                      instansi={profile?.instansi_asal}
+                      pekerjaan={profile?.pekerjaan}
+                      location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}
+                      profileUrl="/student/profile/"
+                      isOwnProfile={true}
+                      size={36}
+                    />
                   </div>
                   <div className="d-flex align-items-center gap-2 flex-wrap min-w-0">
                     <h5 className="mb-0 text-white student-collapsed-name text-truncate">
@@ -331,13 +342,22 @@ function Header({ defaultCollapsed = false }) {
                   <div className="d-flex align-items-center gap-3">
                     {/* Avatar with status indicator */}
                     <div className="student-header-avatar-wrap flex-shrink-0">
-                      {avatarUrl ? (
-                        <img src={avatarUrl} alt={fullName} className="student-header-avatar-img" />
-                      ) : (
-                        <div className="student-header-avatar-placeholder">
-                          <span>{getInitials(fullName)}</span>
-                        </div>
-                      )}
+                      <UserAvatar
+                        src={avatarUrl}
+                        name={fullName}
+                        userId={userData?.user_id}
+                        role="Peserta"
+                        userType={profile?.user_type || userData?.user_type}
+                        organization={profile?.unor_nama || profile?.organization_unit_name}
+                        position={profile?.position_name}
+                        instansi={profile?.instansi_asal}
+                        pekerjaan={profile?.pekerjaan}
+                        location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}
+                        profileUrl="/student/profile/"
+                        isOwnProfile={true}
+                        size={72}
+                        className="student-header-avatar-img"
+                      />
                       <span className="student-online-badge" title="Status Aktif"></span>
                     </div>
 

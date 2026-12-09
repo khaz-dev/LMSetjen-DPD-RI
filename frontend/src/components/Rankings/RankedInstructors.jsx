@@ -5,14 +5,13 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import apiInstance from '../../utils/axios';
 import Toast from '../../views/plugin/Toast';
-import { useAvatarPreview } from '../Common/AvatarPreviewContext';
+import UserAvatar from '../Common/UserAvatar';
+import PointsBreakdownModal from './PointsBreakdownModal';
 import './Rankings.css';
 
 const RankedInstructors = ({ maxResults = 5 }) => {
-  const { getAvatarPreviewProps } = useAvatarPreview();
   const [instructors, setInstructors] = useState([]);
   const [loading, setLoading] = useState(false);
   const [period, setPeriod] = useState('lifetime');
@@ -95,6 +94,7 @@ const RankedInstructors = ({ maxResults = 5 }) => {
    */
   const handleOpenBreakdown = (instructor) => {
     setSelectedInstructor(instructor);
+    setBreakdownData(null);
     setModalPeriod(period);
     setShowModal(true);
     fetchBreakdown(instructor, period);
@@ -207,44 +207,44 @@ const RankedInstructors = ({ maxResults = 5 }) => {
                   )}
                 </div>
                 <div className="rank-avatar-box">
-                  {!brokenImages[instructor.id] ? (
-                    <img
-                      src={instructor.image || '/images/placeholders/default-instructor.svg'}
-                      alt={instructor.full_name}
-                      className="ranking-avatar rounded-circle"
-                      loading="lazy"
-                      decoding="async"
-                      width="42"
-                      height="42"
-                      onError={() => handleImageError(instructor.id)}
-                      {...getAvatarPreviewProps({
-                        imageUrl: instructor.image,
-                        name: instructor.full_name,
-                        role: instructor.position_name || 'Instruktur LMS',
-                        profileUrl: instructor.teacher_id ? `/instructor-profile/${instructor.teacher_id}/` : null,
-                      })}
-                    />
-                  ) : (
-                    <div className="ranking-avatar rounded-circle avatar-placeholder instructor-accent">
-                      <img
-                        src="/images/placeholders/default-instructor.svg"
-                        alt={instructor.full_name}
-                        className="placeholder-image"
-                        loading="lazy"
-                        decoding="async"
-                        width="42"
-                        height="42"
-                      />
-                    </div>
-                  )}
+                  <UserAvatar
+                    src={instructor.image}
+                    name={instructor.full_name}
+                    userId={instructor.id}
+                    role={instructor.position_name || 'Instruktur LMS'}
+                    userType={instructor.user_type}
+                    organization={instructor.organization_unit_name || instructor.unor_nama}
+                    position={instructor.position_name}
+                    instansi={instructor.instansi_asal}
+                    profileUrl={instructor.teacher_id ? `/instructor-profile/${instructor.teacher_id}/` : null}
+                    size={42}
+                    className="ranking-avatar"
+                  />
                 </div>
               </div>
 
               {/* Instructor Info */}
               <div className="ranking-info flex-grow-1 min-w-0 ms-2">
-                <h6 className="mb-0 text-truncate" title={instructor.full_name}>
-                  {instructor.full_name}
-                </h6>
+                <div className="d-flex align-items-center gap-1 mb-0 flex-wrap">
+                  <h6 className="mb-0 text-truncate" title={instructor.full_name}>
+                    {instructor.full_name}
+                  </h6>
+                  {instructor.manta_level_name && (
+                    <span
+                      className="badge rounded-pill text-white flex-shrink-0"
+                      style={{
+                        backgroundColor: instructor.manta_level_color || '#0ea5e9',
+                        fontSize: '0.64rem',
+                        padding: '2px 7px',
+                        fontWeight: 600
+                      }}
+                      title={`Jenjang Widyaiswara: Level ${instructor.manta_level || 1} (${instructor.manta_level_name})`}
+                    >
+                      <i className={`${instructor.manta_level_icon || 'fas fa-chalkboard-user'} me-1`}></i>
+                      {instructor.manta_level_name}
+                    </span>
+                  )}
+                </div>
                 <small className="text-muted d-block text-truncate">
                   {instructor.position_name || instructor.organization_unit_name || instructor.country || '—'}
                 </small>
@@ -279,156 +279,18 @@ const RankedInstructors = ({ maxResults = 5 }) => {
       </div>
 
       {/* Modal Rincian Perolehan Poin */}
-      {/* Modal Rincian Perolehan Poin (Portaled to document.body to center on viewport) */}
-      {showModal && typeof document !== 'undefined' && createPortal(
-        <div 
-          className="modal fade show d-block modal-instructor-points-breakdown" 
-          tabIndex="-1" 
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)', zIndex: 10050 }}
-          onClick={() => setShowModal(false)}
-        >
-          <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-md" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-content rounded-4 shadow-lg border-0 overflow-hidden">
-              <div className="modal-header py-3">
-                <h5 className="modal-title fw-bold fs-6 mb-0">
-                  <i className="fas fa-award me-2"></i>
-                  Rincian Poin Instruktur
-                </h5>
-                <button type="button" className="btn-close btn-close-white" onClick={() => setShowModal(false)}></button>
-              </div>
-              <div className="modal-body p-3 p-md-4">
-                {/* Period Filter Tabs inside Modal - High Contrast */}
-                <div className="d-flex justify-content-center mb-3">
-                  <div className="modal-period-filter-pill d-inline-flex rounded-pill" role="group">
-                    <button
-                      type="button"
-                      className={`btn btn-sm rounded-pill px-3 py-1 ${modalPeriod === 'lifetime' ? 'modal-filter-btn-active' : 'modal-filter-btn-inactive'}`}
-                      onClick={() => handleModalPeriodChange('lifetime')}
-                    >
-                      Sepanjang Masa
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm rounded-pill px-3 py-1 ${modalPeriod === 'yearly' ? 'modal-filter-btn-active' : 'modal-filter-btn-inactive'}`}
-                      onClick={() => handleModalPeriodChange('yearly')}
-                    >
-                      Tahun Ini
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm rounded-pill px-3 py-1 ${modalPeriod === 'monthly' ? 'modal-filter-btn-active' : 'modal-filter-btn-inactive'}`}
-                      onClick={() => handleModalPeriodChange('monthly')}
-                    >
-                      Bulan Ini
-                    </button>
-                  </div>
-                </div>
-
-                {/* Instructor Card Header */}
-                <div className="d-flex align-items-center gap-3 p-3 bg-light rounded-3 mb-3 border">
-                  <img
-                    src={selectedInstructor?.image || '/images/placeholders/default-instructor.svg'}
-                    alt={selectedInstructor?.full_name}
-                    className="rounded-circle border"
-                    width="48"
-                    height="48"
-                    style={{ objectFit: 'cover' }}
-                    {...getAvatarPreviewProps({
-                      imageUrl: selectedInstructor?.image,
-                      name: selectedInstructor?.full_name,
-                      role: selectedInstructor?.position_name || 'Instruktur LMS',
-                      profileUrl: selectedInstructor?.teacher_id ? `/instructor-profile/${selectedInstructor.teacher_id}/` : null,
-                    })}
-                  />
-                  <div>
-                    <h6 className="fw-bold mb-0 text-dark">{selectedInstructor?.full_name}</h6>
-                    <small className="text-muted">{selectedInstructor?.position_name || 'Instruktur LMS'}</small>
-                  </div>
-                  <div className="ms-auto text-end">
-                    <span className="badge fs-6 px-3 py-2" style={{ backgroundColor: '#0f766e', color: '#ffffff', fontWeight: 700 }}>
-                      {breakdownData?.period_points !== undefined ? breakdownData.period_points : getPoints(selectedInstructor, modalPeriod)} Poin
-                    </span>
-                    <small className="d-block text-muted mt-1" style={{ fontSize: '0.72rem' }}>
-                      {modalPeriod === 'monthly' ? 'Bulan Ini' : modalPeriod === 'yearly' ? 'Tahun Ini' : 'Sepanjang Masa'}
-                    </small>
-                  </div>
-                </div>
-
-                {loadingBreakdown ? (
-                  <div className="text-center py-4">
-                    <div className="spinner-border text-success" role="status">
-                      <span className="visually-hidden">Memuat rincian...</span>
-                    </div>
-                    <p className="mt-2 text-muted small">Memuat data periode {modalPeriod === 'monthly' ? 'bulan ini' : modalPeriod === 'yearly' ? 'tahun ini' : 'sepanjang masa'}...</p>
-                  </div>
-                ) : (
-                  <>
-                    {/* Summary category badges */}
-                    <div className="p-3 bg-light rounded-3 border mb-3">
-                      <small className="fw-bold text-muted d-block mb-2 text-uppercase" style={{ fontSize: '0.72rem' }}>
-                        Sumber Perolehan Poin ({modalPeriod === 'monthly' ? 'Bulan Ini' : modalPeriod === 'yearly' ? 'Tahun Ini' : 'Sepanjang Masa'}):
-                      </small>
-                      <div className="d-flex flex-wrap gap-2">
-                        <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1 shadow-xs">
-                          <i className="fas fa-rocket text-success"></i>
-                          <span>Publikasi Kursus: <strong>{breakdownData?.summary?.course_published?.count || 0}</strong> ({breakdownData?.summary?.course_published?.points || 0} pt)</span>
-                        </div>
-                        <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1 shadow-xs">
-                          <i className="fas fa-heart text-danger"></i>
-                          <span>Testimoni Platform: <strong>{breakdownData?.summary?.platform_testimonial?.count || 0}</strong> ({breakdownData?.summary?.platform_testimonial?.points || 0} pt)</span>
-                        </div>
-                        <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1 shadow-xs">
-                          <i className="fas fa-star text-warning"></i>
-                          <span>Ulasan & Rating: <strong>{breakdownData?.summary?.student_rating?.count || 0}</strong> ({breakdownData?.summary?.student_rating?.points || 0} pt)</span>
-                        </div>
-                        <div className="badge bg-white text-dark border p-2 d-flex align-items-center gap-1 shadow-xs">
-                          <i className="fas fa-user-graduate text-info"></i>
-                          <span>Peserta Terdaftar: <strong>{breakdownData?.summary?.student_enrollment?.count || 0}</strong> ({breakdownData?.summary?.student_enrollment?.points || 0} pt)</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Points History / Audit Trail */}
-                    <h6 className="fw-bold mb-2 small text-dark">
-                      <i className="fas fa-history text-success me-2"></i>
-                      Riwayat Aktivitas Perolehan Poin:
-                    </h6>
-
-                    {breakdownData?.history && breakdownData.history.length > 0 ? (
-                      <div className="list-group list-group-flush mb-2 border rounded-3 points-history-scroll-container" style={{ maxHeight: '240px', overflowY: 'auto', overflowX: 'hidden' }}>
-                        {breakdownData.history.map((item) => (
-                          <div key={item.id} className="list-group-item d-flex align-items-center justify-content-between p-2 px-3">
-                            <div className="me-2">
-                              <div className="fw-semibold text-dark small">{item.description}</div>
-                              <small className="text-muted" style={{ fontSize: '0.72rem' }}>
-                                {new Date(item.awarded_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                              </small>
-                            </div>
-                            <span className="badge bg-warning text-dark fw-bold px-2 py-1 ms-2 flex-shrink-0">
-                              +{item.points_awarded} pt
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="alert alert-light border small text-muted mb-2 text-center py-3">
-                        <i className="fas fa-info-circle me-1 text-primary"></i>
-                        Belum ada aktivitas perolehan poin pada periode {modalPeriod === 'monthly' ? 'bulan ini' : modalPeriod === 'yearly' ? 'tahun ini' : 'sepanjang masa'}.
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-              <div className="modal-footer bg-light py-2">
-                <button type="button" className="btn btn-secondary btn-sm rounded-3 px-3" onClick={() => setShowModal(false)}>
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      <PointsBreakdownModal
+        show={showModal}
+        onClose={() => setShowModal(false)}
+        role="instructor"
+        variant="rankings"
+        data={breakdownData}
+        loading={loadingBreakdown}
+        period={modalPeriod}
+        onPeriodChange={handleModalPeriodChange}
+        profile={selectedInstructor}
+        fallbackPoints={getPoints(selectedInstructor, modalPeriod)}
+      />
     </div>
   );
 };

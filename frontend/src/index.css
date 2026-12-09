@@ -39,6 +39,15 @@ html, body {
   position: relative;
 }
 
+/* Global Sticky Footer Shell: ensures .footer-wrapper always stays at the bottom of the viewport
+   when page content is shorter than the viewport, or at the bottom of the document when taller. */
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
 body:not(.dark-theme) {
   background-color: transparent !important;
 }
@@ -1192,15 +1201,22 @@ body.is-instructor-portal #root::before {
   will-change: opacity;
 }
 
-/* 3. Frosted glass translucent veil with geometric grid matching Login page (.login-section) */
-body.is-student-portal:not(.dark-theme) section,
-body.is-student-portal:not(.dark-theme) main:not(.flex-grow-1.position-relative.bg-white),
-body.is-instructor-portal:not(.dark-theme) section,
-body.is-instructor-portal:not(.dark-theme) main {
+/* 3. Portal main/section flex growth (both light & dark themes) for consistent sticky footer */
+body.is-student-portal section,
+body.is-student-portal main:not(.flex-grow-1.position-relative.bg-white),
+body.is-instructor-portal section,
+body.is-instructor-portal main {
   position: relative;
   z-index: 1;
   flex: 1 0 auto;
   margin-bottom: 0 !important;
+}
+
+/* 3b. Frosted glass translucent veil with geometric grid matching Login page (.login-section) */
+body.is-student-portal:not(.dark-theme) section,
+body.is-student-portal:not(.dark-theme) main:not(.flex-grow-1.position-relative.bg-white),
+body.is-instructor-portal:not(.dark-theme) section,
+body.is-instructor-portal:not(.dark-theme) main {
   background:
     radial-gradient(circle at 82% 25%, rgba(13, 148, 136, 0.14) 0%, transparent 45%),
     radial-gradient(circle at 18% 75%, rgba(245, 158, 11, 0.10) 0%, transparent 42%),
@@ -1248,15 +1264,12 @@ html:-webkit-full-screen body.is-instructor-portal main > .container {
   z-index: auto !important;
 }
 
-/* 5. Ensure footer in student and instructor portals attaches seamlessly with no gap */
+/* 5. Ensure footer in student and instructor portals sticks to bottom on short pages and attaches seamlessly with no gap */
 body.is-student-portal footer.footer-wrapper,
-body.is-instructor-portal footer.footer-wrapper,
-body.is-student-portal footer.base-footer,
-body.is-instructor-portal footer.base-footer,
-body.is-student-portal .base-footer,
-body.is-instructor-portal .base-footer {
-  margin-top: 0 !important;
+body.is-instructor-portal footer.footer-wrapper {
+  margin-top: auto !important;
   margin-bottom: 0 !important;
+  flex-shrink: 0;
   position: relative;
   z-index: 10;
 }

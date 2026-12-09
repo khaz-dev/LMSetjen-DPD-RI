@@ -322,6 +322,8 @@ function App() {
                                 <Route path="/course-detail/:slug/" element={<CourseDetail />} />
                                 <Route path="/instructor-profile/:teacher_id/" element={<InstructorProfilePage />} />
                                 <Route path="/search/" element={<Search />} />
+                                <Route path="/courses/" element={<Navigate to="/search/" replace />} />
+                                <Route path="/courses" element={<Navigate to="/search/" replace />} />
                                 <Route path="/rankings/" element={<Rankings />} />
                                 <Route path="/user-guide/" element={<UserGuide />} />
                                 <Route path="/contact/" element={<Contact />} />

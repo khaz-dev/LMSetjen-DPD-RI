@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import BaseFooter from '../partials/BaseFooter';
+import Footer from '../partials/Footer';
 import './NotFound.css';
 
 function NotFound() {
@@ -101,7 +101,7 @@ function NotFound() {
                 </div>
             </section>
 
-            <BaseFooter />
+            <Footer />
         </>
     );
 }

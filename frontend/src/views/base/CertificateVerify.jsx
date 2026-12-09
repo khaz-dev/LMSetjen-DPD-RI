@@ -5,7 +5,7 @@ import apiInstance from '../../utils/axios';
 import Toast from '../plugin/Toast';
 import { Helmet } from 'react-helmet-async';
 import BaseHeader from '../partials/BaseHeader';
-import BaseFooter from '../partials/BaseFooter';
+import Footer from '../partials/Footer';
 import ModernCertificateDocument from '../../components/CourseDetail/ModernCertificateDocument';
 import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
 import logoSetjenWebP from '../../assets/logo/logo-setjen-dpd.webp';
@@ -1051,7 +1051,7 @@ function CertificateVerify() {
                 </div>
             )}
 
-            <BaseFooter />
+            <Footer />
         </div>
     );
 }

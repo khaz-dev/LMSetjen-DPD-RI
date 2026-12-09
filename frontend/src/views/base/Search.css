@@ -21,7 +21,9 @@ body:has(.search-compact-wrapper)::after {
 
 /* Page Wrapper */
 .search-compact-wrapper {
-    min-height: calc(100vh - 180px);
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
     background: transparent !important;
     padding-bottom: 0;
     position: relative;

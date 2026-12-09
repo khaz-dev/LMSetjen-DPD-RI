@@ -26,6 +26,8 @@ function InstructorProfilePage() {
     const { teacher_id } = useParams();
     const { getAvatarPreviewProps } = useAvatarPreview();
     const [loading, setLoading] = useState(true);
+    const [coursesLoading, setCoursesLoading] = useState(true);
+    const [reviewsLoading, setReviewsLoading] = useState(true);
     const [error, setError] = useState(null);
     const [teacher, setTeacher] = useState(null);
     const [courses, setCourses] = useState([]);
@@ -120,56 +122,86 @@ function InstructorProfilePage() {
         if (!teacher_id) {
             setError("ID instruktur tidak ditemukan");
             setLoading(false);
+            setCoursesLoading(false);
+            setReviewsLoading(false);
             return;
         }
 
-        fetchData();
-    }, [teacher_id]);
+        let cancelled = false;
 
-    const fetchData = async () => {
-        try {
+        const fetchData = async () => {
             setLoading(true);
+            setCoursesLoading(true);
+            setReviewsLoading(true);
             setError(null);
 
-            // Parallel public API calls for optimal performance
-            // Note: teacher/detail/ and teacher/published-courses/ are public endpoints (AllowAny)
-            const [teacherProfileRes, coursesRes, reviewsRes] = await Promise.all([
-                useAxios.get(`teacher/detail/${teacher_id}/`).catch(() => ({ data: null })),
-                useAxios.get(`teacher/published-courses/${teacher_id}/`).catch(() => ({ data: [] })),
-                useAxios.get(`teacher/review-lists/${teacher_id}/`).catch(() => ({ data: { count: 0, results: [] } }))
-            ]);
+            const teacherPromise = useAxios.get(`teacher/detail/${teacher_id}/`).catch(() => ({ data: null }));
+            const coursesPromise = useAxios.get(`teacher/published-courses/${teacher_id}/`).catch(() => ({ data: [] }));
+            const reviewsPromise = useAxios.get(`teacher/review-lists/${teacher_id}/`).catch(() => ({ data: { count: 0, results: [] } }));
 
-            // Extract courses
-            const coursesData = Array.isArray(coursesRes.data) ? coursesRes.data : [];
-            setCourses(coursesData);
-
-            // Try to get teacher from direct API first, then fallback to course
-            let teacherData = null;
-            if (teacherProfileRes.data) {
-                teacherData = teacherProfileRes.data;
-            } else if (coursesData.length > 0 && coursesData[0].teacher) {
-                teacherData = coursesData[0].teacher;
+            // Render profile hero & bio immediately once teacher/detail/ resolves
+            let hasTeacherFromDetail = false;
+            try {
+                const teacherProfileRes = await teacherPromise;
+                if (cancelled) return;
+                if (teacherProfileRes.data) {
+                    hasTeacherFromDetail = true;
+                    setTeacher(teacherProfileRes.data);
+                    setLoading(false);
+                }
+            } catch (err) {
+                console.error("Error fetching instructor detail:", err);
             }
 
-            if (teacherData) {
-                setTeacher(teacherData);
-            } else {
-                setError("Instruktur tidak ditemukan");
-                setLoading(false);
-                return;
-            }
+            // Handle courses independently (and fallback teacher if detail failed)
+            coursesPromise
+                .then((coursesRes) => {
+                    if (cancelled) return;
+                    const coursesData = Array.isArray(coursesRes.data) ? coursesRes.data : [];
+                    setCourses(coursesData);
+                    if (!hasTeacherFromDetail) {
+                        if (coursesData.length > 0 && coursesData[0].teacher) {
+                            setTeacher(coursesData[0].teacher);
+                        } else {
+                            setError("Instruktur tidak ditemukan");
+                        }
+                        setLoading(false);
+                    }
+                })
+                .catch((err) => {
+                    if (cancelled) return;
+                    console.error("Error fetching instructor courses:", err);
+                    if (!hasTeacherFromDetail) {
+                        setError("Gagal memuat profil instruktur. Silakan coba lagi.");
+                        setLoading(false);
+                    }
+                })
+                .finally(() => {
+                    if (!cancelled) setCoursesLoading(false);
+                });
 
-            // Extract reviews
-            const reviewsData = reviewsRes.data?.results || reviewsRes.data || [];
-            setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+            // Handle reviews independently
+            reviewsPromise
+                .then((reviewsRes) => {
+                    if (cancelled) return;
+                    const reviewsData = reviewsRes.data?.results || reviewsRes.data || [];
+                    setReviews(Array.isArray(reviewsData) ? reviewsData : []);
+                })
+                .catch((err) => {
+                    if (cancelled) return;
+                    console.error("Error fetching instructor reviews:", err);
+                })
+                .finally(() => {
+                    if (!cancelled) setReviewsLoading(false);
+                });
+        };
 
-        } catch (err) {
-            console.error("Error fetching instructor data:", err);
-            setError("Gagal memuat profil instruktur. Silakan coba lagi.");
-        } finally {
-            setLoading(false);
-        }
-    };
+        fetchData();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [teacher_id]);
 
     const handleCopyLink = () => {
         try {
@@ -250,7 +282,7 @@ function InstructorProfilePage() {
                             <i className="fas fa-home me-1"></i> Beranda
                         </Link>
                         <span className="breadcrumb-separator">/</span>
-                        <Link to="/courses/" className="breadcrumb-item-link">
+                        <Link to="/search/" className="breadcrumb-item-link">
                             Kursus
                         </Link>
                         <span className="breadcrumb-separator">/</span>
@@ -528,7 +560,12 @@ function InstructorProfilePage() {
                                 </div>
 
                                 <div className="compact-card-body">
-                                    {publishedCourses.length > 0 ? (
+                                    {coursesLoading ? (
+                                        <div className="text-center py-4 text-muted">
+                                            <div className="spinner-border spinner-border-sm text-teal me-2" role="status" aria-hidden="true"></div>
+                                            <span>Memuat daftar kursus...</span>
+                                        </div>
+                                    ) : publishedCourses.length > 0 ? (
                                         <div className="row row-cols-1 row-cols-sm-2 g-3">
                                             {publishedCourses.map((course) => {
                                                 const ratingVal = course.average_rating ? Number(course.average_rating) : 0;
@@ -591,7 +628,7 @@ function InstructorProfilePage() {
                                                                     </div>
                                                                     <div className="meta-stat-item text-secondary">
                                                                         <i className="fas fa-users me-1"></i>
-                                                                        <span>{course.students?.length || 0} Peserta</span>
+                                                                        <span>{course.students_count ?? course.students?.length ?? 0} Peserta</span>
                                                                     </div>
                                                                 </div>
 
@@ -640,7 +677,12 @@ function InstructorProfilePage() {
                                 </div>
 
                                 <div className="compact-card-body">
-                                    {reviews.length > 0 ? (
+                                    {reviewsLoading ? (
+                                        <div className="text-center py-4 text-muted">
+                                            <div className="spinner-border spinner-border-sm text-teal me-2" role="status" aria-hidden="true"></div>
+                                            <span>Memuat ulasan peserta...</span>
+                                        </div>
+                                    ) : reviews.length > 0 ? (
                                         <div className="reviews-compact-stream">
                                             {reviews.slice(0, 10).map((review) => (
                                                 <div key={review.id} className="compact-review-item">

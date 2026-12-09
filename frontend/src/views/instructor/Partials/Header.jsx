@@ -5,6 +5,7 @@ import { ProfileContext } from "../../plugin/Context";
 import UserData from "../../plugin/UserData";
 import RoleIndicator from "../../../components/RoleIndicator";
 import useAxios from "../../../utils/useAxios";
+import UserAvatar from "../../../components/Common/UserAvatar";
 import { getValidProfileImageUrl } from "../../../utils/imageUtils";
 import "./Header.css";
 
@@ -346,11 +347,21 @@ function Header() {
               <div className="d-flex align-items-center justify-content-between gap-3">
                 <div className="d-flex align-items-center gap-2 min-w-0">
                   <div className="instructor-avatar-mini">
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt={fullName} />
-                    ) : (
-                      <span className="instructor-avatar-mini-initials">{getInitials(fullName)}</span>
-                    )}
+                    <UserAvatar
+                      src={avatarUrl}
+                      name={fullName}
+                      userId={userData?.user_id}
+                      role="Instruktur"
+                      userType={profile?.user_type || userData?.user_type}
+                      organization={profile?.unor_nama || profile?.organization_unit_name}
+                      position={profile?.position_name}
+                      instansi={profile?.instansi_asal}
+                      pekerjaan={profile?.pekerjaan}
+                      location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}
+                      profileUrl="/instructor/profile/"
+                      isOwnProfile={true}
+                      size={36}
+                    />
                   </div>
                   <div className="d-flex align-items-center gap-2 flex-wrap">
                     <h5 className="mb-0 text-white instructor-collapsed-name">
@@ -400,13 +411,22 @@ function Header() {
                   
                   {/* Avatar with status indicator */}
                   <div className="instructor-header-avatar-wrap flex-shrink-0">
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt={fullName} className="instructor-header-avatar-img" />
-                    ) : (
-                      <div className="instructor-header-avatar-placeholder">
-                        <span>{getInitials(fullName)}</span>
-                      </div>
-                    )}
+                    <UserAvatar
+                      src={avatarUrl}
+                      name={fullName}
+                      userId={userData?.user_id}
+                      role="Instruktur"
+                      userType={profile?.user_type || userData?.user_type}
+                      organization={profile?.unor_nama || profile?.organization_unit_name}
+                      position={profile?.position_name}
+                      instansi={profile?.instansi_asal}
+                      pekerjaan={profile?.pekerjaan}
+                      location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}
+                      profileUrl="/instructor/profile/"
+                      isOwnProfile={true}
+                      size={72}
+                      className="instructor-header-avatar-img"
+                    />
                     <span className="instructor-online-badge" title="Status Aktif"></span>
                   </div>
 

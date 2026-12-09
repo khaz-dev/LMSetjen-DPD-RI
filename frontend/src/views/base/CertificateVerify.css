@@ -122,12 +122,13 @@ body:has(.cv-page-wrapper)::after {
     z-index: 2;
 }
 
-/* Eliminate gap between cv-page-wrapper / cv-section and base-footer / footer-top-accent */
-.cv-page-wrapper .base-footer,
-.cv-section + .base-footer,
-body:has(.cv-page-wrapper) .base-footer {
-    margin-top: 0 !important;
+/* Ensure footer-wrapper sticks to the bottom on short pages and docks seamlessly with zero gap */
+.cv-page-wrapper .footer-wrapper,
+.cv-section + .footer-wrapper,
+body:has(.cv-page-wrapper) .footer-wrapper {
+    margin-top: auto !important;
     margin-bottom: 0 !important;
+    flex-shrink: 0;
 }
 
 /* ==========================================================================

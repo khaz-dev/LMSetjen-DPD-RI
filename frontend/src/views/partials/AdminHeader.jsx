@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/auth';
 import UserData from '../plugin/UserData';
 import RoleIndicator from '../../components/RoleIndicator';
 import { ProfileContext } from '../plugin/Context';
+import UserAvatar from '../../components/Common/UserAvatar';
 import apiInstance from '../../utils/axios';
 import '../../components/Notification/InAppNotificationBell.css';
 import './AdminHeader.css';
@@ -515,16 +516,14 @@ function AdminHeader() {
                                     aria-expanded={dropdownOpen}
                                 >
                                     <div className="admin-avatar">
-                                        {profile?.image ? (
-                                            <img 
-                                                src={profile.image} 
-                                                alt="Admin" 
-                                                className="avatar-img"
-                                                title={profile?.full_name || 'Admin'}
-                                            />
-                                        ) : (
-                                            <i className="fas fa-user"></i>
-                                        )}
+                                        <UserAvatar
+                                            src={profile?.image}
+                                            name={profile?.full_name || userData?.full_name || 'Admin'}
+                                            userId={userData?.user_id}
+                                            size={34}
+                                            previewable={false}
+                                            className="avatar-img"
+                                        />
                                     </div>
                                 </button>
                                 
@@ -532,15 +531,18 @@ function AdminHeader() {
                                     <li className="admin-profile-header">
                                         <div className="admin-profile-header-user">
                                             <div className="admin-profile-header-avatar">
-                                                {profile?.image ? (
-                                                    <img 
-                                                        src={profile.image} 
-                                                        alt="Admin" 
-                                                        className="admin-profile-header-avatar-img"
-                                                    />
-                                                ) : (
-                                                    <span>{(userData?.full_name || 'A').charAt(0).toUpperCase()}</span>
-                                                )}
+                                                <UserAvatar
+                                                    src={profile?.image}
+                                                    name={profile?.full_name || userData?.full_name || 'Administrator'}
+                                                    userId={userData?.user_id}
+                                                    role={isSuperAdmin ? 'Super Administrator' : 'Administrator'}
+                                                    userType={profile?.user_type || userData?.user_type}
+                                                    organization={profile?.unor_nama || profile?.organization_unit_name}
+                                                    position={profile?.position_name}
+                                                    isOwnProfile={true}
+                                                    size={42}
+                                                    className="admin-profile-header-avatar-img"
+                                                />
                                             </div>
                                             <div className="admin-profile-header-info">
                                                 <div className="admin-profile-header-name" title={userData?.full_name || 'Administrator'}>

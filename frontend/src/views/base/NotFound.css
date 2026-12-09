@@ -1,11 +1,11 @@
 /* NotFound Component Styles */
 .notfound-section {
-    min-height: 100vh;
+    flex: 1 0 auto;
     display: flex;
     align-items: center;
     padding-top: 20px;
     margin-top: -5px;
-    padding-bottom: 80px;
+    padding-bottom: 40px;
     user-select: none;
 }
 

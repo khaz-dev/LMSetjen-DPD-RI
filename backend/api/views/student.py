@@ -4408,8 +4408,12 @@ class StudentPointsBreakdownAPIView(APIView):
                 'count': sum(1 for l in all_logs if l.activity_type == 'course_completion')
             },
             'rating_given': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type in ['rating_given', 'platform_testimonial']),
-                'count': sum(1 for l in all_logs if l.activity_type in ['rating_given', 'platform_testimonial'])
+                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'rating_given'),
+                'count': sum(1 for l in all_logs if l.activity_type == 'rating_given')
+            },
+            'platform_testimonial': {
+                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'platform_testimonial'),
+                'count': sum(1 for l in all_logs if l.activity_type == 'platform_testimonial')
             },
             'quiz_score': {
                 'points': 0,
@@ -4891,7 +4895,7 @@ class CourseLeaderboardAPIView(APIView):
 
         pre_post_quiz = api_models.Quiz.objects.filter(course_id__in=related_course_ids, quiz_type='pre_post_test', is_active=True).first()
 
-        # Modul E-Learning SCORM kurikulum kursus
+        # Modul E-Learning SCORM kurikulum kursus (hanya yang memiliki evaluasi/skor)
         scorm_variant_items = api_models.VariantItem.objects.filter(
             variant__course_id__in=related_course_ids,
             learning_module__isnull=False
@@ -4917,6 +4921,34 @@ class CourseLeaderboardAPIView(APIView):
                         seen_scorm_ids.add(mid)
                         course_scorm_modules.append(lm)
 
+        # Jika kursus sudah memiliki kuis reguler, Nilai Kuis murni menghitung kuis reguler.
+        # Modul SCORM berskor hanya dijadikan fallback apabila kursus tidak memiliki kuis reguler.
+        if regular_quizzes:
+            scored_scorm_modules = []
+        else:
+            scored_scorm_modules = [
+                sm for sm in course_scorm_modules
+                if api_models.UserProgress.objects.filter(
+                    learning_module=sm
+                ).filter(Q(score_raw__gt=0) | Q(lesson_status__in=['passed', 'failed'])).exists()
+            ]
+
+        # Hitung target durasi kursus berbasis JP (1 JP = 45 menit = 2700 detik) atau total durasi materi
+        total_material_sec = 0
+        for vi_dur in api_models.VariantItem.objects.filter(
+            variant__course=course,
+            duration__isnull=False
+        ).values_list('duration', flat=True):
+            if vi_dur:
+                total_material_sec += int(vi_dur.total_seconds())
+
+        course_jp = int(getattr(course, 'total_jam_pelatihan', 0) or 0)
+        jp_sec = course_jp * 2700 if course_jp > 0 else 0
+        if jp_sec > 0 or total_material_sec > 0:
+            target_course_sec = max(jp_sec, total_material_sec)
+        else:
+            target_course_sec = 3600  # Fallback 1 jam jika JP & durasi materi belum diisi
+
         all_games = api_models.CourseGame.objects.filter(course_id__in=related_course_ids, is_active=True)
         seen_game_keys = set()
         course_games = []
@@ -4931,33 +4963,34 @@ class CourseLeaderboardAPIView(APIView):
         for uid, (user, enr) in enrolled_users_dict.items():
             completion_pct = enr.completion_percentage()
 
-            # A. Kuis Reguler & Evaluasi SCORM (Quiz Mastery)
+            # A. Kuis Reguler & Evaluasi SCORM (Quiz Mastery - hanya yang lulus)
             quiz_scores = []
             passed_quizzes_count = 0
             for q in regular_quizzes:
-                best_att = api_models.QuizAttempt.objects.filter(user=user, quiz__course_id__in=related_course_ids, quiz__title=q.title).order_by('-score').first()
-                if best_att:
-                    s = float(best_att.score)
-                    quiz_scores.append(s)
-                    if best_att.is_passed:
-                        passed_quizzes_count += 1
+                best_passed_att = api_models.QuizAttempt.objects.filter(
+                    user=user,
+                    quiz__course_id__in=related_course_ids,
+                    quiz__title=q.title,
+                    is_passed=True,
+                ).order_by('-score').first()
+                if best_passed_att:
+                    quiz_scores.append(float(best_passed_att.score))
+                    passed_quizzes_count += 1
                 else:
                     quiz_scores.append(0.0)
 
-            # Sertakan skor tes/kuis dari paket SCORM
+            # Sertakan skor tes/kuis dari paket SCORM yang memiliki evaluasi berskor
             scorm_scores = []
             passed_scorm_count = 0
-            for sm in course_scorm_modules:
-                sm_prog = api_models.UserProgress.objects.filter(user=user, learning_module=sm).first()
-                if sm_prog:
-                    s_score = float(sm_prog.score_raw or 0.0)
-                    scorm_scores.append(s_score)
-                    if sm_prog.lesson_status in ['passed', 'completed']:
-                        passed_scorm_count += 1
+            for sm in scored_scorm_modules:
+                sm_prog = api_models.UserProgress.objects.filter(user=user, learning_module=sm).order_by('-score_raw').first()
+                if sm_prog and sm_prog.lesson_status in ['passed', 'completed']:
+                    scorm_scores.append(float(sm_prog.score_raw or 0.0))
+                    passed_scorm_count += 1
                 else:
                     scorm_scores.append(0.0)
 
-            total_eval_items = len(regular_quizzes) + len(course_scorm_modules)
+            total_eval_items = len(regular_quizzes) + len(scored_scorm_modules)
             all_eval_scores = quiz_scores + scorm_scores
             total_passed_eval = passed_quizzes_count + passed_scorm_count
 
@@ -5073,25 +5106,23 @@ class CourseLeaderboardAPIView(APIView):
                 else:
                     duration_human = f"{seconds} detik"
 
-                # Anti-Cheat: Verifikasi ambang batas waktu wajar ketuntasan kursus
-                # Menyelesaikan seluruh materi kurikulum, kuis materi, game, dan post-test mustahil dilakukan manusia dalam < 3 menit (180 detik)
-                MIN_COURSE_COMPLETION_SECONDS = 180
-                is_pace_anomaly = (delta_sec < MIN_COURSE_COMPLETION_SECONDS)
+                # Anti-Cheat: Verifikasi ambang batas waktu wajar berbasis JP / total durasi materi (minimal 3 menit atau 5% target)
+                min_course_completion_seconds = max(180, int(target_course_sec * 0.05))
+                is_pace_anomaly = (delta_sec < min_course_completion_seconds)
 
-                # Pace Score (120 XP base + up to 80 XP speed bonus)
+                # Pace Score (120 Poin base + hingga 80 Poin bonus kecepatan berbasis target JP/durasi)
                 if is_pace_anomaly:
-                    # Anomali kecepatan: gugurkan seluruh bonus kecepatan demi keabsahan peringkat
                     pace_bonus = 0.0
                     duration_human = f"{duration_human} (Diverifikasi)"
-                elif delta_sec <= 3600:
+                elif delta_sec <= target_course_sec:
                     pace_bonus = 80.0
-                elif delta_sec <= 14400:
+                elif delta_sec <= target_course_sec * 2:
                     pace_bonus = 60.0
-                elif delta_sec <= 86400:
+                elif delta_sec <= max(86400, target_course_sec * 4):
                     pace_bonus = 45.0
-                elif delta_sec <= 259200:
+                elif delta_sec <= max(259200, target_course_sec * 8):
                     pace_bonus = 30.0
-                elif delta_sec <= 604800:
+                elif delta_sec <= max(604800, target_course_sec * 16):
                     pace_bonus = 20.0
                 else:
                     pace_bonus = 10.0

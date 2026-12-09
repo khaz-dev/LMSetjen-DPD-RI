@@ -17,7 +17,9 @@ body:has(.rankings-page-wrapper)::after {
 
 .rankings-page-wrapper {
   background: transparent !important;
-  min-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
   position: relative;
 }
 

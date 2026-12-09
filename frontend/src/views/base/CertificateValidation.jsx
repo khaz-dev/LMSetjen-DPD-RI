@@ -5,7 +5,7 @@ import Toast from '../plugin/Toast';
 import { Helmet } from 'react-helmet-async';
 import html2canvas from 'html2canvas';
 import BaseHeader from '../partials/BaseHeader';
-import BaseFooter from '../partials/BaseFooter';
+import Footer from '../partials/Footer';
 import ModernCertificateDocument from '../../components/CourseDetail/ModernCertificateDocument';
 import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
 import './CertificateValidation.css';
@@ -278,7 +278,7 @@ function CertificateValidation() {
                         </div>
                     </div>
                 </div>
-                <BaseFooter />
+                <Footer />
             </>
         );
     }
@@ -847,7 +847,7 @@ function CertificateValidation() {
                 </div>
             )}
 
-            <BaseFooter />
+            <Footer />
         </>
     );
 }
