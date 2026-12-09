@@ -609,6 +609,14 @@
 }
 
 /* ✨ Fullscreen Mode for Multi-Format Learning Materials (Audio, PPTX, PDF, etc) - Bright Mode */
+/* Matikan scrollbar & gutter induk (html/body) agar tidak menutupi scrollbar .pdf-body saat fullscreen */
+html:has(.non-video-media-viewer.is-fullscreen),
+body:has(.non-video-media-viewer.is-fullscreen) {
+    overflow: hidden !important;
+    scrollbar-gutter: auto !important;
+    height: 100vh !important;
+}
+
 .non-video-media-viewer:fullscreen,
 .non-video-media-viewer:-webkit-full-screen,
 .non-video-media-viewer.is-fullscreen:fullscreen,
@@ -618,10 +626,10 @@
     left: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    max-width: 100vw !important;
-    max-height: 100vh !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
     margin: 0 !important;
     z-index: 2147483640 !important;
     background: #f8fafc !important;
