@@ -10,7 +10,7 @@ import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
 import MantaAIAnalyticsTab from "./AdminReportsTabs/MantaAIAnalyticsTab";
 import FeedbackAdminDashboard from "../../components/Feedback/FeedbackAdminDashboard";
 import apiInstance from "../../utils/axios";
-import dayjs, { moment } from "../../utils/dayjs";
+import { moment } from "../../utils/dayjs";
 import "./ReportsAdmin.css";
 
 /**

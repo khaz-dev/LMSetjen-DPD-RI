@@ -496,6 +496,8 @@ deploy_update_only() {
     
     print_verbose "Running migrations..."
     run_compose exec -T backend python manage.py migrate --noinput
+    print_verbose "Indexing Manta AI RAG content..."
+    run_compose exec -T backend python manage.py index_course_rag || true
     
     print_verbose "Container status:"
     run_compose ps
@@ -538,6 +540,8 @@ deploy_update_with_data_refresh() {
     
     print_verbose "Running migrations..."
     run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
+    print_verbose "Indexing Manta AI RAG content..."
+    run_compose exec -T backend python manage.py index_course_rag 2>&1 | tail -10 || true
     
     print_verbose "Cleaning up search analytics & refreshing trending cache..."
     run_compose exec -T backend python manage.py cleanup_search_analytics 2>&1 | tail -15

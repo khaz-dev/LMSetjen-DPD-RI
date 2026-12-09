@@ -183,7 +183,7 @@ KNOWLEDGE_BASE = [
             "🔐 **Panduan Akun & Layanan SSO Setjen DPD RI:**\n\n"
             "• **Login Pegawai (SSO):** Pegawai Sekretariat Jenderal DPD RI dapat langsung masuk menggunakan kredensial **Single Sign-On (SSO)** resmi kepegawaian tanpa perlu registrasi manual.\n"
             "• **Profil & Data Jabatan:** Data NIP, unit organisasi, dan jabatan otomatis terintegrasi. Anda dapat memperbarui foto profil dan preferensi akun melalui menu **Pengaturan Profil**.\n"
-            "• **Kendala Akses / Lupa Sandi:** Jika akun SSO Anda terkendala, silakan gunakan fitur pemulihan kata sandi portal SSO DPD RI atau hubungi tim administrator Bagian TI Setjen DPD RI."
+            "• **Kendala Akses / Lupa Sandi:** Jika akun SSO Anda terkendala, silakan gunakan fitur pemulihan kata sandi portal SSO DPD RI atau hubungi Bagian Pengelola Sistem Informasi Setjen DPD RI."
         ),
         "suggestions": [
             "Bagaimana cara ubah profil?",

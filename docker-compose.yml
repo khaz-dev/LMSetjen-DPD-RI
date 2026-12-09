@@ -71,6 +71,9 @@ services:
       # SSL: force Python requests to use system CA bundle (includes our custom CMB DPD cert)
       REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+
+      # Manta AI Assistant (Google Gemini API)
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       
     volumes:
       - ./backend:/app
@@ -93,6 +96,8 @@ services:
         python manage.py wait_for_db &&
         echo '📦 Running migrations...' &&
         python manage.py migrate --noinput &&
+        echo '🤖 Indexing RAG course content for Manta AI...' &&
+        python manage.py index_course_rag || true &&
         echo '🔐 Initializing default users...' &&
         python manage.py init_db --skip-if-exists &&
         echo '📁 Collecting static files...' &&
