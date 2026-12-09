@@ -228,7 +228,10 @@ const LecturesTab = ({
     };
 
     const isWebLink = (fileUrl, variantItem = null) => {
-        if (variantItem?.file_type === 'link' || variantItem?.file_type === 'web') return true;
+        if (variantItem?.media_type && variantItem.media_type !== 'auto') {
+            return variantItem.media_type === 'webpage';
+        }
+        if (variantItem?.file_type === 'link' || variantItem?.file_type === 'web' || variantItem?.file_type === 'webpage') return true;
         if (!fileUrl || typeof fileUrl !== 'string') return false;
         const trimmed = fileUrl.trim().toLowerCase();
         if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
@@ -254,6 +257,19 @@ const LecturesTab = ({
         // ✨ PHASE 4.10: Check for video content from all sources
         if (variantItem && isVideoContent(variantItem)) {
             return "fas fa-video";
+        }
+
+        const explicitMediaType = (variantItem?.media_type && variantItem.media_type !== 'auto') ? variantItem.media_type : null;
+        if (explicitMediaType) {
+            const explicitIconMap = {
+                "pdf": "fas fa-file-pdf",
+                "presentation": "fas fa-file-powerpoint",
+                "document": "fas fa-file-word",
+                "audio": "fas fa-headphones",
+                "image": "fas fa-image",
+                "webpage": "fas fa-globe",
+            };
+            if (explicitIconMap[explicitMediaType]) return explicitIconMap[explicitMediaType];
         }
         
         if (!fileUrl) return "fas fa-file";
@@ -286,6 +302,19 @@ const LecturesTab = ({
         if (variantItem && isVideoContent(variantItem)) {
             return "Video";
         }
+
+        const explicitMediaType = (variantItem?.media_type && variantItem.media_type !== 'auto') ? variantItem.media_type : null;
+        if (explicitMediaType) {
+            const explicitLabelMap = {
+                "pdf": "PDF",
+                "presentation": "Presentasi",
+                "document": "Dokumen",
+                "audio": "Audio",
+                "image": "Gambar",
+                "webpage": "Halaman Web",
+            };
+            if (explicitLabelMap[explicitMediaType]) return explicitLabelMap[explicitMediaType];
+        }
         
         if (!fileUrl) return "File";
         
@@ -316,6 +345,19 @@ const LecturesTab = ({
         // ✨ PHASE 4.10: Check if it's video content from all sources
         if (variantItem && isVideoContent(variantItem)) {
             return "Putar video";
+        }
+
+        const explicitMediaType = (variantItem?.media_type && variantItem.media_type !== 'auto') ? variantItem.media_type : null;
+        if (explicitMediaType) {
+            const explicitTitleMap = {
+                "pdf": "Buka dokumen PDF",
+                "presentation": "Buka presentasi",
+                "document": "Buka dokumen",
+                "audio": "Putar audio",
+                "image": "Lihat gambar",
+                "webpage": "Buka halaman web",
+            };
+            if (explicitTitleMap[explicitMediaType]) return explicitTitleMap[explicitMediaType];
         }
         
         const type = getFileTypeLabel(fileUrl, variantItem);

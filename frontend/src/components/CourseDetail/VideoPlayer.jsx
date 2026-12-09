@@ -27,7 +27,12 @@ const VideoPlayer = forwardRef(({
     }
 
     // ✨ Multi-Format Media Routing: Direct Uploaded Video vs Multi-Format (Audio, Presentation, PDF, YouTube, GDrive)
-    const isUploadedVideo = isVideoFile(activeMedia) && !activeMedia.includes('youtube.com') && !activeMedia.includes('youtu.be') && !activeMedia.includes('drive.google.com');
+    const explicitMediaType = (variantItem?.media_type && variantItem.media_type !== 'auto') ? variantItem.media_type : null;
+    const isUploadedVideo = (explicitMediaType ? explicitMediaType === 'video' : isVideoFile(activeMedia))
+        && !activeMedia.includes('youtube.com')
+        && !activeMedia.includes('youtu.be')
+        && !activeMedia.includes('drive.google.com')
+        && !activeMedia.includes('drive.usercontent.google.com');
 
     const normalizedVariantItem = {
         ...variantItem,

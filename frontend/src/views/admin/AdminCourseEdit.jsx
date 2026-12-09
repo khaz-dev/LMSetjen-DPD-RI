@@ -922,6 +922,12 @@ function AdminCourseEdit() {
         ) {
             return "scorm";
         }
+        if (itm.media_type && itm.media_type !== "auto") {
+            if (itm.media_type === "pdf" || itm.media_type === "document") return "document";
+            if (["presentation", "audio", "video", "webpage", "image"].includes(itm.media_type)) {
+                return itm.media_type;
+            }
+        }
         const fileLower = (itm.file || itm.uploadedFile || "").toLowerCase().split("?")[0];
         if (fileLower.endsWith(".zip") && (fileLower.includes("scorm") || fileLower.includes("extracted_") || !fileLower.includes("presentation"))) {
             return "scorm";
@@ -1217,6 +1223,7 @@ function AdminCourseEdit() {
                                 title: itm.title || `Materi ${iIdx + 1}`,
                                 description: itm.description || "",
                                 file: itm.file || "",
+                                media_type: itm.media_type || "auto",
                                 duration: itm.duration || "",
                                 content_type: detectedType,
                                 file_type: itm.file_type || detectedType,
@@ -2751,6 +2758,29 @@ function AdminCourseEdit() {
         });
     };
 
+    const inspectLectureMediaUrl = async (secIndex, itemIndex, rawUrl) => {
+        const trimmed = (rawUrl || "").trim();
+        if (!trimmed || !(trimmed.startsWith("http://") || trimmed.startsWith("https://"))) return;
+        try {
+            const res = await apiInstance.post("/course/inspect-media-url/", { url: trimmed });
+            const suggested = res.data?.suggested_media_type;
+            if (suggested && suggested !== "auto") {
+                setCurriculum(prev => {
+                    const next = [...prev];
+                    const sec = next[secIndex];
+                    if (!sec?.items?.[itemIndex]) return prev;
+                    const cur = sec.items[itemIndex];
+                    if (!cur.media_type || cur.media_type === "auto") {
+                        sec.items[itemIndex] = { ...cur, media_type: suggested };
+                    }
+                    return next;
+                });
+            }
+        } catch (err) {
+            // Silent fallback: keep existing media_type ("auto")
+        }
+    };
+
     const removeLecture = (secIndex, itemIndex) => {
         setCurriculum(prev => {
             const next = [...prev];
@@ -2872,6 +2902,7 @@ function AdminCourseEdit() {
                     updateLectureField(secIdx, itmIdx, "file", moduleObj?.entry_file || "index.html");
                     updateLectureField(secIdx, itmIdx, "content_type", "scorm");
                     updateLectureField(secIdx, itmIdx, "file_type", "scorm");
+                    updateLectureField(secIdx, itmIdx, "media_type", "scorm");
                     updateLectureField(secIdx, itmIdx, "item_type", "lesson");
 
                     if (moduleObj) {
@@ -2922,6 +2953,7 @@ function AdminCourseEdit() {
                     updateLectureField(secIdx, itmIdx, "file", uploadedUrl);
                     updateLectureField(secIdx, itmIdx, "content_type", detectedType);
                     updateLectureField(secIdx, itmIdx, "file_type", detectedType);
+                    updateLectureField(secIdx, itmIdx, "media_type", "auto");
                     updateLectureField(secIdx, itmIdx, "item_type", "lesson");
 
                     if (res.data?.video_duration || res.data?.audio_duration) {
@@ -3052,6 +3084,7 @@ function AdminCourseEdit() {
                                         title: itm.title || `Materi ${iIdx + 1}`,
                                         description: itm.description || "",
                                         file: itm.file || "",
+                                        media_type: itm.media_type || "auto",
                                         duration: itm.duration || "",
                                         content_type: detectedType,
                                         file_type: itm.file_type || detectedType,
@@ -4996,33 +5029,70 @@ function AdminCourseEdit() {
                                                                                         </div>
 
                                                                                         {mediaMode === "url" ? (
-                                                                                            <div className="input-group input-group-sm">
-                                                                                                <span className="input-group-text bg-white text-muted border-end-0">
-                                                                                                    {ytId ? (
-                                                                                                        <i className="fab fa-youtube text-danger"></i>
-                                                                                                    ) : gDriveId ? (
-                                                                                                        <i className="fab fa-google-drive text-primary"></i>
-                                                                                                    ) : (
-                                                                                                        <i className="fas fa-link text-secondary"></i>
+                                                                                            <div>
+                                                                                                <div className="input-group input-group-sm">
+                                                                                                    <span className="input-group-text bg-white text-muted border-end-0">
+                                                                                                        {ytId ? (
+                                                                                                            <i className="fab fa-youtube text-danger"></i>
+                                                                                                        ) : gDriveId ? (
+                                                                                                            <i className="fab fa-google-drive text-primary"></i>
+                                                                                                        ) : (
+                                                                                                            <i className="fas fa-link text-secondary"></i>
+                                                                                                        )}
+                                                                                                    </span>
+                                                                                                    <input
+                                                                                                        type="url"
+                                                                                                        className="form-control ace-input"
+                                                                                                        value={itm.file || ""}
+                                                                                                        onChange={(e) => {
+                                                                                                            const nextVal = e.target.value;
+                                                                                                            updateLectureField(secIdx, itmIdx, "file", nextVal);
+                                                                                                            if (!nextVal.trim()) {
+                                                                                                                updateLectureField(secIdx, itmIdx, "media_type", "auto");
+                                                                                                            }
+                                                                                                        }}
+                                                                                                        onBlur={(e) => {
+                                                                                                            if (!itm.media_type || itm.media_type === "auto") {
+                                                                                                                inspectLectureMediaUrl(secIdx, itmIdx, e.target.value);
+                                                                                                            }
+                                                                                                        }}
+                                                                                                        placeholder="URL YouTube, Google Drive, atau link dokumen publik..."
+                                                                                                    />
+                                                                                                    {itm.file && (
+                                                                                                        <button
+                                                                                                            type="button"
+                                                                                                            className="btn btn-outline-danger"
+                                                                                                            onClick={() => {
+                                                                                                                updateLectureField(secIdx, itmIdx, "file", "");
+                                                                                                                updateLectureField(secIdx, itmIdx, "media_type", "auto");
+                                                                                                            }}
+                                                                                                            title="Kosongkan Tautan"
+                                                                                                        >
+                                                                                                            <i className="fas fa-times"></i>
+                                                                                                        </button>
                                                                                                     )}
-                                                                                                </span>
-                                                                                                <input
-                                                                                                    type="url"
-                                                                                                    className="form-control ace-input"
-                                                                                                    value={itm.file || ""}
-                                                                                                    onChange={(e) => updateLectureField(secIdx, itmIdx, "file", e.target.value)}
-                                                                                                    placeholder="URL YouTube, Google Drive, atau link dokumen publik..."
-                                                                                                />
-                                                                                                {itm.file && (
-                                                                                                    <button
-                                                                                                        type="button"
-                                                                                                        className="btn btn-outline-danger"
-                                                                                                        onClick={() => updateLectureField(secIdx, itmIdx, "file", "")}
-                                                                                                        title="Kosongkan Tautan"
+                                                                                                </div>
+                                                                                                <div className="d-flex align-items-center gap-2 mt-1">
+                                                                                                    <span className="text-muted" style={{ fontSize: "0.7rem", whiteSpace: "nowrap" }}>
+                                                                                                        <i className="fas fa-tag me-1"></i>Jenis Media:
+                                                                                                    </span>
+                                                                                                    <select
+                                                                                                        className="form-select form-select-sm ace-input py-0"
+                                                                                                        style={{ fontSize: "0.72rem", maxWidth: "220px", height: "26px" }}
+                                                                                                        value={itm.media_type || "auto"}
+                                                                                                        onChange={(e) => updateLectureField(secIdx, itmIdx, "media_type", e.target.value)}
+                                                                                                        title="Pilih jenis konten asli dari tautan agar label & penampil sesuai"
                                                                                                     >
-                                                                                                        <i className="fas fa-times"></i>
-                                                                                                    </button>
-                                                                                                )}
+                                                                                                        <option value="auto">Deteksi Otomatis</option>
+                                                                                                        <option value="pdf">Dokumen PDF</option>
+                                                                                                        <option value="video">Video</option>
+                                                                                                        <option value="presentation">Presentasi (PPT/Slides)</option>
+                                                                                                        <option value="document">Dokumen Naskah (Word/Teks)</option>
+                                                                                                        <option value="audio">Audio</option>
+                                                                                                        <option value="image">Gambar</option>
+                                                                                                        <option value="webpage">Halaman Web / Tautan</option>
+                                                                                                    </select>
+                                                                                                </div>
                                                                                             </div>
                                                                                         ) : (
                                                                                             <div>

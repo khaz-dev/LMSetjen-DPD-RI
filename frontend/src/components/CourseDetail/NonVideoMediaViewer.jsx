@@ -12,6 +12,7 @@ import LessonCompletionQuestionModal from './LessonCompletionQuestionModal';
 import LessonNavigationButtons from './LessonNavigationButtons';
 import MaterialDownloadButton from './MaterialDownloadButton';
 import { exitAllFullscreen, isDocumentFullscreen, requestUnifiedFullscreen } from '../../utils/fullscreenUtils';
+import { extractGoogleDriveFileId } from '../../utils/videoContentUtils';
 import './VideoPlayerUnggah.css';
 
 /**
@@ -90,15 +91,35 @@ const NonVideoMediaViewer = forwardRef(({
     const fileUrl = rawFile.startsWith('http') ? rawFile : getMediaUrl(rawFile);
     const ext = rawFile.toLowerCase().split('.').pop().split('?')[0];
 
-    // Klasifikasi Format Media
+    // Klasifikasi Provider & Format Media
+    const explicitMediaType = (variantItem?.media_type && variantItem.media_type !== 'auto') ? variantItem.media_type : null;
     const isYouTube = rawFile.includes('youtube.com') || rawFile.includes('youtu.be');
-    const isGDrive = rawFile.includes('drive.google.com');
-    const isAudio = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext);
-    const isPdf = ext === 'pdf';
-    const isPresentation = ['ppt', 'pptx', 'odp'].includes(ext) || rawFile.includes('docs.google.com/presentation');
-    const isWordDoc = ['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext);
-    const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext);
-    const isExternalLink = rawFile.startsWith('http') && !isYouTube && !isGDrive && !isAudio && !isPdf && !isPresentation && !isWordDoc && !isImage && !['zip', 'h5p'].includes(ext);
+    const isGDrive = rawFile.includes('drive.google.com') || rawFile.includes('drive.usercontent.google.com');
+    const isGSlides = rawFile.includes('docs.google.com/presentation');
+    const isGDocs = rawFile.includes('docs.google.com/document');
+
+    const detectUrlMediaType = () => {
+        if (isYouTube) return 'video';
+        if (isGSlides) return 'presentation';
+        if (isGDocs) return 'document';
+        if (isGDrive) return 'auto';
+        if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)) return 'audio';
+        if (ext === 'pdf') return 'pdf';
+        if (['ppt', 'pptx', 'odp'].includes(ext)) return 'presentation';
+        if (['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)) return 'document';
+        if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) return 'image';
+        if (['mp4', 'webm', 'ogv', 'mov', 'avi', 'mkv'].includes(ext)) return 'video';
+        if (rawFile.startsWith('http') && !['zip', 'h5p'].includes(ext)) return 'webpage';
+        return 'document';
+    };
+
+    const resolvedMediaType = explicitMediaType || detectUrlMediaType();
+    const isAudio = !isYouTube && !isGDrive && resolvedMediaType === 'audio';
+    const isPdf = !isYouTube && !isGDrive && resolvedMediaType === 'pdf';
+    const isPresentation = !isYouTube && !isGDrive && resolvedMediaType === 'presentation';
+    const isWordDoc = !isYouTube && !isGDrive && resolvedMediaType === 'document';
+    const isImage = !isYouTube && !isGDrive && resolvedMediaType === 'image';
+    const isExternalLink = !isYouTube && !isGDrive && resolvedMediaType === 'webpage';
 
     const studentId = UserData()?.user_id || 'guest';
     const currentVId = String(variantItem?.variant_item_id || variantItem?.id || '');
@@ -529,14 +550,24 @@ const NonVideoMediaViewer = forwardRef(({
         setShowQuestionModal(false);
     };
 
-    // Tentukan Judul & Ikon Format
+    // Tentukan Judul & Ikon Format berdasarkan kombinasi (resolvedMediaType, provider)
+    const gdriveBadgeMap = {
+        pdf: { icon: 'fas fa-file-pdf', label: 'Dokumen PDF • Google Drive', color: '#e11d48' },
+        video: { icon: 'fab fa-google-drive', label: 'Video • Google Drive', color: '#16a34a' },
+        presentation: { icon: 'fas fa-file-powerpoint', label: 'Presentasi • Google Drive', color: '#ea580c' },
+        document: { icon: 'fas fa-file-word', label: 'Dokumen • Google Drive', color: '#2563eb' },
+        audio: { icon: 'fas fa-volume-up', label: 'Audio • Google Drive', color: '#0284c7' },
+        image: { icon: 'fas fa-image', label: 'Gambar • Google Drive', color: '#0d9488' },
+    };
+
     let typeBadge = { icon: 'fas fa-file', label: 'Dokumen', color: '#0d9488' };
     if (isYouTube) typeBadge = { icon: 'fab fa-youtube', label: 'Video YouTube', color: '#dc2626' };
-    else if (isGDrive) typeBadge = { icon: 'fab fa-google-drive', label: 'Video Google Drive', color: '#16a34a' };
+    else if (isGDrive) typeBadge = gdriveBadgeMap[resolvedMediaType] || { icon: 'fab fa-google-drive', label: 'File Google Drive', color: '#16a34a' };
     else if (isAudio) typeBadge = { icon: 'fas fa-volume-up', label: 'Audio Pembelajaran', color: '#0284c7' };
     else if (isPdf) typeBadge = { icon: 'fas fa-file-pdf', label: 'Dokumen PDF', color: '#e11d48' };
     else if (isPresentation) typeBadge = { icon: 'fas fa-file-powerpoint', label: 'Paparan Presentasi (PPT/PPTX)', color: '#ea580c' };
     else if (isWordDoc) typeBadge = { icon: 'fas fa-file-word', label: 'Dokumen Naskah / Word', color: '#2563eb' };
+    else if (isImage) typeBadge = { icon: 'fas fa-image', label: 'Gambar Materi', color: '#0d9488' };
     else if (isExternalLink) typeBadge = { icon: 'fas fa-external-link-alt', label: 'Tautan Materi Pembelajaran', color: '#7c3aed' };
 
     return (
@@ -641,17 +672,23 @@ const NonVideoMediaViewer = forwardRef(({
                     </div>
                 )}
 
-                {isGDrive && (
-                    <div style={{ flex: 1, minHeight: '500px', position: 'relative' }}>
-                        <iframe
-                            src={rawFile.includes('/preview') ? rawFile : rawFile.replace(/\/view(\?.*)?$/, '/preview')}
-                            title={variantItem?.title || 'Google Drive Stream'}
-                            style={{ width: '100%', height: '100%', minHeight: '500px', border: 'none' }}
-                            allow="autoplay; fullscreen"
-                            allowFullScreen
-                        />
-                    </div>
-                )}
+                {isGDrive && (() => {
+                    const gdriveId = extractGoogleDriveFileId(rawFile);
+                    const gdriveEmbedUrl = gdriveId
+                        ? `https://drive.google.com/file/d/${gdriveId}/preview`
+                        : (rawFile.includes('/preview') ? rawFile : rawFile.replace(/\/view(\?.*)?$/, '/preview'));
+                    return (
+                        <div style={{ flex: 1, minHeight: '500px', position: 'relative' }}>
+                            <iframe
+                                src={gdriveEmbedUrl}
+                                title={variantItem?.title || 'Google Drive Stream'}
+                                style={{ width: '100%', height: '100%', minHeight: '500px', border: 'none' }}
+                                allow="autoplay; fullscreen"
+                                allowFullScreen
+                            />
+                        </div>
+                    );
+                })()}
 
                 {isAudio && (
                     <div className="p-4 d-flex flex-column align-items-center justify-content-center text-center my-auto">

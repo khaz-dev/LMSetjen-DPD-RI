@@ -1197,6 +1197,17 @@ class VariantItem(models.Model):
         ('post_test', 'Post-Test'),
         ('open_assignment', 'Tugas Isian'),
     )
+    MEDIA_TYPE_CHOICES = (
+        ('auto', 'Deteksi Otomatis'),
+        ('video', 'Video'),
+        ('audio', 'Audio'),
+        ('pdf', 'Dokumen PDF'),
+        ('presentation', 'Presentasi (PPT/Slides)'),
+        ('document', 'Dokumen Naskah (Word/Teks)'),
+        ('image', 'Gambar'),
+        ('webpage', 'Halaman Web / Tautan'),
+        ('scorm', 'Paket SCORM / H5P'),
+    )
 
     variant = models.ForeignKey(Variant, on_delete=models.CASCADE, related_name="variant_items")
     item_type = models.CharField(max_length=20, choices=ITEM_TYPE_CHOICES, default='lesson', db_index=True)
@@ -1219,6 +1230,14 @@ class VariantItem(models.Model):
     title = models.CharField(max_length=1000)
     description = models.TextField(null=True, blank=True)
     file = models.URLField(max_length=500, blank=True, null=True)  # Changed to URLField for file-upload API
+    media_type = models.CharField(
+        max_length=20,
+        choices=MEDIA_TYPE_CHOICES,
+        default='auto',
+        blank=True,
+        db_index=True,
+        verbose_name="Jenis Media"
+    )
     duration = models.DurationField(null=True, blank=True)  # Store precise duration for videos
     preview = models.BooleanField(default=False)
     variant_item_id = ShortUUIDField(unique=True, length=6, max_length=20, alphabet="1234567890")
@@ -1251,26 +1270,31 @@ class VariantItem(models.Model):
             return "quiz"
         if self.learning_module_id:
             return "h5p" if self.learning_module.module_type == "h5p" else "scorm"
+        if self.media_type and self.media_type != 'auto':
+            return self.media_type
         if not self.file:
             return "unknown"
         
         file_url = self.file.lower()
-        if any(ext in file_url for ext in ['.mp4', '.avi', '.mov', '.mkv', '.webm', '.ogv']):
+        clean_url = file_url.split('?')[0]
+        if any(ext in clean_url for ext in ['.mp4', '.avi', '.mov', '.mkv', '.webm', '.ogv']) or 'youtube.com' in file_url or 'youtu.be' in file_url:
             return "video"
-        elif any(ext in file_url for ext in ['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']):
+        elif any(ext in clean_url for ext in ['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']):
             return "audio"
-        elif any(ext in file_url for ext in ['.zip']) and 'scorm' in file_url:
+        elif any(ext in clean_url for ext in ['.zip']) and 'scorm' in file_url:
             return "scorm"
-        elif any(ext in file_url for ext in ['.h5p']):
+        elif any(ext in clean_url for ext in ['.h5p']):
             return "h5p"
-        elif any(ext in file_url for ext in ['.pdf']):
+        elif any(ext in clean_url for ext in ['.pdf']):
             return "pdf"
-        elif any(ext in file_url for ext in ['.doc', '.docx']):
+        elif any(ext in clean_url for ext in ['.doc', '.docx', '.odt', '.rtf', '.txt']):
             return "document"
-        elif any(ext in file_url for ext in ['.ppt', '.pptx']):
+        elif any(ext in clean_url for ext in ['.ppt', '.pptx', '.odp']) or 'docs.google.com/presentation' in file_url:
             return "presentation"
-        elif any(ext in file_url for ext in ['.jpg', '.jpeg', '.png', '.gif']):
+        elif any(ext in clean_url for ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp']):
             return "image"
+        elif file_url.startswith(('http://', 'https://')) and 'drive.google.com' not in file_url:
+            return "webpage"
         else:
             return "file"
     
@@ -1288,6 +1312,7 @@ class VariantItem(models.Model):
             "presentation": "fas fa-file-powerpoint",
             "image": "fas fa-image",
             "open_assignment": "fas fa-file-signature",
+            "webpage": "fas fa-globe",
             "file": "fas fa-file"
         }
         return icon_map.get(file_type, "fas fa-file")

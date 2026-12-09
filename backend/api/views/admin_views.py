@@ -513,6 +513,9 @@ class AdminCourseDirectEditAPIView(APIView):
                     itm_duration = itm.get('duration', '')
                     itm_preview = bool(itm.get('preview', False))
                     itm_type = itm.get('content_type', 'video')
+                    valid_media_types = {choice[0] for choice in api_models.VariantItem.MEDIA_TYPE_CHOICES}
+                    raw_media_type = (itm.get('media_type') or 'auto').strip()
+                    itm_media_type = raw_media_type if raw_media_type in valid_media_types else 'auto'
                     quiz_id = itm.get('quiz_id')
                     quiz_obj = None
                     if quiz_id:
@@ -552,6 +555,7 @@ class AdminCourseDirectEditAPIView(APIView):
                             title=itm_title,
                             description=itm_desc,
                             file=itm_file,
+                            media_type=itm_media_type,
                             duration=itm_duration,
                             preview=itm_preview,
                             item_type=item_type,
@@ -563,6 +567,7 @@ class AdminCourseDirectEditAPIView(APIView):
                         variant_item.title = itm_title
                         variant_item.description = itm_desc
                         variant_item.file = itm_file
+                        variant_item.media_type = itm_media_type
                         variant_item.duration = itm_duration
                         variant_item.preview = itm_preview
                         variant_item.item_type = item_type

@@ -851,6 +851,10 @@ class VariantItemSerializer(serializers.ModelSerializer):
             return obj.item_type if obj.item_type in ['pre_test', 'post_test'] else "quiz"
         if obj.learning_module_id:
             return "scorm"
+        if getattr(obj, 'media_type', None) and obj.media_type != 'auto':
+            if obj.media_type in ['pdf', 'document']:
+                return "document"
+            return obj.media_type
         ft = obj.file_type
         if ft in ["presentation", "ppt", "pptx"]:
             return "presentation"
@@ -860,9 +864,13 @@ class VariantItemSerializer(serializers.ModelSerializer):
             return "audio"
         if ft in ["scorm", "h5p"]:
             return "scorm"
+        if ft == "image":
+            return "image"
+        if ft == "webpage":
+            return "webpage"
         if ft == "video":
             return "video"
-        return "video"
+        return "file"
 
     def get_quiz_id(self, obj):
         if obj.quiz_id and obj.quiz:

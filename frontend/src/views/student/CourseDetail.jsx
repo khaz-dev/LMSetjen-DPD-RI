@@ -2310,12 +2310,14 @@ function CourseDetail() {
             return currentFsEl.classList?.contains('scorm-player-wrapper');
         }
         const activeMedia = targetLesson.file || targetLesson.uploadedFile || targetLesson.youtubeLink || targetLesson.gdriveLink || '';
+        const explicitMediaType = (targetLesson.media_type && targetLesson.media_type !== 'auto') ? targetLesson.media_type : null;
         const isUploadedVideo = Boolean(
             activeMedia &&
-            isVideoFile(activeMedia) &&
+            (explicitMediaType ? explicitMediaType === 'video' : isVideoFile(activeMedia)) &&
             !activeMedia.includes('youtube.com') &&
             !activeMedia.includes('youtu.be') &&
-            !activeMedia.includes('drive.google.com')
+            !activeMedia.includes('drive.google.com') &&
+            !activeMedia.includes('drive.usercontent.google.com')
         );
         if (isUploadedVideo) {
             return currentFsEl.classList?.contains('video-player-video-container');
@@ -2842,6 +2844,10 @@ function CourseDetail() {
             variantItem.file_type === 'open_assignment' ||
             variantItem.file_type === 'pdf' ||
             variantItem.file_type === 'document' ||
+            variantItem.file_type === 'webpage' ||
+            variantItem.file_type === 'image' ||
+            variantItem.file_type === 'file' ||
+            (variantItem.media_type && !['auto', 'video', 'audio'].includes(variantItem.media_type)) ||
             variantItem.file_type === 'quiz' ||
             variantItem.learning_module ||
             variantItem.learning_module_info ||

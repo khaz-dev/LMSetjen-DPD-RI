@@ -62,6 +62,10 @@ export const extractGoogleDriveFileId = (url) => {
  */
 export const isVideoContent = (variantItem) => {
     if (!variantItem) return false;
+
+    if (variantItem.media_type && variantItem.media_type !== 'auto') {
+        return variantItem.media_type === 'video';
+    }
     
     const fileUrl = variantItem.file || '';
     

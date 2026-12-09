@@ -1085,6 +1085,11 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
                     elif not variant_item.learning_module_id and course.learning_module_id and course.course_type != 'standard':
                         variant_item.learning_module = course.learning_module
 
+                    if 'media_type' in item_data:
+                        valid_media_types = {choice[0] for choice in api_models.VariantItem.MEDIA_TYPE_CHOICES}
+                        raw_mt = str(item_data.get('media_type') or 'auto').strip()
+                        variant_item.media_type = raw_mt if raw_mt in valid_media_types else 'auto'
+
                     variant_item.save()
                     updated_item_ids.add(variant_item.variant_item_id)
                 else:
@@ -1099,11 +1104,16 @@ class CourseUpdateAPIView(generics.RetrieveUpdateAPIView):
                     elif course.learning_module_id and course.course_type != 'standard':
                         target_lm_id = course.learning_module_id
 
+                    valid_media_types = {choice[0] for choice in api_models.VariantItem.MEDIA_TYPE_CHOICES}
+                    raw_mt = str(item_data.get('media_type') or 'auto').strip()
+                    item_media_type = raw_mt if raw_mt in valid_media_types else 'auto'
+
                     variant_item = api_models.VariantItem.objects.create(
                         variant=variant,
                         title=item_title,
                         description=item_description,
                         file=file,
+                        media_type=item_media_type,
                         duration=duration,
                         preview=preview,
                         order=int(item_order) if item_order else 0,
@@ -3613,5 +3623,154 @@ window.vueRecaptchaApiLoaded = window.vueRecaptchaApiLoaded || function(){};
                 content_type="text/html",
                 status=502
             )
+
+
+class InspectMediaUrlAPIView(APIView):
+    """
+    Inspects an external media URL (YouTube, Google Drive, direct file, or webpage)
+    and suggests the appropriate VariantItem.media_type and provider.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _map_extension_to_type(text):
+        lower = (text or "").lower().split("?")[0].split("#")[0]
+        if any(lower.endswith(ext) for ext in [".mp4", ".webm", ".ogv", ".mov", ".avi", ".mkv"]):
+            return "video"
+        if any(lower.endswith(ext) for ext in [".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"]):
+            return "audio"
+        if lower.endswith(".pdf"):
+            return "pdf"
+        if any(lower.endswith(ext) for ext in [".ppt", ".pptx", ".odp"]):
+            return "presentation"
+        if any(lower.endswith(ext) for ext in [".doc", ".docx", ".odt", ".rtf", ".txt"]):
+            return "document"
+        if any(lower.endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp"]):
+            return "image"
+        if lower.endswith(".h5p") or (lower.endswith(".zip") and "scorm" in lower):
+            return "scorm"
+        return None
+
+    @staticmethod
+    def _map_content_type_to_type(content_type):
+        ct = (content_type or "").lower().split(";")[0].strip()
+        if not ct:
+            return None
+        if ct == "application/pdf":
+            return "pdf"
+        if ct.startswith("video/"):
+            return "video"
+        if ct.startswith("audio/"):
+            return "audio"
+        if ct.startswith("image/"):
+            return "image"
+        if ct in [
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.oasis.opendocument.presentation",
+        ]:
+            return "presentation"
+        if ct in [
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.oasis.opendocument.text",
+            "application/rtf",
+            "text/plain",
+        ]:
+            return "document"
+        if "text/html" in ct or "application/xhtml+xml" in ct:
+            return "webpage"
+        return None
+
+    def post(self, request, *args, **kwargs):
+        import ipaddress
+        import re
+        import urllib.parse
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+        raw_url = request.data.get("url")
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            return Response({"error": "url is required"}, status=status.HTTP_400_BAD_REQUEST)
+        raw_url = raw_url.strip()
+        if not raw_url.lower().startswith(("http://", "https://")):
+            return Response({"error": "Invalid URL scheme"}, status=status.HTTP_400_BAD_REQUEST)
+
+        parsed = urllib.parse.urlparse(raw_url)
+        hostname = (parsed.hostname or "").lower()
+        if not hostname:
+            return Response({"error": "Invalid URL host"}, status=status.HTTP_400_BAD_REQUEST)
+        if hostname in ["localhost", "127.0.0.1", "0.0.0.0", "::1"] or hostname.endswith(".local"):
+            return Response({"error": "Access to local addresses is restricted."}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            ip_obj = ipaddress.ip_address(hostname)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local:
+                return Response({"error": "Access to private IP is restricted."}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError:
+            pass
+
+        lower_url = raw_url.lower()
+        if "youtube.com" in lower_url or "youtu.be" in lower_url:
+            return Response({"suggested_media_type": "video", "provider": "youtube", "filename": ""})
+        if "docs.google.com/presentation" in lower_url:
+            return Response({"suggested_media_type": "presentation", "provider": "gslides", "filename": ""})
+        if "docs.google.com/document" in lower_url:
+            return Response({"suggested_media_type": "document", "provider": "gdocs", "filename": ""})
+
+        ext_guess = self._map_extension_to_type(raw_url)
+        is_gdrive = "drive.google.com" in lower_url or "drive.usercontent.google.com" in lower_url
+        provider = "gdrive" if is_gdrive else "external"
+
+        if ext_guess and not is_gdrive:
+            return Response({"suggested_media_type": ext_guess, "provider": provider, "filename": ""})
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+
+        if is_gdrive:
+            match = re.search(r"/file/d/([a-zA-Z0-9_-]+)|[?&]id=([a-zA-Z0-9_-]+)", raw_url)
+            file_id = (match.group(1) or match.group(2)) if match else None
+            if file_id:
+                try:
+                    dl_url = f"https://drive.google.com/uc?export=download&id={file_id}"
+                    resp = requests.head(dl_url, headers=headers, timeout=5, verify=False, allow_redirects=True)
+                    disp = resp.headers.get("Content-Disposition", "")
+                    ct = resp.headers.get("Content-Type", "")
+                    fname_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";\r\n]+)"?', disp, re.IGNORECASE)
+                    fname = urllib.parse.unquote(fname_match.group(1)) if fname_match else ""
+                    detected = self._map_extension_to_type(fname) or self._map_content_type_to_type(ct)
+                    if detected and detected != "webpage":
+                        return Response({"suggested_media_type": detected, "provider": "gdrive", "filename": fname})
+
+                    view_resp = requests.get(f"https://drive.google.com/file/d/{file_id}/view", headers=headers, timeout=5, verify=False)
+                    og_match = re.search(r'<meta\s+property=["\']og:title["\']\s+content=["\']([^"\']+)["\']', view_resp.text, re.IGNORECASE)
+                    if og_match:
+                        og_title = og_match.group(1).strip()
+                        detected_og = self._map_extension_to_type(og_title)
+                        if detected_og:
+                            return Response({"suggested_media_type": detected_og, "provider": "gdrive", "filename": og_title})
+                except Exception:
+                    pass
+            return Response({"suggested_media_type": ext_guess or "auto", "provider": "gdrive", "filename": ""})
+
+        try:
+            resp = requests.head(raw_url, headers=headers, timeout=5, verify=False, allow_redirects=True)
+            if resp.status_code in (403, 405, 501):
+                resp = requests.get(raw_url, headers=headers, timeout=5, verify=False, allow_redirects=True, stream=True)
+                resp.close()
+            disp = resp.headers.get("Content-Disposition", "")
+            ct = resp.headers.get("Content-Type", "")
+            fname_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";\r\n]+)"?', disp, re.IGNORECASE)
+            fname = urllib.parse.unquote(fname_match.group(1)) if fname_match else ""
+            detected = self._map_extension_to_type(fname) or self._map_extension_to_type(resp.url) or self._map_content_type_to_type(ct)
+            return Response({
+                "suggested_media_type": detected or "webpage",
+                "provider": "external",
+                "filename": fname,
+            })
+        except Exception:
+            return Response({"suggested_media_type": "webpage", "provider": "external", "filename": ""})
+
 
 
