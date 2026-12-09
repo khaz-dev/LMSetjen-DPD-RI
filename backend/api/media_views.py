@@ -5,6 +5,7 @@ Enhanced Media Serving Views for Better Video Streaming
 import os
 import re
 import mimetypes
+import threading
 from django.http import HttpResponse, Http404, HttpResponseNotModified
 from django.views.generic import View
 from django.conf import settings
@@ -15,6 +16,20 @@ from django.views.decorators.http import condition
 from django.views.decorators.clickjacking import xframe_options_exempt
 import stat
 from email.utils import parsedate_to_datetime
+
+
+_EXTRACTION_LOCKS_GUARD = threading.Lock()
+_EXTRACTION_LOCKS = {}
+
+
+def _get_extraction_lock(module_id):
+    """Return a per-module threading.Lock to serialize concurrent auto-extractions."""
+    with _EXTRACTION_LOCKS_GUARD:
+        lock = _EXTRACTION_LOCKS.get(module_id)
+        if lock is None:
+            lock = threading.Lock()
+            _EXTRACTION_LOCKS[module_id] = lock
+        return lock
 
 
 @method_decorator(xframe_options_exempt, name='dispatch')
@@ -154,24 +169,31 @@ class EnhancedMediaView(View):
                 match = re.search(r'extracted_(\d+)', norm_path)
                 if match:
                     lm_id = int(match.group(1))
+                    extract_dir = os.path.join(settings.MEDIA_ROOT, 'learning_modules', f'extracted_{lm_id}')
                     try:
-                        from api.models import LearningModule
-                        lm = LearningModule.objects.filter(pk=lm_id).first()
-                        if lm:
-                            lm.extract_package()
-                            # Re-check candidate directory/file
-                            if os.path.isdir(full_path):
-                                for candidate in ['index.html', 'index.htm']:
-                                    cand_path = os.path.join(full_path, candidate)
-                                    if os.path.exists(cand_path) and os.path.isfile(cand_path):
-                                        full_path = cand_path
-                                        break
-                            elif not os.path.exists(full_path):
-                                extract_dir = os.path.join(settings.MEDIA_ROOT, 'learning_modules', f'extracted_{lm_id}')
-                                if lm.entry_file and os.path.exists(os.path.join(extract_dir, lm.entry_file)):
-                                    full_path = os.path.join(extract_dir, lm.entry_file)
-                                elif os.path.exists(os.path.join(extract_dir, 'index.html')):
-                                    full_path = os.path.join(extract_dir, 'index.html')
+                        with _get_extraction_lock(lm_id):
+                            from api.models import LearningModule
+                            lm = LearningModule.objects.filter(pk=lm_id).first()
+                            if lm:
+                                entry_rel = (lm.entry_file or 'index.html').lstrip('/')
+                                entry_abs = os.path.join(extract_dir, entry_rel)
+                                # Only auto-extract when the extracted directory or its entry file is actually missing;
+                                # otherwise a missing sub-asset (e.g. *.map) would overwrite active files mid-request.
+                                needs_extract = (
+                                    not os.path.isdir(extract_dir)
+                                    or not os.listdir(extract_dir)
+                                    or not os.path.isfile(entry_abs)
+                                )
+                                if needs_extract:
+                                    lm.extract_package()
+
+                                # Re-check candidate directory only when the directory itself was requested
+                                if os.path.isdir(full_path):
+                                    for candidate in ['index.html', 'index.htm']:
+                                        cand_path = os.path.join(full_path, candidate)
+                                        if os.path.exists(cand_path) and os.path.isfile(cand_path):
+                                            full_path = cand_path
+                                            break
                     except Exception as e:
                         print(f"[EnhancedMediaView] Error auto-extracting module {lm_id}: {e}")
 
