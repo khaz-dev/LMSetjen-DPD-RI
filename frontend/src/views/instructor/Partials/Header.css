@@ -101,15 +101,15 @@
    ========================================================================== */
 .instructor-header-avatar-wrap {
     position: relative;
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     flex-shrink: 0;
 }
 
 .instructor-header-avatar-img {
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     object-fit: cover;
     border: 2.5px solid rgba(255, 255, 255, 0.7);
@@ -118,8 +118,8 @@
 }
 
 .instructor-header-avatar-placeholder {
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.1) 100%);
     border: 2.5px solid rgba(255, 255, 255, 0.5);
@@ -135,14 +135,15 @@
 
 .instructor-online-badge {
     position: absolute;
-    bottom: 1px;
-    right: 1px;
+    bottom: 4px;
+    right: 4px;
     width: 13px;
     height: 13px;
     background: #10b981;
     border: 2.5px solid #0f766e;
     border-radius: 50%;
     box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+    z-index: 2;
 }
 
 /* Eyebrow & Badges */
@@ -745,15 +746,22 @@
 
 @media (max-width: 768px) {
     .instructor-header-avatar-wrap {
-        width: 50px;
-        height: 50px;
+        width: 50px !important;
+        height: 50px !important;
     }
     
     .instructor-header-avatar-img,
     .instructor-header-avatar-placeholder {
-        width: 50px;
-        height: 50px;
+        width: 50px !important;
+        height: 50px !important;
         font-size: 1.1rem;
+    }
+
+    .instructor-online-badge {
+        bottom: 2px;
+        right: 2px;
+        width: 11px;
+        height: 11px;
     }
 
     .instructor-header-card .instructor-name {

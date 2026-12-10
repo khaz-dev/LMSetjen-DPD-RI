@@ -94,15 +94,15 @@
    ========================================================================== */
 .student-header-avatar-wrap {
     position: relative;
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     flex-shrink: 0;
 }
 
 .student-header-avatar-img {
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     object-fit: cover;
     border: 2.5px solid rgba(255, 255, 255, 0.7);
@@ -111,8 +111,8 @@
 }
 
 .student-header-avatar-placeholder {
-    width: 58px;
-    height: 58px;
+    width: 72px;
+    height: 72px;
     border-radius: 50%;
     background: linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.1) 100%);
     border: 2.5px solid rgba(255, 255, 255, 0.5);
@@ -128,14 +128,15 @@
 
 .student-online-badge {
     position: absolute;
-    bottom: 1px;
-    right: 1px;
+    bottom: 4px;
+    right: 4px;
     width: 13px;
     height: 13px;
     background: #10b981;
     border: 2.5px solid #0d9488;
     border-radius: 50%;
     box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+    z-index: 2;
 }
 
 /* Eyebrow & Badges */
@@ -799,8 +800,15 @@
     .student-header-avatar-wrap,
     .student-header-avatar-img,
     .student-header-avatar-placeholder {
-        width: 48px;
-        height: 48px;
+        width: 48px !important;
+        height: 48px !important;
+    }
+
+    .student-online-badge {
+        bottom: 2px;
+        right: 2px;
+        width: 11px;
+        height: 11px;
     }
 
     .student-header-card .student-name {
@@ -832,8 +840,15 @@
     .student-header-avatar-wrap,
     .student-header-avatar-img,
     .student-header-avatar-placeholder {
-        width: 42px;
-        height: 42px;
+        width: 42px !important;
+        height: 42px !important;
+    }
+
+    .student-online-badge {
+        bottom: 1px;
+        right: 1px;
+        width: 11px;
+        height: 11px;
     }
 
     .student-header-card .student-name {
