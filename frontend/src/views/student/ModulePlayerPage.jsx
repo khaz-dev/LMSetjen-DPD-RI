@@ -27,6 +27,10 @@ const ModulePlayerPage = () => {
   const initialStatusRef = useRef(null);
   const cmiRef = useRef({});
   const commitTimeoutRef = useRef(null);
+  const syncTrackingRef = useRef(null);
+  const h5pAnsweredRef = useRef(false);
+  const h5pCompletedOnceRef = useRef(false);
+  const h5pNeedsInteractionNotifiedRef = useRef(false);
   const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
 
   // ✨ Helper untuk mengukur tinggi konten iframe anak secara langsung (jika same-origin)
@@ -147,15 +151,46 @@ const ModulePlayerPage = () => {
 
         // Live broadcast status & percentage progres ke window parent (CourseDetail & ScormPlayer)
         if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+          const liveStatus = (cmiRef.current?.["cmi.core.lesson_status"] || lessonStatus || "incomplete").toLowerCase();
+          const isLiveDone = liveStatus === "completed" || liveStatus === "passed";
           window.parent.postMessage({
             type: "SCORM_MODULE_STATUS",
-            status: lessonStatus || "incomplete",
+            status: liveStatus,
             score: cmiRef.current ? cmiRef.current["cmi.core.score.raw"] : score,
-            percentage: event.data.percentage,
+            percentage: isLiveDone ? 100 : event.data.percentage,
             moduleId: moduleId,
             courseId: courseIdParam,
             variantItemId: variantItemIdParam
           }, "*");
+        }
+      } else if (event.data?.type === "H5P_COMPLETED") {
+        const nextStatus = (event.data.status || "completed").toLowerCase();
+        if (nextStatus === "completed" || nextStatus === "passed") {
+          h5pCompletedOnceRef.current = true;
+          if (cmiRef.current) {
+            cmiRef.current["cmi.core.lesson_status"] = nextStatus;
+            if (event.data.score !== null && event.data.score !== undefined) {
+              cmiRef.current["cmi.core.score.raw"] = String(event.data.score);
+              setScore(Number(event.data.score) || 0);
+            }
+            setLessonStatus(nextStatus);
+            if (commitTimeoutRef.current) clearTimeout(commitTimeoutRef.current);
+            syncTrackingRef.current?.(cmiRef.current);
+          }
+        }
+      } else if (event.data?.type === "H5P_NEEDS_INTERACTION") {
+        if (!h5pNeedsInteractionNotifiedRef.current) {
+          h5pNeedsInteractionNotifiedRef.current = true;
+          const targetEl = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+            ? document.fullscreenElement
+            : (containerRef.current || document.body || "body");
+          Toast().fire({
+            target: targetEl,
+            icon: "info",
+            title: "Selesaikan Pertanyaan Interaktif",
+            text: "Jawab pertanyaan/kuis di dalam video interaktif untuk menandai materi ini selesai.",
+            timer: 5000
+          });
         }
       }
     };
@@ -394,6 +429,12 @@ const ModulePlayerPage = () => {
   }, [isEmbedded, module]);
 
   useEffect(() => {
+    h5pAnsweredRef.current = false;
+    h5pCompletedOnceRef.current = false;
+    h5pNeedsInteractionNotifiedRef.current = false;
+  }, [moduleId]);
+
+  useEffect(() => {
     fetchModuleData();
   }, [fetchModuleData]);
 
@@ -459,7 +500,9 @@ const ModulePlayerPage = () => {
     } finally {
       setSyncing(false);
     }
-  }, [moduleId]);
+  }, [moduleId, courseIdParam, variantItemIdParam]);
+
+  syncTrackingRef.current = syncTracking;
 
   // Debounced sync tracking untuk update berkala suspend_data tanpa membebani server
   const syncTrackingDebounced = useCallback((cmiData, delayMs = 1500) => {
@@ -470,6 +513,114 @@ const ModulePlayerPage = () => {
       syncTracking(cmiData);
     }, delayMs);
   }, [syncTracking]);
+
+  // ✨ Bridge pelacakan penyelesaian H5P (berlaku juga untuk modul H5P lama yang sudah terekstrak)
+  const attachH5pCompletionBridge = useCallback(() => {
+    if (module?.module_type !== "h5p") return;
+    try {
+      const iframe = iframeRef.current;
+      if (!iframe) return;
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      const win = iframe.contentWindow;
+      if (!doc || !win) return;
+
+      const h5pContainer = doc.getElementById("h5p-container");
+      const innerIframe = h5pContainer ? (h5pContainer.querySelector(".h5p-iframe") || h5pContainer.querySelector("iframe")) : null;
+      const innerWin = innerIframe?.contentWindow || null;
+      const innerDoc = innerIframe?.contentDocument || innerWin?.document || null;
+
+      const completeFromBridge = (rawScore) => {
+        if (h5pCompletedOnceRef.current) return;
+        const curStatus = cmiRef.current?.["cmi.core.lesson_status"]?.toLowerCase();
+        if (curStatus === "completed" || curStatus === "passed") {
+          h5pCompletedOnceRef.current = true;
+          return;
+        }
+        h5pCompletedOnceRef.current = true;
+        if (cmiRef.current) {
+          cmiRef.current["cmi.core.lesson_status"] = "completed";
+          if (rawScore !== null && rawScore !== undefined) {
+            cmiRef.current["cmi.core.score.raw"] = String(rawScore);
+            setScore(Number(rawScore) || 0);
+          }
+          setLessonStatus("completed");
+          if (commitTimeoutRef.current) clearTimeout(commitTimeoutRef.current);
+          syncTrackingRef.current?.(cmiRef.current);
+        }
+      };
+
+      const readScoreInfo = () => {
+        let maxScore = 0;
+        let curScore = 0;
+        const instances = [
+          ...(innerWin?.H5P?.instances || []),
+          ...(win?.H5P?.instances || [])
+        ];
+        for (const inst of instances) {
+          if (inst && typeof inst.getMaxScore === "function") {
+            const ms = Number(inst.getMaxScore()) || 0;
+            if (ms > maxScore) maxScore = ms;
+          }
+          if (inst && typeof inst.getScore === "function") {
+            const sc = Number(inst.getScore()) || 0;
+            if (sc > curScore) curScore = sc;
+          }
+        }
+        return { maxScore, score: curScore };
+      };
+
+      const attachXapi = (h5pObj) => {
+        if (!h5pObj?.externalDispatcher || h5pObj.__lmsXapiBridgeAttached) return;
+        h5pObj.__lmsXapiBridgeAttached = true;
+        h5pObj.externalDispatcher.on("xAPI", (ev) => {
+          try {
+            const verb = typeof ev?.getVerb === "function" ? ev.getVerb() : "";
+            if (verb === "answered") {
+              h5pAnsweredRef.current = true;
+            }
+            if (verb === "completed" || verb === "passed") {
+              const sc = typeof ev?.getScore === "function" ? ev.getScore() : undefined;
+              const ms = typeof ev?.getMaxScore === "function" ? ev.getMaxScore() : undefined;
+              const rs = (sc !== undefined && ms) ? Math.round((sc / ms) * 100) : null;
+              completeFromBridge(rs);
+            }
+          } catch (e) {}
+        });
+      };
+
+      attachXapi(win.H5P);
+      attachXapi(innerWin?.H5P);
+
+      const videos = innerDoc ? innerDoc.querySelectorAll("video") : [];
+      videos.forEach((v) => {
+        if (!v.__lmsCompletionBridgeAttached) {
+          v.__lmsCompletionBridgeAttached = true;
+          v.addEventListener("ended", () => {
+            const info = readScoreInfo();
+            if (info.maxScore === 0) {
+              completeFromBridge(null);
+            } else if (h5pAnsweredRef.current || info.score > 0) {
+              completeFromBridge(Math.round((info.score / info.maxScore) * 100));
+            } else if (!h5pNeedsInteractionNotifiedRef.current) {
+              h5pNeedsInteractionNotifiedRef.current = true;
+              const targetEl = (document.fullscreenElement && document.fullscreenElement !== document.documentElement && document.body?.contains(document.fullscreenElement))
+                ? document.fullscreenElement
+                : (containerRef.current || document.body || "body");
+              Toast().fire({
+                target: targetEl,
+                icon: "info",
+                title: "Selesaikan Pertanyaan Interaktif",
+                text: "Jawab pertanyaan/kuis di dalam video interaktif untuk menandai materi ini selesai.",
+                timer: 5000
+              });
+            }
+          });
+        }
+      });
+    } catch (e) {
+      // Cross-origin fallback
+    }
+  }, [module?.module_type]);
 
   // Setup SCORM 1.2 & SCORM 2004 window.API and window.API_1484_11
   useEffect(() => {
@@ -512,10 +663,12 @@ const ModulePlayerPage = () => {
 
     const broadcastStatus = (status, scr) => {
       if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+        const norm = String(status || "").toLowerCase();
         window.parent.postMessage({
           type: "SCORM_MODULE_STATUS",
           status: status,
           score: scr,
+          percentage: (norm === "completed" || norm === "passed") ? 100 : undefined,
           moduleId: moduleId,
           courseId: courseIdParam,
           variantItemId: variantItemIdParam
@@ -751,6 +904,9 @@ const ModulePlayerPage = () => {
       setLessonStatus("incomplete");
       // Sengaja TIDAK setScore(0) agar badge skor di sidebar tetap menampilkan skor terakhir
       initialStatusRef.current = "incomplete";
+      h5pAnsweredRef.current = false;
+      h5pCompletedOnceRef.current = false;
+      h5pNeedsInteractionNotifiedRef.current = false;
       setProgress(prev => ({
         ...(prev || {}),
         lesson_status: "incomplete",
@@ -1054,6 +1210,10 @@ const ModulePlayerPage = () => {
                       }
                     } else {
                       syncH5pFullscreenFit(Boolean(isFullscreen));
+                      attachH5pCompletionBridge();
+                      setTimeout(attachH5pCompletionBridge, 400);
+                      setTimeout(attachH5pCompletionBridge, 1200);
+                      setTimeout(attachH5pCompletionBridge, 2500);
                     }
                   }
                   iframeRef.current.contentWindow?.postMessage({

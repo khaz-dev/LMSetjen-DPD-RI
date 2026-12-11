@@ -1777,14 +1777,18 @@ function CourseDetail() {
             if (targetVIdStr && (currentVIdStr !== targetVIdStr && currentIdStr !== targetVIdStr)) {
                 return prev;
             }
+            const prevStatus = (prev.learning_module_info?.lesson_status || "").toLowerCase();
+            const isPrevDone = prevStatus === "passed" || prevStatus === "completed";
+            const incomingDone = newStatus === "passed" || newStatus === "completed";
+            const safeStatus = isPrevDone && !incomingDone ? prevStatus : (newStatus || prev.learning_module_info?.lesson_status);
             return {
                 ...prev,
-                is_completed: (newStatus === "passed" || newStatus === "completed") ? true : prev.is_completed,
+                is_completed: incomingDone ? true : prev.is_completed,
                 learning_module_info: {
                     ...(prev.learning_module_info || {}),
                     score_raw: newScore !== undefined && newScore !== null ? Number(newScore) : prev.learning_module_info?.score_raw,
-                    lesson_status: newStatus || prev.learning_module_info?.lesson_status,
-                    percentage: newPercentage !== undefined ? newPercentage : prev.learning_module_info?.percentage
+                    lesson_status: safeStatus,
+                    percentage: (isPrevDone || incomingDone) ? 100 : (newPercentage !== undefined ? newPercentage : prev.learning_module_info?.percentage)
                 }
             };
         });
@@ -1801,14 +1805,18 @@ function CourseDetail() {
                     const numIdStr = String(item.id || "");
                     if (targetVIdStr && (itemIdStr === targetVIdStr || numIdStr === targetVIdStr)) {
                         updated = true;
+                        const prevItemStatus = (item.learning_module_info?.lesson_status || "").toLowerCase();
+                        const isPrevItemDone = prevItemStatus === "passed" || prevItemStatus === "completed";
+                        const incomingItemDone = newStatus === "passed" || newStatus === "completed";
+                        const safeItemStatus = isPrevItemDone && !incomingItemDone ? prevItemStatus : (newStatus || item.learning_module_info?.lesson_status);
                         return {
                             ...item,
-                            is_completed: (newStatus === "passed" || newStatus === "completed") ? true : item.is_completed,
+                            is_completed: incomingItemDone ? true : item.is_completed,
                             learning_module_info: {
                                 ...(item.learning_module_info || {}),
                                 score_raw: newScore !== undefined && newScore !== null ? Number(newScore) : item.learning_module_info?.score_raw,
-                                lesson_status: newStatus || item.learning_module_info?.lesson_status,
-                                percentage: newPercentage !== undefined ? newPercentage : item.learning_module_info?.percentage
+                                lesson_status: safeItemStatus,
+                                percentage: (isPrevItemDone || incomingItemDone) ? 100 : (newPercentage !== undefined ? newPercentage : item.learning_module_info?.percentage)
                             }
                         };
                     }

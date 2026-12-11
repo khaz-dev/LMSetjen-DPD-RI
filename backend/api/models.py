@@ -2606,12 +2606,68 @@ class LearningModule(models.Model):
         setTimeout(function () {{ sendHeightToParent(); applyFullscreenFit(); }}, 500);
         setTimeout(function () {{ sendHeightToParent(); applyFullscreenFit(); }}, 1200);
 
+        let hasAnsweredInteraction = false;
+        let hasCompletedDispatched = false;
+
+        function getH5pScoreInfo() {{
+          let maxScore = 0;
+          let score = 0;
+          try {{
+            const iframe = el.querySelector('.h5p-iframe') || el.querySelector('iframe');
+            const innerH5P = (iframe && iframe.contentWindow) ? iframe.contentWindow.H5P : null;
+            const candidates = [
+              ...(innerH5P && Array.isArray(innerH5P.instances) ? innerH5P.instances : []),
+              ...(window.H5P && Array.isArray(window.H5P.instances) ? window.H5P.instances : [])
+            ];
+            for (let i = 0; i < candidates.length; i++) {{
+              const inst = candidates[i];
+              if (inst && typeof inst.getMaxScore === 'function') {{
+                const ms = Number(inst.getMaxScore()) || 0;
+                if (ms > maxScore) maxScore = ms;
+              }}
+              if (inst && typeof inst.getScore === 'function') {{
+                const sc = Number(inst.getScore()) || 0;
+                if (sc > score) score = sc;
+              }}
+            }}
+          }} catch (e) {{}}
+          return {{ maxScore: maxScore, score: score }};
+        }}
+
+        function markH5pCompleted(rawScore, verbName) {{
+          if (hasCompletedDispatched) return;
+          hasCompletedDispatched = true;
+          try {{
+            if (window.parent && window.parent.API) {{
+              window.parent.API.LMSSetValue('cmi.core.lesson_status', 'completed');
+              if (rawScore !== null && rawScore !== undefined) {{
+                window.parent.API.LMSSetValue('cmi.core.score.raw', String(rawScore));
+              }}
+              window.parent.API.LMSCommit('');
+            }}
+            if (window.parent && window.parent !== window) {{
+              window.parent.postMessage({{
+                type: 'H5P_COMPLETED',
+                status: 'completed',
+                score: rawScore,
+                verb: verbName || 'completed',
+                moduleId: '{self.pk}'
+              }}, '*');
+            }}
+          }} catch (e) {{
+            console.warn('[H5P Completion Error]', e);
+          }}
+        }}
+
         if (window.H5P && window.H5P.externalDispatcher) {{
           window.H5P.externalDispatcher.on('xAPI', function (event) {{
             try {{
               const verb = event.getVerb();
               if (['completed', 'passed'].includes(verb)) {{
                 console.log('[H5P xAPI Event]', verb);
+              }}
+              if (verb === 'answered') {{
+                hasAnsweredInteraction = true;
               }}
               const isSignificant = ['completed', 'passed', 'answered'].includes(verb);
               setTimeout(function () {{ saveCurrentState(isSignificant); }}, 80);
@@ -2621,26 +2677,13 @@ class LearningModule(models.Model):
                 const maxScore = event.getMaxScore();
                 const rawScore = (score !== undefined && maxScore) ? Math.round((score / maxScore) * 100) : null;
 
-                // 1. Integrasi SCORM RTE (jika dijalankan dalam wrapper player window.parent.API)
-                if (window.parent && window.parent.API) {{
-                  if (['passed', 'completed'].includes(verb)) {{
-                    window.parent.API.LMSSetValue('cmi.core.lesson_status', 'completed');
-                  }}
+                if (['passed', 'completed'].includes(verb)) {{
+                  markH5pCompleted(rawScore, verb);
+                }} else if (window.parent && window.parent.API) {{
                   if (rawScore !== null) {{
                     window.parent.API.LMSSetValue('cmi.core.score.raw', String(rawScore));
                   }}
                   window.parent.API.LMSCommit('');
-                }}
-
-                // 2. PostMessage ke parent window
-                if (window.parent && window.parent !== window) {{
-                  window.parent.postMessage({{
-                    type: 'H5P_COMPLETED',
-                    status: (verb === 'passed' || verb === 'completed') ? 'completed' : 'incomplete',
-                    score: rawScore,
-                    verb: verb,
-                    moduleId: '{self.pk}'
-                  }}, '*');
                 }}
               }}
             }} catch (trackErr) {{
@@ -2759,7 +2802,7 @@ class LearningModule(models.Model):
               localStorage.setItem('h5p_state_' + moduleId, stateStr);
             }} catch (e) {{}}
 
-            const curPercentage = currentState.percentage || 1;
+            const curPercentage = hasCompletedDispatched ? 100 : (currentState.percentage || 1);
 
             // B. Simpan ke SCORM RTE (cmi.suspend_data)
             if (window.parent && window.parent.API && typeof window.parent.API.LMSSetValue === 'function') {{
@@ -2809,8 +2852,17 @@ class LearningModule(models.Model):
               innerH5P._listenerAttached = true;
               innerH5P.externalDispatcher.on('xAPI', function (e) {{
                 const verb = e && typeof e.getVerb === 'function' ? e.getVerb() : '';
+                if (verb === 'answered') {{
+                  hasAnsweredInteraction = true;
+                }}
                 const isSignificant = ['completed', 'passed', 'answered'].includes(verb);
                 setTimeout(function () {{ saveCurrentState(isSignificant); }}, 80);
+                if (['completed', 'passed'].includes(verb)) {{
+                  const sc = typeof e.getScore === 'function' ? e.getScore() : undefined;
+                  const ms = typeof e.getMaxScore === 'function' ? e.getMaxScore() : undefined;
+                  const rs = (sc !== undefined && ms) ? Math.round((sc / ms) * 100) : null;
+                  markH5pCompleted(rs, verb);
+                }}
               }});
             }}
 
@@ -2820,7 +2872,21 @@ class LearningModule(models.Model):
                 v._listenerAttached = true;
                 v.addEventListener('pause', function () {{ saveCurrentState(true); }});
                 v.addEventListener('seeked', function () {{ saveCurrentState(true); }});
-                v.addEventListener('ended', function () {{ saveCurrentState(true); }});
+                v.addEventListener('ended', function () {{
+                  saveCurrentState(true);
+                  const info = getH5pScoreInfo();
+                  if (info.maxScore === 0) {{
+                    markH5pCompleted(null, 'ended');
+                  }} else if (hasAnsweredInteraction || info.score > 0) {{
+                    const finalPct = Math.round((info.score / info.maxScore) * 100);
+                    markH5pCompleted(finalPct, 'ended');
+                  }} else if (window.parent && window.parent !== window) {{
+                    window.parent.postMessage({{
+                      type: 'H5P_NEEDS_INTERACTION',
+                      moduleId: '{self.pk}'
+                    }}, '*');
+                  }}
+                }});
               }}
             }});
           }} catch (e) {{}}

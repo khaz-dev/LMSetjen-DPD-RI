@@ -361,7 +361,9 @@ class SCORMTrackingAPIView(APIView):
             norm_status = str(lesson_status).lower()
             valid_statuses = dict(api_models.UserProgress.LESSON_STATUS_CHOICES)
             if norm_status in valid_statuses:
-                progress.lesson_status = norm_status
+                # Jangan downgrade status completed/passed kembali ke incomplete melalui tracking biasa (gunakan endpoint /reset/)
+                if not (previously_completed and norm_status not in ['passed', 'completed']):
+                    progress.lesson_status = norm_status
                 if norm_status in ['passed', 'completed']:
                     is_completed_now = True
                     is_newly_completed = not previously_completed
