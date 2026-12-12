@@ -82,6 +82,7 @@ const VideoPlayerUnggah = forwardRef(({
         setAllowVideoAccess(variantItem?.is_completed || false);
 
         // Reset/sync playback time and duration for new variantItem
+        setProgressPercentage(0);
         const itemDur = parseTimeToSeconds(variantItem?.duration) || parseTimeToSeconds(variantItem?.content_duration) || 0;
         if (itemDur > 0) {
             setDuration(itemDur);
@@ -680,7 +681,7 @@ const VideoPlayerUnggah = forwardRef(({
                                 {isFullscreen && curriculumNav && (
                                     <LessonNavigationButtons
                                         curriculumNav={curriculumNav}
-                                        isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                                        isCurrentCompleted={Boolean(variantItem?.is_completed || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
                                         compact={true}
                                         dark={false}
                                     />
@@ -791,7 +792,14 @@ const VideoPlayerUnggah = forwardRef(({
                                     setProgressPercentage(Math.round(percentage));
                                     
                                     // ✨ PHASE 13.2: Auto-unlock Full Mode at 95%+ progress and stop tracking
-                                    if (percentage >= 95 && !progressStoppedRef.current) {
+                                    if (
+                                        videoRef.current.readyState >= 1 &&
+                                        effectiveDur > 0 &&
+                                        curTime > 0 &&
+                                        !videoRef.current.seeking &&
+                                        percentage >= 95 &&
+                                        !progressStoppedRef.current
+                                    ) {
                                         console.log('[VideoPlayerUnggah] 🎓 PHASE 13.2: Progress reached 95%+ - switching to FULL MODE and stopping progress tracking', {
                                             percentage: percentage.toFixed(2),
                                             currentTime: curTime.toFixed(2),
@@ -904,7 +912,7 @@ const VideoPlayerUnggah = forwardRef(({
                 style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
             >
                 <div className="text-muted d-flex align-items-center gap-1">
-                    {Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted) ? (
+                    {Boolean(variantItem?.is_completed || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted) ? (
                         <>
                             <i className="fas fa-check-circle text-success"></i>
                             <span>Video pembelajaran ini telah selesai. Anda dapat melanjutkan ke materi berikutnya.</span>
@@ -925,7 +933,7 @@ const VideoPlayerUnggah = forwardRef(({
                     />
                     <LessonNavigationButtons
                         curriculumNav={curriculumNav}
-                        isCurrentCompleted={Boolean(allowVideoAccess || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
+                        isCurrentCompleted={Boolean(variantItem?.is_completed || isLessonActuallyCompleted() || curriculumNav?.isCurrentCompleted)}
                         compact={true}
                     />
                 </div>

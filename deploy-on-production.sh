@@ -355,6 +355,9 @@ check_prerequisites() {
     sync_environment_file
     load_environment
     print_verbose "✓ Environment file loaded"
+
+    mkdir -p "$BACKUP_DIR"
+    chown 1000:1000 "$BACKUP_DIR" 2>/dev/null || chmod 775 "$BACKUP_DIR" 2>/dev/null || true
     
     print_success "All prerequisites met"
 }
@@ -363,8 +366,10 @@ backup_database() {
     print_step "Backing up production database"
     
     mkdir -p "$BACKUP_DIR"
+    chown 1000:1000 "$BACKUP_DIR" 2>/dev/null || chmod 775 "$BACKUP_DIR" 2>/dev/null || true
     
     if run_compose exec -T backend env PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$DB_BACKUP_FILE" 2>/dev/null; then
+        chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
         print_success "Database backed up to: $DB_BACKUP_FILE"
         print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
         return 0
@@ -378,6 +383,7 @@ backup_application() {
     print_step "Backing up application files"
     
     mkdir -p "$BACKUP_DIR"
+    chown 1000:1000 "$BACKUP_DIR" 2>/dev/null || chmod 775 "$BACKUP_DIR" 2>/dev/null || true
     
     if tar -czf "${APP_BACKUP_DIR}.tar.gz" \
         --exclude='.git' \
@@ -387,6 +393,7 @@ backup_application() {
         --exclude='__pycache__' \
         --exclude='staticfiles' \
         -C "$(dirname "$PROJECT_PATH")" "$(basename "$PROJECT_PATH")" 2>/dev/null; then
+        chown 1000:1000 "${APP_BACKUP_DIR}.tar.gz" 2>/dev/null || chmod 664 "${APP_BACKUP_DIR}.tar.gz" 2>/dev/null || true
         print_success "Application backed up to: ${APP_BACKUP_DIR}.tar.gz"
         print_verbose "Backup size: $(du -h "${APP_BACKUP_DIR}.tar.gz" | cut -f1)"
         return 0

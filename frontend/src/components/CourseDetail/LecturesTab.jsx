@@ -1094,6 +1094,13 @@ const LecturesTab = ({
 
                 // Show appropriate notification based on the action performed
                 if (isAlreadyCompleted && !isAutoComplete) {
+                    try {
+                        const studentId = UserData()?.user_id || 'guest';
+                        localStorage.removeItem(`doc_reading_time_${studentId}_${variantItemId}`);
+                    } catch (e) { }
+                    window.dispatchEvent(new CustomEvent('lessonUncompleted', {
+                        detail: { variantItemId }
+                    }));
                     Toast().fire({
                         icon: "info",
                         title: "Pelajaran Tidak Ditandai!",

@@ -13,3 +13,4 @@ from .system_version_views import *
 from .mantatype_views import *
 from .forum import *
 from .open_assignment import *
+from .backup_views import *

@@ -26,7 +26,10 @@ function CertificateTab({
     allGamesCompleted = true,
     hasGames = false,
     regenerateTrigger = 0,
-    onTemplateConfigLoaded = null
+    onTemplateConfigLoaded = null,
+    autoOpenEvaluation = false,
+    onEvaluationModalOpened = null,
+    onEvaluationSubmitted = null
 }) {
     const [certificate, setCertificate] = useState(null);
     const [isEligible, setIsEligible] = useState(false);
@@ -305,6 +308,17 @@ function CertificateTab({
     };
 
     const { allLessonsCompleted, allQuizzesPassed, hasPrePostTest, postTestCompleted, hasEvaluationCompleted, canFillEvaluation, isFullyComplete } = getCompletionStatus();
+
+    useEffect(() => {
+        if (autoOpenEvaluation && !loading && eligibilityData) {
+            if (!hasEvaluationCompleted && canFillEvaluation) {
+                setShowEvaluationModal(true);
+            }
+            if (onEvaluationModalOpened) {
+                onEvaluationModalOpened();
+            }
+        }
+    }, [autoOpenEvaluation, loading, eligibilityData, hasEvaluationCompleted, canFillEvaluation, onEvaluationModalOpened]);
 
     return (
         <div className={isInline ? "certificate-inline-wrapper" : "tab-pane fade"} id={isInline ? undefined : "certificate"} role={isInline ? undefined : "tabpanel"}>
@@ -731,6 +745,9 @@ function CertificateTab({
                     courseTitle={course?.course?.title || course?.title}
                     onSubmitted={() => {
                         checkEligibility();
+                        if (onEvaluationSubmitted) {
+                            onEvaluationSubmitted();
+                        }
                     }}
                 />
 

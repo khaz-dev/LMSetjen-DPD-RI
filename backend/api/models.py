@@ -3320,6 +3320,39 @@ class EnrolledCourse(models.Model):
                     return False
         return True
 
+    def can_attempt_post_test(self):
+        """
+        Check if student can attempt Post-Test.
+        If Post-Test is embedded in curriculum (VariantItem with item_type='post_test'),
+        only items preceding it in the curriculum are required.
+        Otherwise (standalone Post-Test at the end), all lessons, quizzes, and games are required.
+        Returns (can_take: bool, lock_reason: str | None).
+        """
+        course_items = list(VariantItem.objects.filter(variant__course=self.course).order_by('variant__order', 'variant__date', 'order', 'date', 'id'))
+        post_test_idx = next((i for i, it in enumerate(course_items) if it.item_type == 'post_test'), -1)
+
+        if post_test_idx != -1:
+            for prev_item in course_items[:post_test_idx]:
+                if prev_item.item_type == 'pre_test':
+                    if not self.has_completed_pre_test():
+                        return False, "Selesaikan Pre-test diagnostik terlebih dahulu untuk membuka Post-test."
+                elif prev_item.item_type == 'quiz' or prev_item.quiz_id:
+                    target_quiz_id = prev_item.quiz_id or (prev_item.quiz.id if prev_item.quiz else None)
+                    if target_quiz_id and not QuizAttempt.objects.filter(user=self.user, quiz_id=target_quiz_id, is_passed=True).exists():
+                        return False, f"Selesaikan dan luluskan kuis \"{prev_item.title}\" terlebih dahulu untuk membuka Post-test."
+                else:
+                    if not CompletedLesson.objects.filter(user=self.user, course=self.course, variant_item=prev_item).exists():
+                        return False, f"Selesaikan materi \"{prev_item.title}\" sebelum Post-test terlebih dahulu untuk membukanya."
+            return True, None
+
+        if not self.are_all_games_completed():
+            return False, "Selesaikan seluruh mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test."
+        if not self.are_all_lessons_completed():
+            return False, "Selesaikan seluruh materi kurikulum kursus terlebih dahulu untuk membuka Post-test."
+        if not self.are_all_quizzes_passed():
+            return False, "Selesaikan dan luluskan semua kuis materi terlebih dahulu untuk membuka Post-test."
+        return True, None
+
     def check_integrity_status(self):
         """
         Evaluasi integritas pengerjaan kuis/ujian dan durasi ketuntasan kursus.

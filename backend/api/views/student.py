@@ -292,7 +292,7 @@ class StudentCourseCompletedCreateAPIView(generics.CreateAPIView):
 
             # Check sequential progression: previous items in curriculum must be completed
             pre_post_quiz = api_models.Quiz.objects.filter(course=course, quiz_type='pre_post_test', is_active=True).first()
-            course_items = list(api_models.VariantItem.objects.filter(variant__course=course).order_by('variant__id', 'id'))
+            course_items = list(api_models.VariantItem.objects.filter(variant__course=course).order_by('variant__order', 'variant__date', 'order', 'date', 'id'))
             try:
                 curr_idx = next(i for i, item in enumerate(course_items) if item.variant_item_id == variant_item.variant_item_id)
                 if curr_idx > 0:
@@ -2289,10 +2289,14 @@ class StudentQuizListAPIView(generics.ListAPIView):
                     post_test_score = float(post_att.score)
 
             enrollment = api_models.EnrolledCourse.objects.filter(user=user, course=course).first() if course else None
-            all_lessons_completed = enrollment.are_all_lessons_completed() if (enrollment and hasattr(enrollment, 'are_all_lessons_completed')) else (enrollment.completed_lesson().values('variant_item').distinct().count() >= enrollment.lectures().count() if enrollment else False)
-            all_regular_quizzes_passed = enrollment.are_all_quizzes_passed() if enrollment else False
-            all_games_completed = enrollment.are_all_games_completed() if enrollment else True
-            can_take_post_test = all_lessons_completed and all_regular_quizzes_passed and all_games_completed
+            if enrollment and hasattr(enrollment, 'can_attempt_post_test'):
+                can_take_post_test, post_test_lock_reason = enrollment.can_attempt_post_test()
+            else:
+                all_lessons_completed = enrollment.are_all_lessons_completed() if (enrollment and hasattr(enrollment, 'are_all_lessons_completed')) else (enrollment.completed_lesson().values('variant_item').distinct().count() >= enrollment.lectures().count() if enrollment else False)
+                all_regular_quizzes_passed = enrollment.are_all_quizzes_passed() if enrollment else False
+                all_games_completed = enrollment.are_all_games_completed() if enrollment else True
+                can_take_post_test = bool(enrollment and all_lessons_completed and all_regular_quizzes_passed and all_games_completed)
+                post_test_lock_reason = None if can_take_post_test else "Selesaikan seluruh materi kurikulum, kuis, dan gamifikasi kursus terlebih dahulu untuk membuka Post-test"
 
             prev_regular_passed = True
 
@@ -2394,14 +2398,7 @@ class StudentQuizListAPIView(generics.ListAPIView):
                             quiz_data['can_attempt'] = True
                         else:
                             quiz_data['is_locked'] = True
-                            if not all_games_completed:
-                                quiz_data['lock_reason'] = "Selesaikan seluruh mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test"
-                            elif not all_lessons_completed:
-                                quiz_data['lock_reason'] = "Selesaikan seluruh materi kurikulum kursus terlebih dahulu untuk membuka Post-test"
-                            elif not all_regular_quizzes_passed:
-                                quiz_data['lock_reason'] = "Selesaikan dan luluskan semua kuis materi terlebih dahulu untuk membuka Post-test"
-                            else:
-                                quiz_data['lock_reason'] = "Selesaikan seluruh materi kurikulum, kuis, dan gamifikasi kursus terlebih dahulu untuk membuka Post-test"
+                            quiz_data['lock_reason'] = post_test_lock_reason or "Selesaikan seluruh materi kurikulum, kuis, dan gamifikasi kursus terlebih dahulu untuk membuka Post-test"
                             quiz_data['can_attempt'] = False
                     else:
                         quiz_data['current_mode'] = 'completed'
@@ -2486,10 +2483,14 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                     has_post = bool(post_att)
 
                     enrollment = api_models.EnrolledCourse.objects.filter(user=user, course=quiz.course).first()
-                    all_lessons_completed = enrollment.are_all_lessons_completed() if (enrollment and hasattr(enrollment, 'are_all_lessons_completed')) else (enrollment.completed_lesson().values('variant_item').distinct().count() >= enrollment.lectures().count() if enrollment else False)
-                    all_regular_quizzes_passed = enrollment.are_all_quizzes_passed() if enrollment else False
-                    all_games_completed = enrollment.are_all_games_completed() if enrollment else True
-                    can_take_post = bool(enrollment and all_lessons_completed and all_regular_quizzes_passed and all_games_completed)
+                    if enrollment and hasattr(enrollment, 'can_attempt_post_test'):
+                        can_take_post, post_lock_reason = enrollment.can_attempt_post_test()
+                    else:
+                        all_lessons_completed = enrollment.are_all_lessons_completed() if (enrollment and hasattr(enrollment, 'are_all_lessons_completed')) else (enrollment.completed_lesson().values('variant_item').distinct().count() >= enrollment.lectures().count() if enrollment else False)
+                        all_regular_quizzes_passed = enrollment.are_all_quizzes_passed() if enrollment else False
+                        all_games_completed = enrollment.are_all_games_completed() if enrollment else True
+                        can_take_post = bool(enrollment and all_lessons_completed and all_regular_quizzes_passed and all_games_completed)
+                        post_lock_reason = None if can_take_post else "Selesaikan seluruh materi kurikulum, kuis, dan gamifikasi kursus terlebih dahulu untuk membuka Post-test"
 
                     quiz_data['has_pre_test'] = has_pre
                     quiz_data['has_post_test'] = has_post
@@ -2510,16 +2511,7 @@ class StudentQuizDetailAPIView(generics.RetrieveAPIView):
                         quiz_data['can_attempt'] = can_take_post
                         quiz_data['today_attempts'] = 0
                         quiz_data['is_locked'] = not can_take_post
-                        if can_take_post:
-                            quiz_data['lock_reason'] = None
-                        elif not all_games_completed:
-                            quiz_data['lock_reason'] = "Selesaikan seluruh mini-game pada tab Gamifikasi terlebih dahulu untuk membuka Post-test"
-                        elif not all_lessons_completed:
-                            quiz_data['lock_reason'] = "Selesaikan seluruh materi kurikulum kursus terlebih dahulu untuk membuka Post-test"
-                        elif not all_regular_quizzes_passed:
-                            quiz_data['lock_reason'] = "Selesaikan dan luluskan semua kuis materi terlebih dahulu untuk membuka Post-test"
-                        else:
-                            quiz_data['lock_reason'] = "Selesaikan seluruh materi kurikulum, kuis, dan gamifikasi kursus terlebih dahulu untuk membuka Post-test"
+                        quiz_data['lock_reason'] = None if can_take_post else post_lock_reason
                         quiz_data['is_passed'] = False
                     else:
                         quiz_data['current_mode'] = 'completed'
@@ -2737,24 +2729,14 @@ class StudentQuizSubmitAPIView(generics.CreateAPIView):
                     final_attempt_type = 'quiz'
                     is_pre_test = False
 
-                # Check prerequisites for post-test (lessons + quizzes + gamification)
+                # Check prerequisites for post-test (embedded: preceding items only; standalone: full course)
                 if final_attempt_type == 'post_test':
                     enrollment = api_models.EnrolledCourse.objects.filter(user=user, course=quiz.course).first()
-                    if enrollment:
-                        if not enrollment.are_all_games_completed():
+                    if enrollment and hasattr(enrollment, 'can_attempt_post_test'):
+                        can_take, lock_reason = enrollment.can_attempt_post_test()
+                        if not can_take:
                             return Response(
-                                {"error": "Post-test terkunci. Anda harus menyelesaikan seluruh tantangan mini-game pada tab Gamifikasi terlebih dahulu."},
-                                status=status.HTTP_403_FORBIDDEN
-                            )
-                        lessons_done = enrollment.are_all_lessons_completed() if hasattr(enrollment, 'are_all_lessons_completed') else enrollment.is_course_completed()
-                        if not lessons_done:
-                            return Response(
-                                {"error": "Post-test terkunci. Anda harus menyelesaikan seluruh materi kurikulum terlebih dahulu."},
-                                status=status.HTTP_403_FORBIDDEN
-                            )
-                        if not enrollment.are_all_quizzes_passed():
-                            return Response(
-                                {"error": "Post-test terkunci. Anda harus menyelesaikan dan lulus seluruh kuis materi terlebih dahulu."},
+                                {"error": f"Post-test terkunci. {lock_reason}"},
                                 status=status.HTTP_403_FORBIDDEN
                             )
 

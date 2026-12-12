@@ -480,6 +480,8 @@ function CourseDetail() {
     const autoNextTimerRef = useRef(null);
     const lastTriggeredAutoNextRef = useRef(null);
     const shouldRestoreFullscreenRef = useRef(false);
+    const [autoOpenEvaluationModal, setAutoOpenEvaluationModal] = useState(false);
+    const [evaluationSubmittedLocal, setEvaluationSubmittedLocal] = useState(false);
 
     // ✨ Intelligent Auto-Focus & Auto-Resume State (6-tier priority on page load/refresh)
     const [certificateCheckCompleted, setCertificateCheckCompleted] = useState(false);
@@ -534,6 +536,8 @@ function CourseDetail() {
 
     const hasCompletedPosttest = hasPrePostTest ? Boolean(prePostQuiz.has_post_test) : true;
 
+    const hasCompletedEvaluation = Boolean(evaluationSubmittedLocal || course?.has_evaluation_completed);
+
     const pretestRequired = hasPrePostTest;
 
 
@@ -541,7 +545,7 @@ function CourseDetail() {
     const allLessonsCompleted = (() => {
         const totalLessons = course?.curriculum?.reduce((total, section) => {
             const items = section.variant_items || section.items || [];
-            const actualLessonItems = items.filter(it => it.item_type !== 'quiz' && !it.quiz_id && !it.quiz);
+            const actualLessonItems = items.filter(it => it.item_type !== 'quiz' && it.item_type !== 'pre_test' && it.item_type !== 'post_test' && !it.quiz_id && !it.quiz);
             return total + actualLessonItems.length;
         }, 0) || (course?.lectures?.length || 0);
 
@@ -2340,6 +2344,7 @@ function CourseDetail() {
             ensurePlayerVisible();
             setShowQuizResult(false);
             setSelectedQuiz(null);
+            setSeekPosition(0);
             setVariantItem(lesson);
 
             // ✨ PHASE 16: FIX - Set autoplay sesuai parameter (true jika dari auto-next)
@@ -2358,7 +2363,7 @@ function CourseDetail() {
         // Jika sudah di document.documentElement, fullscreen tetap aktif secara seamless tanpa requestFullscreen ulang.
         const currentFsEl = document.fullscreenElement || document.webkitFullscreenElement;
         const wasInFullscreen = Boolean(currentFsEl);
-        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameFullscreenPlayerContainer(currentFsEl, lesson)) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = videoPlayerContainerRef.current || document.documentElement;
             if (
@@ -2897,13 +2902,9 @@ function CourseDetail() {
 
 
 
-        // ✨ PHASE 39.2: FIX - Don't clear seekPosition immediately
-
-        // This caused double video loads (seekPosition null, then seekPosition actual)
-
-        // Instead, let seekPosition update only when API returns
-
-        // If API has no saved progress, seekPosition will be set to 0
+        // Reset seekPosition segera agar video baru tidak mewarisi posisi video sebelumnya
+        // saat API progress masih dimuat.
+        setSeekPosition(0);
 
         console.log('[CourseDetail] 🎬 Fetching progress for new lesson: ' + variantItem?.variant_item_id);
 
@@ -4624,7 +4625,7 @@ function CourseDetail() {
     // =========================================================================
 
     // Temukan item berikutnya di urutan kurikulum (lessons, quizzes, pre-test, post-test)
-    const findNextCurriculumItem = useCallback((currentVariantItemId = null, currentQuizId = null, isCurrentPreTest = false) => {
+    const findNextCurriculumItem = useCallback((currentVariantItemId = null, currentQuizId = null, isCurrentPreTest = false, isCurrentPostTest = false) => {
         const flatItems = [];
         if (course?.curriculum && Array.isArray(course.curriculum)) {
             course.curriculum.forEach((sec, sIdx) => {
@@ -4651,6 +4652,24 @@ function CourseDetail() {
             });
         }
 
+        const buildCompletionTarget = () => {
+            if (!hasCompletedEvaluation) {
+                return {
+                    isKirkpatrickEvaluation: true,
+                    isCertificate: true,
+                    title: "Evaluasi Pelatihan (Kirkpatrick Level 1)",
+                    sectionTitle: "Prasyarat Wajib Sebelum Penerbitan Sertifikat",
+                    file_type: "evaluation"
+                };
+            }
+            return {
+                isCertificate: true,
+                title: "Penerbitan Sertifikat Kelulusan Resmi",
+                sectionTitle: "Sertifikat Kelulusan & Ulasan Kursus",
+                file_type: "certificate"
+            };
+        };
+
         // KASUS 1: Jika yang selesai adalah PRE-TEST -> Arahkan ke item berikutnya di kurikulum
         if (isCurrentPreTest) {
             const preTestIndex = flatItems.findIndex(it => it.isPreTest);
@@ -4663,6 +4682,25 @@ function CourseDetail() {
             return null;
         }
 
+        // KASUS 1B: Jika yang selesai adalah POST-TEST -> Cek apakah masih ada materi setelah Post-Test
+        if (isCurrentPostTest) {
+            const postTestIndex = flatItems.findIndex(it => it.isPostTest);
+            if (postTestIndex !== -1 && postTestIndex < flatItems.length - 1) {
+                return flatItems[postTestIndex + 1];
+            }
+            if (hasCourseGames && !allGamesCompleted) {
+                const nextGame = courseGames.find(g => !(g.user_is_passed || (g.user_attempts_count || 0) > 0 || (Array.isArray(g.attempts) && g.attempts.length > 0))) || courseGames[0];
+                return {
+                    isGamification: true,
+                    game: nextGame,
+                    title: nextGame?.title ? `Mini-Game: ${nextGame.title}` : "Tantangan Gamifikasi Materi",
+                    sectionTitle: "Gamifikasi Pembelajaran",
+                    file_type: "game"
+                };
+            }
+            return buildCompletionTarget();
+        }
+
         if (flatItems.length === 0) return null;
 
         let currentIndex = -1;
@@ -4670,7 +4708,7 @@ function CourseDetail() {
         const currentQIdStr = currentQuizId ? String(currentQuizId) : null;
 
         currentIndex = flatItems.findIndex(it => {
-            if (currentQIdStr && it.isQuiz) {
+            if (currentQIdStr && it.isQuiz && !it.isPreTest && !it.isPostTest) {
                 return String(it.quiz_id) === currentQIdStr;
             }
             if (currentVIdStr) {
@@ -4684,7 +4722,7 @@ function CourseDetail() {
             return flatItems[currentIndex + 1];
         }
 
-        // KASUS 3: Berada di MATERI TERAKHIR kurikulum -> Arahkan ke Gamifikasi atau Post-Test Evaluasi Akhir!
+        // KASUS 3: Berada di MATERI TERAKHIR kurikulum -> Arahkan ke Gamifikasi, Post-Test, Evaluasi Kirkpatrick, atau Sertifikat
         if (currentIndex === flatItems.length - 1) {
             // Jika ada mini-game yang belum selesai, arahkan ke Gamifikasi terlebih dahulu
             if (hasCourseGames && !allGamesCompleted) {
@@ -4709,10 +4747,13 @@ function CourseDetail() {
                     raw: { ...prePostQuiz, current_mode: 'post_test' }
                 };
             }
+            if (!hasPrePostTest || hasCompletedPosttest) {
+                return buildCompletionTarget();
+            }
         }
 
         return null;
-    }, [course, hasPrePostTest, hasCompletedPosttest, prePostQuiz, hasCourseGames, allGamesCompleted, courseGames]);
+    }, [course, hasPrePostTest, hasCompletedPosttest, hasCompletedEvaluation, prePostQuiz, hasCourseGames, allGamesCompleted, courseGames]);
 
     // Batalkan countdown auto-next (siswa memilih tetap di materi saat ini)
     const cancelAutoNext = useCallback(() => {
@@ -4746,7 +4787,7 @@ function CourseDetail() {
 
         const isTargetQuiz = Boolean(itemToPlay.isQuiz || itemToPlay.quiz_id || itemToPlay.isPostTest);
         const isTargetGame = Boolean(itemToPlay.isGamification);
-        const isTargetCert = Boolean(itemToPlay.isCertificate);
+        const isTargetCert = Boolean(itemToPlay.isCertificate || itemToPlay.isKirkpatrickEvaluation);
         const wasInFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
         const isAlreadyInQuizFullscreen = Boolean(wasInFullscreen && inlineQuizContainerRef.current && (
             document.fullscreenElement === inlineQuizContainerRef.current ||
@@ -4771,11 +4812,14 @@ function CourseDetail() {
                 return;
             }
 
-            // 3. Jika lanjut ke Sertifikat Kelulusan
-            if (itemToPlay.isCertificate) {
+            // 3. Jika lanjut ke Evaluasi Kirkpatrick Level 1 atau Sertifikat Kelulusan
+            if (itemToPlay.isCertificate || itemToPlay.isKirkpatrickEvaluation) {
                 setShowQuizResult(false);
                 setSelectedQuiz(null);
                 setActiveTab('certificate');
+                if (itemToPlay.isKirkpatrickEvaluation) {
+                    setAutoOpenEvaluationModal(true);
+                }
                 return;
             }
 
@@ -4824,7 +4868,7 @@ function CourseDetail() {
             )
         );
 
-        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameLessonPlayer) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
                 ? videoPlayerContainerRef.current
@@ -4869,6 +4913,15 @@ function CourseDetail() {
         ));
 
         const executeTransition = () => {
+            if (itemToPlay.isCertificate || itemToPlay.isKirkpatrickEvaluation) {
+                setShowQuizResult(false);
+                setSelectedQuiz(null);
+                setActiveTab('certificate');
+                if (itemToPlay.isKirkpatrickEvaluation) {
+                    setAutoOpenEvaluationModal(true);
+                }
+                return;
+            }
             if (itemToPlay.isGamification) {
                 setShowQuizResult(false);
                 setSelectedQuiz(null);
@@ -4922,7 +4975,7 @@ function CourseDetail() {
             )
         );
 
-        if (wasInFullscreen && currentFsEl !== document.documentElement && !isSameLessonPlayer) {
+        if (wasInFullscreen && currentFsEl !== document.documentElement) {
             shouldRestoreFullscreenRef.current = true;
             const bridgeTarget = (!isTargetQuiz && !isTargetGame && videoPlayerContainerRef.current)
                 ? videoPlayerContainerRef.current
@@ -5056,6 +5109,21 @@ function CourseDetail() {
                 file_type: "quiz",
                 raw: { ...prePostQuiz, current_mode: 'post_test' }
             };
+        } else if (!nextItem && currentIndex === flattenedCurriculumItems.length - 1 && (!hasPrePostTest || hasCompletedPosttest) && (!hasCourseGames || allGamesCompleted)) {
+            nextItem = !hasCompletedEvaluation
+                ? {
+                    isKirkpatrickEvaluation: true,
+                    isCertificate: true,
+                    title: "Evaluasi Pelatihan (Kirkpatrick Level 1)",
+                    sectionTitle: "Prasyarat Wajib Sebelum Penerbitan Sertifikat",
+                    file_type: "evaluation"
+                }
+                : {
+                    isCertificate: true,
+                    title: "Penerbitan Sertifikat Kelulusan Resmi",
+                    sectionTitle: "Sertifikat Kelulusan & Ulasan Kursus",
+                    file_type: "certificate"
+                };
         }
         const isCurrentCompleted = Boolean(forceCompleted || isItemDone(flattenedCurriculumItems[currentIndex]));
 
@@ -5092,7 +5160,7 @@ function CourseDetail() {
             onNext: nextItem && !isNextLocked ? () => handleNavigateCurriculumItem(nextItem) : null,
             isCurrentCompleted,
         };
-    }, [flattenedCurriculumItems, hasCompletedPretest, hasCompletedPosttest, quizzes, course?.completed_lesson, locallyCompletedIds, hasCourseGames, courseGames, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
+    }, [flattenedCurriculumItems, hasCompletedPretest, hasCompletedPosttest, hasCompletedEvaluation, quizzes, course?.completed_lesson, locallyCompletedIds, hasCourseGames, allGamesCompleted, courseGames, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
 
     // Data navigasi kurikulum untuk Gamifikasi aktif
     const gameCurriculumNav = useMemo(() => {
@@ -5120,9 +5188,11 @@ function CourseDetail() {
                 game: courseGames[currentGameIdx + 1],
                 title: courseGames[currentGameIdx + 1]?.title || "Mini-Game Selanjutnya",
             };
-        } else if (embeddedPostTestIdx !== -1) {
+        } else if (embeddedPostTestIdx !== -1 && !hasCompletedPosttest) {
             nextItem = flattenedCurriculumItems[embeddedPostTestIdx];
-        } else if (hasPrePostTest && prePostQuiz) {
+        } else if (embeddedPostTestIdx !== -1 && embeddedPostTestIdx < flattenedCurriculumItems.length - 1 && !allLessonsCompleted) {
+            nextItem = flattenedCurriculumItems[embeddedPostTestIdx + 1];
+        } else if (!isPostTestEmbedded && hasPrePostTest && !hasCompletedPosttest && prePostQuiz) {
             nextItem = {
                 isPostTest: true,
                 isQuiz: true,
@@ -5132,6 +5202,21 @@ function CourseDetail() {
                 file_type: "quiz",
                 raw: { ...prePostQuiz, current_mode: 'post_test' }
             };
+        } else if (allLessonsCompleted && (!hasPrePostTest || hasCompletedPosttest)) {
+            nextItem = !hasCompletedEvaluation
+                ? {
+                    isKirkpatrickEvaluation: true,
+                    isCertificate: true,
+                    title: "Evaluasi Pelatihan (Kirkpatrick Level 1)",
+                    sectionTitle: "Prasyarat Wajib Sebelum Penerbitan Sertifikat",
+                    file_type: "evaluation"
+                }
+                : {
+                    isCertificate: true,
+                    title: "Penerbitan Sertifikat Kelulusan Resmi",
+                    sectionTitle: "Sertifikat Kelulusan & Ulasan Kursus",
+                    file_type: "certificate"
+                };
         }
 
         const currentGame = courseGames[currentGameIdx] || selectedGame;
@@ -5152,7 +5237,7 @@ function CourseDetail() {
             onNext: nextItem && !isNextLocked ? () => handleNavigateCurriculumItem(nextItem) : null,
             isCurrentCompleted,
         };
-    }, [selectedGame, courseGames, flattenedCurriculumItems, isPostTestEmbedded, hasPrePostTest, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
+    }, [selectedGame, courseGames, flattenedCurriculumItems, isPostTestEmbedded, hasPrePostTest, hasCompletedPosttest, allLessonsCompleted, hasCompletedEvaluation, prePostQuiz, canTakePostTest, postTestLockReason, handleNavigateCurriculumItem]);
 
     // Data navigasi kurikulum untuk player materi aktif
     const currentCurriculumNav = useMemo(() => {
@@ -5188,7 +5273,7 @@ function CourseDetail() {
         });
 
         const justCompletedInResult = Boolean(
-            (showQuizResult && quizResult && (quizResult.passed || isPre)) ||
+            (showQuizResult && quizResult && (quizResult.passed || isPre || isPost)) ||
             (isPre && selectedQuiz.has_pre_test) ||
             (isPost && selectedQuiz.has_post_test)
         );
@@ -5277,15 +5362,13 @@ function CourseDetail() {
         startAutoNextCountdown("Pre-Test Diagnostik Wajib", nextItem, 'pre_test');
     }, [findNextCurriculumItem, startAutoNextCountdown]);
 
-    // Pemicu auto-next dari Post-Test ke Sertifikat
+    // Pemicu auto-next dari Post-Test: lanjut ke materi berikutnya jika ada, atau ke Evaluasi Kirkpatrick Level 1 / Sertifikat
     const triggerAutoNextForPostTest = useCallback(() => {
-        startAutoNextCountdown("Post-Test Evaluasi Akhir", {
-            isCertificate: true,
-            title: "Penerbitan Sertifikat Kelulusan Resmi",
-            sectionTitle: "Sertifikat Kelulusan & Ulasan Kursus",
-            file_type: "certificate"
-        }, 'post_test');
-    }, [startAutoNextCountdown]);
+        const nextItem = findNextCurriculumItem(null, prePostQuiz?.quiz_id || null, false, true);
+        if (!nextItem) return;
+        const promptType = nextItem.isKirkpatrickEvaluation ? 'evaluation' : (nextItem.isCertificate ? 'certificate' : 'post_test');
+        startAutoNextCountdown("Post-Test Evaluasi", nextItem, promptType);
+    }, [findNextCurriculumItem, prePostQuiz, startAutoNextCountdown]);
 
     // Pemicu auto-next untuk materi pelajaran yang baru selesai
     const triggerAutoNextForLesson = useCallback((variantItemId) => {
@@ -5354,12 +5437,22 @@ function CourseDetail() {
             }
         };
 
+        const handleLessonUncompleted = (e) => {
+            const vId = e.detail?.variantItemId;
+            if (vId) {
+                const idStr = String(vId);
+                setLocallyCompletedIds(prev => prev.filter(id => id !== idStr));
+            }
+        };
+
         window.addEventListener('lessonCompletedSuccess', handleLessonCompletedSuccess);
         window.addEventListener('lessonAnsweredCorrectly', handleLessonAnsweredCorrectly);
+        window.addEventListener('lessonUncompleted', handleLessonUncompleted);
 
         return () => {
             window.removeEventListener('lessonCompletedSuccess', handleLessonCompletedSuccess);
             window.removeEventListener('lessonAnsweredCorrectly', handleLessonAnsweredCorrectly);
+            window.removeEventListener('lessonUncompleted', handleLessonUncompleted);
         };
     }, [triggerAutoNextForLesson]);
 
@@ -5493,10 +5586,13 @@ function CourseDetail() {
             return;
         }
 
-        // 5. PRIORITAS 5: Penerbitan Sertifikat (semua pembelajaran selesai tapi sertifikat belum terbit)
+        // 5. PRIORITAS 5: Evaluasi Kirkpatrick Level 1 / Penerbitan Sertifikat (semua pembelajaran selesai tapi sertifikat belum terbit)
         if (!existingCertificate) {
             console.log('[InitialAutoFocus] Priority 5: Focusing on Certificate tab');
             setActiveTab('certificate');
+            if (!hasCompletedEvaluation) {
+                setAutoOpenEvaluationModal(true);
+            }
             const certTabBtn = document.querySelector('#certificate-tab');
             if (certTabBtn && window.bootstrap?.Tab) {
                 window.bootstrap.Tab.getOrCreateInstance(certTabBtn).show();
@@ -5589,7 +5685,9 @@ function CourseDetail() {
                     {/* Next Item Card */}
                     <div className="auto-next-center-preview">
                         <div className="auto-next-preview-icon">
-                            {autoNextPrompt.nextItem.isCertificate ? (
+                            {autoNextPrompt.nextItem.isKirkpatrickEvaluation ? (
+                                <i className="fas fa-clipboard-list text-primary" style={{ fontSize: '1.4rem' }}></i>
+                            ) : autoNextPrompt.nextItem.isCertificate ? (
                                 <i className="fas fa-award text-teal" style={{ fontSize: '1.4rem' }}></i>
                             ) : autoNextPrompt.nextItem.isGamification ? (
                                 <i className="fas fa-gamepad text-primary" style={{ fontSize: '1.4rem' }}></i>
@@ -5605,7 +5703,7 @@ function CourseDetail() {
                         </div>
                         <div className="auto-next-preview-info text-start">
                             <div className="auto-next-preview-label">
-                                {autoNextPrompt.nextItem.isCertificate ? 'Langkah Selanjutnya' : autoNextPrompt.nextItem.isGamification ? 'Tantangan Gamifikasi' : autoNextPrompt.nextItem.isPostTest ? 'Ujian Kelulusan' : 'Materi Selanjutnya'}
+                                {autoNextPrompt.nextItem.isKirkpatrickEvaluation ? 'Evaluasi Pelatihan (Wajib)' : autoNextPrompt.nextItem.isCertificate ? 'Langkah Selanjutnya' : autoNextPrompt.nextItem.isGamification ? 'Tantangan Gamifikasi' : autoNextPrompt.nextItem.isPostTest ? 'Ujian Kelulusan' : 'Materi Selanjutnya'}
                             </div>
                             <div className="auto-next-preview-title fw-bold" title={autoNextPrompt.nextItem.title}>
                                 {autoNextPrompt.nextItem.title}
@@ -6458,7 +6556,7 @@ function CourseDetail() {
         // 1. Lessons
         const lessonsFromCourse = currCourse?.curriculum?.reduce((total, section) => {
             const items = section.variant_items || section.items || [];
-            const actualLessonItems = items.filter(it => it.item_type !== 'quiz' && !it.quiz_id && !it.quiz);
+            const actualLessonItems = items.filter(it => it.item_type !== 'quiz' && it.item_type !== 'pre_test' && it.item_type !== 'post_test' && !it.quiz_id && !it.quiz);
             return total + actualLessonItems.length;
         }, 0) || (currCourse?.lectures?.length || 0);
 
@@ -12031,27 +12129,45 @@ function CourseDetail() {
                                                                                         </button>
 
                                                                                     ) : isPostTest ? (
-
-                                                                                        <button
-
-                                                                                            className="btn btn-sm btn-teal"
-
-                                                                                            onClick={() => {
-
-                                                                                                handleQuizClose();
-
-                                                                                                setActiveTab('certificate');
-
-                                                                                            }}
-
-                                                                                        >
-
-                                                                                            <i className="fas fa-award me-1"></i>
-
-                                                                                            Lihat & Terbitkan Sertifikat
-
-                                                                                        </button>
-
+                                                                                        quizCurriculumNav?.hasNext && quizCurriculumNav?.nextItem && !quizCurriculumNav.nextItem.isCertificate && !quizCurriculumNav.nextItem.isKirkpatrickEvaluation ? (
+                                                                                            <button
+                                                                                                className="btn btn-sm btn-teal"
+                                                                                                onClick={() => {
+                                                                                                    handleQuizClose();
+                                                                                                    if (quizCurriculumNav.onNext) {
+                                                                                                        quizCurriculumNav.onNext();
+                                                                                                    } else {
+                                                                                                        handleNavigateCurriculumItem(quizCurriculumNav.nextItem);
+                                                                                                    }
+                                                                                                }}
+                                                                                            >
+                                                                                                <i className="fas fa-play me-1"></i>
+                                                                                                Lanjutkan ke Materi Berikutnya
+                                                                                            </button>
+                                                                                        ) : !hasCompletedEvaluation ? (
+                                                                                            <button
+                                                                                                className="btn btn-sm btn-primary"
+                                                                                                onClick={() => {
+                                                                                                    handleQuizClose();
+                                                                                                    setActiveTab('certificate');
+                                                                                                    setAutoOpenEvaluationModal(true);
+                                                                                                }}
+                                                                                            >
+                                                                                                <i className="fas fa-clipboard-list me-1"></i>
+                                                                                                Isi Evaluasi Pelatihan (Kirkpatrick Level 1)
+                                                                                            </button>
+                                                                                        ) : (
+                                                                                            <button
+                                                                                                className="btn btn-sm btn-teal"
+                                                                                                onClick={() => {
+                                                                                                    handleQuizClose();
+                                                                                                    setActiveTab('certificate');
+                                                                                                }}
+                                                                                            >
+                                                                                                <i className="fas fa-award me-1"></i>
+                                                                                                Lihat & Terbitkan Sertifikat
+                                                                                            </button>
+                                                                                        )
                                                                                     ) : (
 
                                                                                         <>
@@ -12313,6 +12429,7 @@ function CourseDetail() {
 
                                                 {variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment' ? (
                                                     <OpenAssignmentPlayer
+                                                        key={variantItem?.variant_item_id || variantItem?.id}
                                                         variantItem={variantItem}
                                                         courseTitle={course?.course?.title}
                                                         onSubmitted={fetchCourseDetail}
@@ -12321,6 +12438,8 @@ function CourseDetail() {
                                                 ) : variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
 
                                                     <ScormPlayer
+
+                                                        key={variantItem?.variant_item_id || variantItem?.id}
 
                                                         variantItem={variantItem}
 
@@ -12345,6 +12464,8 @@ function CourseDetail() {
                                                 ) : (
 
                                                     <VideoPlayer
+
+                                                        key={variantItem?.variant_item_id || variantItem?.id}
 
                                                         ref={videoPlayerRef}
 
@@ -12803,6 +12924,12 @@ function CourseDetail() {
                                                                 hasGames={hasCourseGames}
                                                                 regenerateTrigger={certRegenerateTrigger}
                                                                 onTemplateConfigLoaded={setCertTemplateConfig}
+                                                                autoOpenEvaluation={autoOpenEvaluationModal}
+                                                                onEvaluationModalOpened={() => setAutoOpenEvaluationModal(false)}
+                                                                onEvaluationSubmitted={() => {
+                                                                    setEvaluationSubmittedLocal(true);
+                                                                    fetchCourseDetail(true);
+                                                                }}
                                                             />
 
                                                         </div>

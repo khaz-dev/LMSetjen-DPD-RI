@@ -120,6 +120,8 @@ const NonVideoMediaViewer = forwardRef(({
     const isWordDoc = !isYouTube && !isGDrive && resolvedMediaType === 'document';
     const isImage = !isYouTube && !isGDrive && resolvedMediaType === 'image';
     const isExternalLink = !isYouTube && !isGDrive && resolvedMediaType === 'webpage';
+    // Semua materi non-audio yang diselesaikan manual wajib melewati timer pembelajaran
+    const hasReadingTimer = !isAudio;
 
     const studentId = UserData()?.user_id || 'guest';
     const currentVId = String(variantItem?.variant_item_id || variantItem?.id || '');
@@ -184,29 +186,20 @@ const NonVideoMediaViewer = forwardRef(({
         });
     }, [variantItem, course?.completed_lesson, justCompletedId]);
 
-    // ⭐ Perhitungan Durasi Wajib Membaca Dokumen (PPTX & PDF)
+    // ⭐ Perhitungan Durasi Wajib Mempelajari Materi Non-Video (Non-Audio)
     // - Jika ada durasi eksplisit di materi: gunakan durasi tersebut
-    // - Fallback PPTX: 1 slide = 1 menit (60 detik)
-    // - Fallback PDF: 1 lembar = 2 menit (120 detik)
+    // - Jika tidak disetel sama sekali: default 30 detik
     const requiredDocDuration = useMemo(() => {
-        if (!isPdf && !isPresentation) return 0;
+        if (!hasReadingTimer) return 0;
         const explicit = parseTimeToSeconds(variantItem?.duration) || parseTimeToSeconds(variantItem?.content_duration);
         if (explicit > 0) return explicit;
 
-        if (isPresentation) {
-            const slides = pptxSlideCount > 0 ? pptxSlideCount : 2;
-            return slides * 60;
-        }
-        if (isPdf) {
-            const pages = pdfPageCount > 0 ? pdfPageCount : 2;
-            return pages * 120;
-        }
-        return 120;
-    }, [isPdf, isPresentation, variantItem?.duration, variantItem?.content_duration, pptxSlideCount, pdfPageCount]);
+        return 30;
+    }, [hasReadingTimer, variantItem?.duration, variantItem?.content_duration]);
 
     // ⭐ Memuat & Menyimpan Progress Timer Membaca Dokumen dari LocalStorage
     useEffect(() => {
-        if (!isPdf && !isPresentation) return;
+        if (!hasReadingTimer) return;
         try {
             const saved = localStorage.getItem(docTimerStorageKey);
             if (saved) {
@@ -226,11 +219,11 @@ const NonVideoMediaViewer = forwardRef(({
             setDocElapsedSeconds(0);
             setIsDocTimerCompleted(Boolean(isCompleted));
         }
-    }, [currentVId, isPdf, isPresentation, isCompleted, docTimerStorageKey]);
+    }, [currentVId, hasReadingTimer, isCompleted, docTimerStorageKey]);
 
     // Interval Timer Pembacaan Dokumen
     useEffect(() => {
-        if ((!isPdf && !isPresentation) || isCompleted || isDocTimerCompleted) return;
+        if (!hasReadingTimer || isCompleted || isDocTimerCompleted) return;
         if (requiredDocDuration <= 0) {
             setIsDocTimerCompleted(true);
             return;
@@ -254,7 +247,7 @@ const NonVideoMediaViewer = forwardRef(({
         }, 1000);
 
         return () => clearInterval(interval);
-    }, [isPdf, isPresentation, isCompleted, isDocTimerCompleted, requiredDocDuration, docTimerStorageKey]);
+    }, [hasReadingTimer, isCompleted, isDocTimerCompleted, requiredDocDuration, docTimerStorageKey]);
 
     const remainingDocSeconds = Math.max(0, requiredDocDuration - docElapsedSeconds);
     const isDocReadyToComplete = isCompleted || isDocTimerCompleted || remainingDocSeconds <= 0;
@@ -265,6 +258,8 @@ const NonVideoMediaViewer = forwardRef(({
         setShowQuestionModal(false);
         setCompletionQuestion(null);
         setIsCheckingQuestion(false);
+        setPdfPageCount(0);
+        setPptxSlideCount(0);
         maxTimeWatchedRef.current = (seekPosition && seekPosition > 0) ? seekPosition : 0;
         progressStoppedRef.current = false;
     }, [variantItem?.variant_item_id]);
@@ -452,11 +447,11 @@ const NonVideoMediaViewer = forwardRef(({
             return;
         }
 
-        // Untuk Dokumen (PPTX/PDF), pastikan timer membaca wajib telah terpenuhi
-        if ((isPdf || isPresentation) && !isDocReadyToComplete) {
+        // Untuk materi dengan timer wajib, pastikan timer membaca/belajar telah terpenuhi
+        if (hasReadingTimer && !isDocReadyToComplete) {
             Toast().fire({
                 icon: 'warning',
-                title: 'Waktu Membaca Belum Terpenuhi',
+                title: 'Waktu Belajar Belum Terpenuhi',
                 text: `Harap pelajari materi ini selama sisa waktu ${formatTime(remainingDocSeconds)} sebelum menandai selesai.`,
                 timer: 3000
             });
@@ -609,29 +604,14 @@ const NonVideoMediaViewer = forwardRef(({
                         <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px' }}>
                             <i className="fas fa-check-circle me-1"></i>Selesai
                         </span>
-                    ) : (isPdf || isPresentation) ? (
-                        // ✨ PDF & Presentasi: Timer dan Tombol Selesaikan Modul cukup di bottom bar (tidak diduplikasi di header)
+                    ) : hasReadingTimer ? (
+                        // ✨ Materi non-audio: Timer dan Tombol Selesaikan Modul cukup di bottom bar (tidak diduplikasi di header)
                         null
-                    ) : isAudio ? (
+                    ) : (
                         // Audio TIDAK memiliki tombol manual Tandai Selesai (selesai otomatis via onEnded + pertanyaan)
                         <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: '11px' }} title="Dengarkan seluruh audio hingga selesai untuk menyelesaikan materi">
                             <i className="fas fa-headphones me-1 text-teal"></i>Dengarkan Penuh
                         </span>
-                    ) : (
-                        <button
-                            type="button"
-                            className="btn btn-sm btn-teal py-1 px-2 fw-semibold"
-                            style={{ fontSize: '11px', borderRadius: '6px' }}
-                            onClick={handleMarkComplete}
-                            disabled={isCheckingQuestion}
-                            title="Tandai materi ini sudah Anda baca / pelajari"
-                        >
-                            {isCheckingQuestion ? (
-                                <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Cek...</>
-                            ) : (
-                                <><i className="fas fa-check me-1"></i>Tandai Selesai</>
-                            )}
-                        </button>
                     )}
                     {/* Fullscreen Toggle Button - Khusus PDF sudah tersedia terpadu di pdf-toolbar */}
                     {!isPdf && (
@@ -1005,16 +985,16 @@ const NonVideoMediaViewer = forwardRef(({
                                         <i className="fas fa-headphones me-1 text-teal"></i>
                                         Dengarkan seluruh audio ini hingga selesai untuk membuka evaluasi materi dan bab selanjutnya.
                                     </>
-                                ) : (isPdf || isPresentation) ? (
+                                ) : hasReadingTimer ? (
                                     !isDocReadyToComplete ? (
                                         <>
                                             <i className="fas fa-hourglass-half me-1 text-warning"></i>
-                                            Harap pelajari materi hingga waktu membaca wajib selesai: <strong>{formatTime(remainingDocSeconds)}</strong> tersisa.
+                                            Harap pelajari materi hingga waktu wajib selesai: <strong>{formatTime(remainingDocSeconds)}</strong> tersisa.
                                         </>
                                     ) : (
                                         <>
                                             <i className="fas fa-check-circle me-1 text-success"></i>
-                                            Waktu membaca wajib telah terpenuhi. Silakan klik <strong>Selesaikan Modul</strong> untuk melanjutkan.
+                                            Waktu belajar wajib telah terpenuhi. Silakan klik <strong>Selesaikan Modul</strong> untuk melanjutkan.
                                         </>
                                     )
                                 ) : (
@@ -1040,15 +1020,15 @@ const NonVideoMediaViewer = forwardRef(({
                                         !isLessonCompleted && !isAudio ? (
                                             <button
                                                 type="button"
-                                                className={`btn btn-sm ${(isPdf || isPresentation) && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
+                                                className={`btn btn-sm ${hasReadingTimer && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
                                                 onClick={handleMarkComplete}
-                                                disabled={((isPdf || isPresentation) && !isDocReadyToComplete) || isCheckingQuestion}
-                                                title={((isPdf || isPresentation) && !isDocReadyToComplete) ? `Waktu membaca tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
+                                                disabled={(hasReadingTimer && !isDocReadyToComplete) || isCheckingQuestion}
+                                                title={(hasReadingTimer && !isDocReadyToComplete) ? `Waktu belajar tersisa: ${formatTime(remainingDocSeconds)}` : "Selesaikan Modul"}
                                                 style={{ fontSize: '11.5px' }}
                                             >
                                                 {isCheckingQuestion ? (
                                                     <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
-                                                ) : ((isPdf || isPresentation) && !isDocReadyToComplete) ? (
+                                                ) : (hasReadingTimer && !isDocReadyToComplete) ? (
                                                     <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
                                                 ) : (
                                                     <><i className="fas fa-check me-1"></i>Selesaikan Modul</>

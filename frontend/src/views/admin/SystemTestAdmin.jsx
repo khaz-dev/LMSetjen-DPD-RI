@@ -6,11 +6,21 @@ import UserData from '../plugin/UserData';
 import Swal from 'sweetalert2';
 import useAxios from '../../utils/useAxios';
 import { API_BASE_URL } from '../../utils/constants';
+import SystemBackupPanel from './SystemBackupPanel';
 import './SystemTestAdmin.css';
 
-function SystemTestAdmin({ isEmbedded = false }) {
+function SystemTestAdmin({ isEmbedded = false, refreshTrigger = 0 }) {
     const userData = UserData();
-    const [activeTab, setActiveTab] = useState('toasts'); // 'toasts' | 'dialogs' | 'playground' | 'diagnostics'
+    const initialSubtab = (() => {
+        if (typeof window === 'undefined') return 'toasts';
+        const params = new URLSearchParams(window.location.search);
+        const sub = params.get('subtab') || params.get('section');
+        if (['toasts', 'dialogs', 'playground', 'diagnostics', 'backups'].includes(sub)) {
+            return sub;
+        }
+        return 'toasts';
+    })();
+    const [activeTab, setActiveTab] = useState(initialSubtab); // 'toasts' | 'dialogs' | 'playground' | 'diagnostics' | 'backups'
     
     // Playground Form State
     const [playType, setPlayType] = useState('toast'); // 'toast' | 'dialog'
@@ -355,7 +365,13 @@ function SystemTestAdmin({ isEmbedded = false }) {
                             className={`test-tab-btn ${activeTab === 'diagnostics' ? 'active' : ''}`}
                             onClick={() => setActiveTab('diagnostics')}
                         >
-                            <i className="fas fa-heartbeat me-2"></i> Diagnostik & API Ping
+                            <i className="fas fa-heartbeat me-2"></i> Diagnostik &amp; API Ping
+                        </button>
+                        <button 
+                            className={`test-tab-btn ${activeTab === 'backups' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('backups')}
+                        >
+                            <i className="fas fa-database me-2"></i> Backup DB &amp; Aplikasi
                         </button>
                     </div>
 
@@ -867,7 +883,35 @@ function SystemTestAdmin({ isEmbedded = false }) {
                                     </div>
                                 </div>
                             </div>
+
+                            <div className="col-12">
+                                <div className="card test-card shadow-sm border-0 border-start border-primary border-4">
+                                    <div className="card-body p-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <div>
+                                            <h6 className="mb-1 fw-bold text-dark">
+                                                <i className="fas fa-database me-2 text-primary"></i>
+                                                Manajemen Backup Database &amp; Aplikasi
+                                            </h6>
+                                            <p className="mb-0 text-muted small">
+                                                Lihat daftar backup otomatis dari deployment maupun manual, unduh file backup, atau hapus backup lama yang tidak dibutuhkan.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-primary fw-bold"
+                                            onClick={() => setActiveTab('backups')}
+                                        >
+                                            Buka Manajemen Backup <i className="fas fa-arrow-right ms-1"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
+                    )}
+
+                    {/* TAB 5: BACKUP DATABASE & APLIKASI */}
+                    {activeTab === 'backups' && (
+                        <SystemBackupPanel refreshTrigger={refreshTrigger} />
                     )}
                 </div>
             </div>

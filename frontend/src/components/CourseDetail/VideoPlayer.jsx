@@ -43,6 +43,7 @@ const VideoPlayer = forwardRef(({
         // Route to Multi-Format Media Viewer (Audio, PPTX, PDF, Docs, Links, YouTube, GDrive)
         return (
             <NonVideoMediaViewer
+                key={normalizedVariantItem?.variant_item_id || normalizedVariantItem?.id}
                 ref={ref}
                 variantItem={normalizedVariantItem}
                 variantContext={variantContext}
@@ -60,6 +61,7 @@ const VideoPlayer = forwardRef(({
     // Route to uploaded video player
     return (
         <VideoPlayerUnggah
+            key={normalizedVariantItem?.variant_item_id || normalizedVariantItem?.id}
             ref={ref}
             variantItem={normalizedVariantItem}
             variantContext={variantContext}  // ✨ PHASE 6.3: Pass context
@@ -89,7 +91,8 @@ const VideoPlayerMemo = React.memo(VideoPlayer, (prevProps, nextProps) => {
     // Solution: Compare variant_item_id instead of the object reference
     // This allows the memoization to work correctly across lesson switches
     return (
-        prevProps.variantItem?.variant_item_id === nextProps.variantItem?.variant_item_id &&
+        (prevProps.variantItem?.variant_item_id || prevProps.variantItem?.id) ===
+            (nextProps.variantItem?.variant_item_id || nextProps.variantItem?.id) &&
         prevProps.variantContext === nextProps.variantContext &&
         prevProps.onClose === nextProps.onClose &&
         prevProps.handleMarkLessonAsCompleted === nextProps.handleMarkLessonAsCompleted &&

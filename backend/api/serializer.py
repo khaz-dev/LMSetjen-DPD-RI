@@ -1699,6 +1699,7 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
     certificate = serializers.SerializerMethodField()
     completion_percentage = serializers.SerializerMethodField()
     completion_metrics = serializers.SerializerMethodField()
+    has_evaluation_completed = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -1918,6 +1919,10 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
     def get_completion_metrics(self, obj):
         """Return comprehensive breakdown of completion items"""
         return obj.completion_metrics()
+
+    def get_has_evaluation_completed(self, obj):
+        """Return whether student has completed Kirkpatrick Level 1 evaluation"""
+        return obj.has_completed_evaluation() if hasattr(obj, 'has_completed_evaluation') else False
 
     def get_certificate(self, obj):
         """✨ PHASE 52: Return certificate data for activity tracking (Quiz, Video, Certificate activities)
@@ -2736,6 +2741,7 @@ class StudentEnrolledCourseCardSerializer(serializers.ModelSerializer):
     certificate = serializers.SerializerMethodField()
     completion_percentage = serializers.SerializerMethodField()
     completion_metrics = serializers.SerializerMethodField()
+    has_evaluation_completed = serializers.SerializerMethodField()
 
     class Meta:
         model = api_models.EnrolledCourse
@@ -2851,6 +2857,9 @@ class StudentEnrolledCourseCardSerializer(serializers.ModelSerializer):
 
     def get_completion_metrics(self, obj):
         return obj.completion_metrics()
+
+    def get_has_evaluation_completed(self, obj):
+        return obj.has_completed_evaluation() if hasattr(obj, 'has_completed_evaluation') else False
 
 
 class CourseEditSerializer(serializers.ModelSerializer):

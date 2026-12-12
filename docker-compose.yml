@@ -77,6 +77,8 @@ services:
       
     volumes:
       - ./backend:/app
+      - ./backups:/app/host_backups
+      - .:/app/project_src:ro
       # ⚠️ PHASE 3: media_files volume kept for backward compatibility only
       # NO LONGER USED for new content (using external URLs instead)
       - media_files:/app/media
