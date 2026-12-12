@@ -2762,6 +2762,7 @@ class StudentEnrolledCourseCardSerializer(serializers.ModelSerializer):
             "id", "enrollment_id", "date", "course", "lectures",
             "completed_lesson", "note", "certificate",
             "completion_percentage", "completion_metrics",
+            "has_evaluation_completed",
         ]
 
     def get_course(self, obj):

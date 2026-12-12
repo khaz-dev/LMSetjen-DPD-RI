@@ -4,7 +4,7 @@ services:
     image: redis:7-alpine
     container_name: lms_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_password} --rename-command CONFIG "" --rename-command MODULE "" --rename-command SLAVEOF "" --rename-command REPLICAOF ""
+    command: redis-server --port 6381 --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_password} --rename-command CONFIG "" --rename-command MODULE "" --rename-command SLAVEOF "" --rename-command REPLICAOF ""
     volumes:
       - redis_data:/data
     # 🔒 SECURITY FIX (K-01): Bind strictly to 127.0.0.1 to prevent external LAN exposure
@@ -13,7 +13,7 @@ services:
     networks:
       - lms_network
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_password}", "ping"]
+      test: ["CMD", "redis-cli", "-p", "6381", "-a", "${REDIS_PASSWORD:-redis_password}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
