@@ -230,6 +230,47 @@ function UsersAdmin() {
         }
     }, [api]);
 
+    // Helper: Cek apakah user sedang online (prioritaskan timestamp agar akurat secara real-time)
+    const [onlineNowTick, setOnlineNowTick] = useState(() => Date.now());
+
+    useEffect(() => {
+        const tickInterval = setInterval(() => {
+            setOnlineNowTick(Date.now());
+        }, 30000);
+        return () => clearInterval(tickInterval);
+    }, []);
+
+    // Silent background refresh setiap 60 detik agar status online user baru ikut terbarui
+    useEffect(() => {
+        const bgInterval = setInterval(async () => {
+            try {
+                const response = await api.get(`/admin/user-management/all/?_t=${Date.now()}`);
+                const usersData = response.data;
+                const allUsers = usersData.results || usersData || [];
+                if (Array.isArray(allUsers) && allUsers.length > 0) {
+                    setUsers(allUsers);
+                }
+            } catch (e) {
+                // Silent fail on background poll
+            }
+        }, 60000);
+        return () => clearInterval(bgInterval);
+    }, [api]);
+
+    const isUserOnline = useCallback((u) => {
+        if (!u) return false;
+        const ts = u.last_seen || u.last_login;
+        if (ts) {
+            const diffMs = onlineNowTick - new Date(ts).getTime();
+            return diffMs >= -60000 && diffMs <= 5 * 60 * 1000;
+        }
+        return Boolean(u.is_online);
+    }, [onlineNowTick]);
+
+    const onlineUsersCount = useMemo(() => {
+        return users.filter(u => isUserOnline(u)).length;
+    }, [users, isUserOnline]);
+
     // Filter users based on search and filters - OPTIMIZED
     // Use useMemo to avoid recreating the filtered array
     const filteredUsersData = useMemo(() => {
@@ -237,10 +278,11 @@ function UsersAdmin() {
 
         // Search filter
         if (searchTerm) {
+            const q = searchTerm.toLowerCase();
             filtered = filtered.filter(user => 
-                user.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                user.username.toLowerCase().includes(searchTerm.toLowerCase())
+                (user.full_name || "").toLowerCase().includes(q) ||
+                (user.email || "").toLowerCase().includes(q) ||
+                (user.username || "").toLowerCase().includes(q)
             );
         }
 
@@ -270,13 +312,14 @@ function UsersAdmin() {
 
         // Status filter
         if (statusFilter !== "all") {
-            filtered = filtered.filter(user => 
-                statusFilter === "active" ? user.is_active : !user.is_active
-            );
+            filtered = filtered.filter(user => {
+                if (statusFilter === "online") return isUserOnline(user);
+                return statusFilter === "active" ? user.is_active : !user.is_active;
+            });
         }
 
         return filtered;
-    }, [searchTerm, roleFilter, userTypeFilter, statusFilter, users]);
+    }, [searchTerm, roleFilter, userTypeFilter, statusFilter, users, isUserOnline]);
 
     // Apply filters and reset pagination
     // ✨ PHASE 4.22: Only reset page when FILTERS change, not when data is added (pages loaded)
@@ -1194,8 +1237,10 @@ function UsersAdmin() {
                                         className="filter-select-compact" 
                                         value={statusFilter} 
                                         onChange={(e) => setStatusFilter(e.target.value)}
+                                        title="Filter Status Pengguna"
                                     >
                                         <option value="all">Semua Status</option>
+                                        <option value="online">🟢 Sedang Online ({onlineUsersCount})</option>
                                         <option value="active">● Aktif</option>
                                         <option value="inactive">○ Tidak Aktif</option>
                                     </select>
@@ -1331,20 +1376,29 @@ function UsersAdmin() {
                                             </td>
                                             <td className="col-user">
                                                 <div className="user-profile-compact">
-                                                    <div className="avatar-compact user-avatar-compact">
-                                                        <UserAvatar
-                                                            src={resolveUserAvatar(user)}
-                                                            name={user.full_name || user.username || "Pengguna"}
-                                                            userId={user.id}
-                                                            role={user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta")}
-                                                            userType={user.user_type}
-                                                            organization={user.unor_nama || user.organization_unit_name}
-                                                            position={user.position_name}
-                                                            instansi={user.instansi_asal}
-                                                            pekerjaan={user.pekerjaan}
-                                                            profileUrl={user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null}
-                                                            size={36}
-                                                        />
+                                                    <div className="user-avatar-online-wrap">
+                                                        <div className="avatar-compact user-avatar-compact">
+                                                            <UserAvatar
+                                                                src={resolveUserAvatar(user)}
+                                                                name={user.full_name || user.username || "Pengguna"}
+                                                                userId={user.id}
+                                                                role={user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta")}
+                                                                userType={user.user_type}
+                                                                organization={user.unor_nama || user.organization_unit_name}
+                                                                position={user.position_name}
+                                                                instansi={user.instansi_asal}
+                                                                pekerjaan={user.pekerjaan}
+                                                                profileUrl={user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null}
+                                                                size={36}
+                                                            />
+                                                        </div>
+                                                        {isUserOnline(user) && (
+                                                            <span
+                                                                className="user-online-dot"
+                                                                title="Sedang Online (aktif dalam 5 menit terakhir)"
+                                                                aria-label="Sedang Online"
+                                                            />
+                                                        )}
                                                     </div>
                                                     <div className="user-texts">
                                                         <div className="user-name-line" title={user.full_name}>

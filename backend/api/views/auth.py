@@ -1094,6 +1094,26 @@ class UserRoleNotificationCountsAPIView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+class UserLogoutStatusAPIView(APIView):
+    """
+    Menandai user langsung offline saat eksplisit melakukan logout,
+    dengan menggeser last_seen ke 10 menit lalu dan menghapus cache throttle.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            from datetime import timedelta
+            from django.core.cache import cache
+            offline_ts = timezone.now() - timedelta(minutes=10)
+            User.objects.filter(id=request.user.id).update(last_seen=offline_ts)
+            cache.delete(f"user_last_seen_touch:{request.user.id}")
+        except Exception:
+            pass
+        return Response({'success': True}, status=status.HTTP_200_OK)
+
+
 
 
 

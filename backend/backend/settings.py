@@ -117,6 +117,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # 🔒 SECURITY FIX (Mengatasi Temuan Pentest T-01): Proteksi IP allowlist untuk /admin/
     'api.middleware.AdminAccessControlMiddleware',
+    'api.middleware.UserLastSeenMiddleware',
 ]
 
 ROOT_URLCONF = 'backend.urls'

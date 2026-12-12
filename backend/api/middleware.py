@@ -87,3 +87,57 @@ class AdminAccessControlMiddleware:
                 continue
 
         return False
+
+
+class UserLastSeenMiddleware:
+    """
+    Memperbarui field User.last_seen secara ringan untuk setiap request terautentikasi
+    (baik Session maupun JWT Bearer token), dengan throttling cache 60 detik per user
+    agar tidak membebani database.
+    """
+    THROTTLE_SECONDS = 60
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if 'logout-status' not in getattr(request, 'path_info', ''):
+            self._touch_user_last_seen(request)
+        return self.get_response(request)
+
+    def _resolve_user_id(self, request):
+        user = getattr(request, 'user', None)
+        if user is not None and getattr(user, 'is_authenticated', False):
+            return user.id
+
+        auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+        if auth_header.startswith('Bearer '):
+            raw_token = auth_header[7:].strip()
+            if raw_token:
+                try:
+                    from rest_framework_simplejwt.tokens import AccessToken
+                    token = AccessToken(raw_token)
+                    return token.get('user_id')
+                except Exception:
+                    return None
+        return None
+
+    def _touch_user_last_seen(self, request):
+        try:
+            user_id = self._resolve_user_id(request)
+            if not user_id:
+                return
+
+            from django.core.cache import cache
+            cache_key = f"user_last_seen_touch:{user_id}"
+            if cache.get(cache_key):
+                return
+
+            from django.contrib.auth import get_user_model
+            from django.utils import timezone
+            UserModel = get_user_model()
+            UserModel.objects.filter(id=user_id).update(last_seen=timezone.now())
+            cache.set(cache_key, 1, self.THROTTLE_SECONDS)
+        except Exception:
+            # Jangan pernah menggagalkan request utama karena pelacakan last_seen
+            pass

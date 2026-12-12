@@ -151,6 +151,18 @@ export const logout = () => {
     try {
         // Set a flag to indicate we're logging out to prevent auth redirects
         sessionStorage.setItem('logging_out', 'true');
+
+        // Notify backend non-blocking to mark user offline immediately
+        try {
+            const token = Cookie.get("access_token");
+            if (token) {
+                apiInstance.post("user/logout-status/", {}, {
+                    headers: { Authorization: `Bearer ${token}` }
+                }).catch(() => {});
+            }
+        } catch (e) {
+            // Silent fail
+        }
         
         // Clear cookies first - with proper error handling (remove both with and without path to ensure complete cleanup)
         try {

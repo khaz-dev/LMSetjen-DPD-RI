@@ -89,6 +89,7 @@ class User(AbstractUser):
     pekerjaan = models.CharField(max_length=100, null=True, blank=True, help_text="Pekerjaan/Profesi untuk Masyarakat Umum")
     negara = models.CharField(max_length=100, default='Indonesia', null=True, blank=True, help_text="Negara asal")
     onboarding_completed = models.BooleanField(default=False, help_text="Status penyelesaian onboarding profil pertama kali")
+    last_seen = models.DateTimeField(null=True, blank=True, db_index=True, help_text="Waktu aktivitas API terakhir pengguna untuk pelacakan status online")
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']

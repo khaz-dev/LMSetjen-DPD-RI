@@ -1103,6 +1103,7 @@ class AdminUserManagementAPIView(generics.ListAPIView):
             'is_admin',
             'is_active',
             'last_login',
+            'last_seen',
             'date_joined',
             'profile__image',
             'profile__external_avatar',
@@ -1134,6 +1135,12 @@ class AdminUserManagementAPIView(generics.ListAPIView):
                 queryset = queryset.filter(is_active=True)
             elif status_filter == 'inactive':
                 queryset = queryset.filter(is_active=False)
+            elif status_filter == 'online':
+                from datetime import timedelta
+                cutoff = timezone.now() - timedelta(minutes=5)
+                queryset = queryset.filter(
+                    Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
+                )
         
         return queryset
 
@@ -1206,6 +1213,7 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
             'is_admin',
             'is_active',
             'last_login',
+            'last_seen',
             'date_joined',
             'profile__image',
             'profile__external_avatar',
@@ -1237,6 +1245,12 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
                 queryset = queryset.filter(is_active=True)
             elif status_filter == 'inactive':
                 queryset = queryset.filter(is_active=False)
+            elif status_filter == 'online':
+                from datetime import timedelta
+                cutoff = timezone.now() - timedelta(minutes=5)
+                queryset = queryset.filter(
+                    Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
+                )
         
         return queryset
     
@@ -3585,14 +3599,17 @@ class AdminHeaderStatsAPIView(generics.GenericAPIView):
 
         try:
             from datetime import timedelta
+            from django.db.models import Q
             now = timezone.now()
-            fifteen_mins_ago = now - timedelta(minutes=15)
+            five_mins_ago = now - timedelta(minutes=5)
 
-            # 1. User stats (live & real)
+            # 1. User stats (live & real using last_seen + last_login fallback)
             total_users = User.objects.count()
             active_users = User.objects.filter(is_active=True).count()
-            recent_active = User.objects.filter(last_login__gte=fifteen_mins_ago).count()
-            online_users = max(1, recent_active)
+            recent_active = User.objects.filter(
+                Q(last_seen__gte=five_mins_ago) | Q(last_seen__isnull=True, last_login__gte=five_mins_ago)
+            ).count()
+            online_users = max(1, recent_active) if request.user.is_authenticated else recent_active
 
             # 2. Pending items requiring action
             pending_courses = api_models.Course.objects.filter(
@@ -3858,43 +3875,48 @@ class AdminVisitorTrafficAnalyticsAPIView(APIView):
                 return "Stagnan", 0.0, 0
 
             # ------------------------------------------------------------------
-            # Pengumpulan Seluruh Timestamp Riil dari Database Platform
+            # Pengumpulan Seluruh Aktivitas Riil & Deduplikasi per (user, menit)
+            # Mencegah double-counting ketika 1 aksi user mencatat ke banyak tabel
             # ------------------------------------------------------------------
-            all_timestamps = []
+            seen_events = set()
+            local_timestamps = []
+
+            def add_events(rows):
+                for uid, ts in rows:
+                    if not ts:
+                        continue
+                    lt = timezone.localtime(ts)
+                    key = (uid, lt.year, lt.month, lt.day, lt.hour, lt.minute)
+                    if key not in seen_events:
+                        seen_events.add(key)
+                        local_timestamps.append(lt)
 
             # 1. Log Aktivitas Platform Terpusat (ActivityLog)
-            act_logs = list(api_models.ActivityLog.objects.values_list('activity_date', flat=True))
-            all_timestamps.extend([t for t in act_logs if t])
+            add_events(api_models.ActivityLog.objects.values_list('user_id', 'activity_date'))
 
-            # 2. Riwayat Login Terakhir Pengguna (User.last_login)
-            user_logins = list(User.objects.filter(last_login__isnull=False).values_list('last_login', flat=True))
-            all_timestamps.extend([t for t in user_logins if t])
+            # 2. Riwayat Login & Aktivitas Terakhir Pengguna
+            add_events(User.objects.filter(last_login__isnull=False).values_list('id', 'last_login'))
+            add_events(User.objects.filter(last_seen__isnull=False).values_list('id', 'last_seen'))
 
             # 3. Pendaftaran Kursus ASN (EnrolledCourse.date)
-            enroll_dates = list(api_models.EnrolledCourse.objects.values_list('date', flat=True))
-            all_timestamps.extend([t for t in enroll_dates if t])
+            add_events(api_models.EnrolledCourse.objects.values_list('user_id', 'date'))
 
             # 4. Evaluasi & Pengerjaan Kuis (QuizAttempt.date_attempted)
-            quiz_dates = list(api_models.QuizAttempt.objects.values_list('date_attempted', flat=True))
-            all_timestamps.extend([t for t in quiz_dates if t])
+            add_events(api_models.QuizAttempt.objects.values_list('user_id', 'date_attempted'))
 
             # 5. Penyelesaian Materi/Modul Pembelajaran (CompletedLesson.date)
-            lesson_dates = list(api_models.CompletedLesson.objects.values_list('date', flat=True))
-            all_timestamps.extend([t for t in lesson_dates if t])
+            add_events(api_models.CompletedLesson.objects.values_list('user_id', 'date'))
 
             # 6. Audit Poin Penghargaan (PointsAuditLog.awarded_at)
-            points_dates = list(api_models.PointsAuditLog.objects.values_list('awarded_at', flat=True))
-            all_timestamps.extend([t for t in points_dates if t])
-
-            # Konversi semua ke timezone lokal WIB
-            local_timestamps = [timezone.localtime(t) for t in all_timestamps]
+            add_events(api_models.PointsAuditLog.objects.values_list('user_id', 'awarded_at'))
 
             # ------------------------------------------------------------------
-            # 1. Tren Per Jam (24 Jam: 00:00 - 23:00 WIB)
+            # 1. Tren Per Jam Hari Ini (24 Jam: 00:00 - 23:00 WIB)
             # ------------------------------------------------------------------
             hourly_counts = {h: 0 for h in range(24)}
             for lt in local_timestamps:
-                hourly_counts[lt.hour] += 1
+                if lt.date() == today_local:
+                    hourly_counts[lt.hour] += 1
 
             hourly_data = []
             prev_hourly = None

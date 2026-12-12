@@ -186,6 +186,7 @@ class UserSerializer(serializers.ModelSerializer):
     unor_nama = serializers.SerializerMethodField()
     unor_induk_nama = serializers.SerializerMethodField()
     is_super_admin = serializers.SerializerMethodField()
+    is_online = serializers.SerializerMethodField()
     
     class Meta:
         model = User
@@ -221,6 +222,8 @@ class UserSerializer(serializers.ModelSerializer):
             'is_super_admin',
             'is_active',
             'last_login',
+            'last_seen',
+            'is_online',
             'date_joined',
             'enrollment_count',
             'course_count'
@@ -279,6 +282,16 @@ class UserSerializer(serializers.ModelSerializer):
             if getattr(obj, 'is_superuser', False):
                 return True
             return bool(hasattr(obj, 'admin') and obj.admin.is_super_admin)
+        except Exception:
+            return False
+
+    def get_is_online(self, obj):
+        try:
+            from datetime import timedelta
+            from django.utils import timezone
+            cutoff = timezone.now() - timedelta(minutes=5)
+            last_activity = getattr(obj, 'last_seen', None) or getattr(obj, 'last_login', None)
+            return bool(last_activity and last_activity >= cutoff)
         except Exception:
             return False
     

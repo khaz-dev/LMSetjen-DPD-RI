@@ -619,6 +619,35 @@
     min-width: 0;
 }
 
+.user-avatar-online-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.user-online-dot {
+    position: absolute;
+    bottom: -1px;
+    right: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: #10b981;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+    z-index: 2;
+    animation: userOnlinePulse 2s infinite;
+}
+
+@keyframes userOnlinePulse {
+    0%, 100% {
+        box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+    }
+    50% {
+        box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+    }
+}
+
 .avatar-compact,
 .user-avatar-compact,
 .user-row-compact .avatar-compact {
