@@ -849,16 +849,22 @@ class AdminSummaryAPIView(generics.RetrieveAPIView):
                 enrollment_count=models.Count('enrolledcourse')
             ).order_by('-enrollment_count')[:5]
             
-            # Most active teachers & real active teachers count
+            # Most active teachers & real active teachers count (strictly users with active instructor role)
+            instructor_filter = models.Q(user__is_active=True, user__is_instructor=True)
             active_teachers_count = api_models.Teacher.objects.filter(
-                course__is_published_version=True
+                instructor_filter,
+                course__is_published_version=True,
             ).distinct().count()
-            active_teachers = api_models.Teacher.objects.annotate(
+            active_teachers = api_models.Teacher.objects.filter(
+                instructor_filter
+            ).annotate(
                 course_count=models.Count(
                     'course',
                     filter=models.Q(course__is_published_version=True)
                 )
-            ).order_by('-course_count')[:5]
+            ).filter(
+                course_count__gt=0
+            ).order_by('-course_count', 'full_name')[:5]
             
             # Latest activities
             latest_enrollments = api_models.EnrolledCourse.objects.select_related(
@@ -1498,13 +1504,18 @@ class AdminSystemHealthAPIView(generics.RetrieveAPIView):
             except Exception:
                 db_stats['total_quizzes'] = 0
 
-            # Safe database size query
+            # Safe database size and PostgreSQL version query
+            pg_version = '-'
             try:
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT pg_size_pretty(pg_database_size(current_database()));")
                     row = cursor.fetchone()
                     if row:
                         db_stats['database_size'] = row[0]
+                    cursor.execute("SHOW server_version;")
+                    ver_row = cursor.fetchone()
+                    if ver_row and ver_row[0]:
+                        pg_version = f"PostgreSQL {str(ver_row[0]).split()[0]}"
             except Exception:
                 pass
             
@@ -1515,6 +1526,7 @@ class AdminSystemHealthAPIView(generics.RetrieveAPIView):
                 'django_version': django.get_version(),
                 'python_version': platform.python_version(),
                 'database_engine': settings.DATABASES['default']['ENGINE'].split('.')[-1].upper(),
+                'postgresql_version': pg_version,
                 'debug_mode': settings.DEBUG,
                 'timezone': str(getattr(settings, 'TIME_ZONE', 'Asia/Jakarta')),
                 'server_time': timezone.now().strftime("%d %b %Y, %H:%M:%S WIB"),

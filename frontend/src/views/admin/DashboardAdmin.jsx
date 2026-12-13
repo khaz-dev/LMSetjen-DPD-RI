@@ -176,6 +176,7 @@ function DashboardAdmin() {
                 ["Versi Django Backend", systemHealth?.server_information?.django_version || "-"],
                 ["Versi Python", systemHealth?.server_information?.python_version || "-"],
                 ["Engine Database", systemHealth?.server_information?.database_engine || "-"],
+                ["Versi PostgreSQL", systemHealth?.server_information?.postgresql_version || "-"],
                 ["Ukuran Database", systemHealth?.database_statistics?.database_size || "-"],
                 ["Status Server", "Aktif Normal (Live Sync)"]
             ];
@@ -226,6 +227,7 @@ function DashboardAdmin() {
         python_version: "Versi Python",
         django_version: "Versi Django",
         database_engine: "Engine Database",
+        postgresql_version: "Versi PostgreSQL",
         server_uptime: "Waktu Aktif Server",
         debug_mode: "Mode Debug",
         timezone: "Zona Waktu",

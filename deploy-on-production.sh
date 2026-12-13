@@ -367,16 +367,47 @@ backup_database() {
     
     mkdir -p "$BACKUP_DIR"
     chown 1000:1000 "$BACKUP_DIR" 2>/dev/null || chmod 775 "$BACKUP_DIR" 2>/dev/null || true
-    
-    if run_compose exec -T backend env PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$DB_BACKUP_FILE" 2>/dev/null; then
-        chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
-        print_success "Database backed up to: $DB_BACKUP_FILE"
-        print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
-        return 0
-    else
-        print_error "Database backup failed"
-        return 1
+
+    local tmp_sql="${DB_BACKUP_FILE}.tmp"
+    local err_log="${DB_BACKUP_FILE}.err"
+    rm -f "$tmp_sql" "$err_log"
+
+    # Prefer host pg_dump if available (matches host PostgreSQL version), otherwise use backend container
+    if command -v pg_dump >/dev/null 2>&1; then
+        local host_db_host="$DB_HOST"
+        if [ "$host_db_host" = "host.docker.internal" ]; then
+            host_db_host="127.0.0.1"
+        fi
+        if PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$tmp_sql" 2>"$err_log"; then
+            if [ -s "$tmp_sql" ]; then
+                mv "$tmp_sql" "$DB_BACKUP_FILE"
+                rm -f "$err_log"
+                chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
+                print_success "Database backed up to: $DB_BACKUP_FILE"
+                print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
+                return 0
+            fi
+        fi
+        rm -f "$tmp_sql"
     fi
+
+    if run_compose exec -T backend env PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$tmp_sql" 2>"$err_log"; then
+        if [ -s "$tmp_sql" ]; then
+            mv "$tmp_sql" "$DB_BACKUP_FILE"
+            rm -f "$err_log"
+            chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
+            print_success "Database backed up to: $DB_BACKUP_FILE"
+            print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
+            return 0
+        fi
+    fi
+
+    print_error "Database backup failed (file kosong atau pg_dump error)"
+    if [ -s "$err_log" ]; then
+        print_error "$(cat "$err_log")"
+    fi
+    rm -f "$tmp_sql" "$err_log"
+    return 1
 }
 
 backup_application() {

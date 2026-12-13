@@ -119,3 +119,62 @@ class AdminBackupAPITests(TestCase):
             self.assertTrue(created[0]['filename'].startswith('app_backup_'))
             self.assertTrue(created[0]['filename'].endswith('.tar.gz'))
             self.assertTrue(os.path.exists(os.path.join(self.backup_dir, created[0]['filename'])))
+
+    def test_zero_byte_sql_unprotected_and_bulk_delete(self):
+        self.client.force_authenticate(user=self.admin_user)
+        empty_newest_sql = os.path.join(self.backup_dir, 'lmsdb_backup_20261213_000000.sql')
+        with open(empty_newest_sql, 'wb'):
+            pass
+        future_t = time.time() + 100
+        os.utime(empty_newest_sql, (future_t, future_t))
+
+        with patch.dict(os.environ, {'BACKUP_DIR': self.backup_dir}):
+            list_res = self.client.get('/api/v1/admin/backups/')
+            by_name = {item['filename']: item for item in list_res.json()['backups']}
+            self.assertFalse(by_name['lmsdb_backup_20261213_000000.sql']['is_valid'])
+            self.assertFalse(by_name['lmsdb_backup_20261213_000000.sql']['is_protected'])
+            self.assertTrue(by_name['lmsdb_backup_20261212_100000.sql']['is_protected'])
+
+            # Bulk delete: 0-byte SQL + old app + protected new_db (should skip protected)
+            bulk_res = self.client.post(
+                '/api/v1/admin/backups/bulk-delete/',
+                {
+                    'filenames': [
+                        'lmsdb_backup_20261213_000000.sql',
+                        'app_backup_20261201_100000.tar.gz',
+                        'lmsdb_backup_20261212_100000.sql',
+                    ]
+                },
+                format='json',
+            )
+            self.assertEqual(bulk_res.status_code, status.HTTP_200_OK)
+            body = bulk_res.json()
+            self.assertIn('lmsdb_backup_20261213_000000.sql', body['deleted'])
+            self.assertIn('app_backup_20261201_100000.tar.gz', body['deleted'])
+            self.assertEqual(len(body['skipped']), 1)
+            self.assertFalse(os.path.exists(empty_newest_sql))
+            self.assertTrue(os.path.exists(self.new_db))
+
+    def test_restore_database_creates_safety_snapshot_and_allows_revert(self):
+        self.client.force_authenticate(user=self.admin_user)
+        snapshot_name = 'lmsdb_backup_20261213_070000_pre_restore.sql'
+        snapshot_path = os.path.join(self.backup_dir, snapshot_name)
+
+        def fake_db_backup(bdir, ts, suffix=''):
+            with open(snapshot_path, 'wb') as f:
+                f.write(b'-- pre-restore snapshot --\n')
+            return snapshot_name, None
+
+        with patch.dict(os.environ, {'BACKUP_DIR': self.backup_dir}), \
+             patch('api.views.backup_views._run_database_backup', side_effect=fake_db_backup), \
+             patch('api.views.backup_views._run_database_restore', return_value=None):
+            res = self.client.post('/api/v1/admin/backups/lmsdb_backup_20261201_100000.sql/restore/')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            data = res.json()
+            self.assertEqual(data['safety_snapshot'], snapshot_name)
+            self.assertEqual(data['restore_state']['pre_restore_snapshot'], snapshot_name)
+
+            # Now revert back to the safety snapshot (latest state)
+            revert_res = self.client.post(f'/api/v1/admin/backups/{snapshot_name}/restore/')
+            self.assertEqual(revert_res.status_code, status.HTTP_200_OK)
+            self.assertIsNone(revert_res.json()['restore_state'])
