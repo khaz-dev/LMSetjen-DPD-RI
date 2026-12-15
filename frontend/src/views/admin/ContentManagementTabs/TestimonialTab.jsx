@@ -210,14 +210,76 @@ function TestimonialTab({ onCountsUpdated }) {
         );
     }, [pendingTestimonials, approvedTestimonials]);
 
+    const MAX_PINNED_TESTIMONIALS = 6;
+
+    // Handle Pin / Unpin for approved testimonials
+    const handleTogglePin = async (item) => {
+        if (!item || item.active === false) return;
+        const willPin = !item.is_pinned;
+        const currentPinnedCount = approvedTestimonials.filter((t) => t.is_pinned).length;
+
+        if (willPin && currentPinnedCount >= MAX_PINNED_TESTIMONIALS) {
+            Toast().fire({
+                icon: 'warning',
+                title: `Maksimal ${MAX_PINNED_TESTIMONIALS} testimoni yang dapat di-pin di beranda. Lepas pin salah satu terlebih dahulu.`,
+                timer: 3000,
+            });
+            return;
+        }
+
+        setProcessingId(item.id);
+        try {
+            const res = await apiInstance.patch(`/admin/testimonials/${item.id}/pin/`, {
+                action: willPin ? 'pin' : 'unpin',
+            });
+            const updated = res.data?.testimonial;
+            setApprovedTestimonials((prev) =>
+                prev
+                    .map((t) =>
+                        t.id === item.id
+                            ? {
+                                  ...t,
+                                  is_pinned: updated ? updated.is_pinned : willPin,
+                                  pinned_at: updated ? updated.pinned_at : (willPin ? new Date().toISOString() : null),
+                              }
+                            : t
+                    )
+                    .sort((a, b) => {
+                        if (Boolean(b.is_pinned) !== Boolean(a.is_pinned)) {
+                            return b.is_pinned ? 1 : -1;
+                        }
+                        if (a.is_pinned && b.is_pinned) {
+                            return new Date(b.pinned_at || b.date) - new Date(a.pinned_at || a.date);
+                        }
+                        return new Date(b.date) - new Date(a.date);
+                    })
+            );
+            Toast().fire({
+                icon: 'success',
+                title: res.data?.message || (willPin ? 'Testimoni berhasil di-pin ke beranda' : 'Pin testimoni dilepas'),
+                timer: 2200,
+            });
+        } catch (err) {
+            console.error('Error toggling pin:', err);
+            Toast().fire({
+                icon: 'error',
+                title: err.response?.data?.error || 'Gagal mengubah status pin testimoni',
+                timer: 2800,
+            });
+        } finally {
+            setProcessingId(null);
+        }
+    };
+
     // Compute live stats
     const liveStats = useMemo(() => {
         const total = allTestimonials.length;
         const pending = pendingTestimonials.length;
         const approved = approvedTestimonials.length;
+        const pinned = approvedTestimonials.filter((item) => item.is_pinned).length;
         const sumRatings = allTestimonials.reduce((sum, item) => sum + (Number(item.rating) || 5), 0);
         const avgRating = total > 0 ? (sumRatings / total).toFixed(1) : '5.0';
-        return { total, pending, approved, avgRating };
+        return { total, pending, approved, pinned, avgRating };
     }, [allTestimonials, pendingTestimonials, approvedTestimonials]);
 
     // Active dataset based on subtab
@@ -616,6 +678,11 @@ function TestimonialTab({ onCountsUpdated }) {
                             <span className="cm-kpi-label">Disetujui:</span>
                             <span className="cm-kpi-value">{liveStats.approved}</span>
                         </div>
+                        <div className="cm-kpi-chip" title="Testimoni yang di-pin untuk diprioritaskan di beranda (maksimal 6)">
+                            <i className="fas fa-thumbtack text-warning"></i>
+                            <span className="cm-kpi-label">Pin Beranda:</span>
+                            <span className="cm-kpi-value">{liveStats.pinned}/{MAX_PINNED_TESTIMONIALS}</span>
+                        </div>
                         <div className="cm-kpi-chip" title="Rata-rata rating kepuasan peserta">
                             <i className="fas fa-star text-warning"></i>
                             <span className="cm-kpi-label">Skor:</span>
@@ -988,10 +1055,32 @@ function TestimonialTab({ onCountsUpdated }) {
                                                 </button>
                                             </>
                                         ) : (
-                                            <div className="cm-t-approved-tag ms-1">
-                                                <i className="fas fa-shield-check text-success me-1"></i>
-                                                <span className="text-success small fw-semibold">Live</span>
-                                            </div>
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className={`btn btn-sm cm-btn-action ${item.is_pinned ? 'btn-warning text-dark fw-semibold' : 'btn-outline-secondary'}`}
+                                                    onClick={() => handleTogglePin(item)}
+                                                    disabled={isProc || (!item.is_pinned && liveStats.pinned >= MAX_PINNED_TESTIMONIALS)}
+                                                    title={
+                                                        item.is_pinned
+                                                            ? 'Lepas pin testimoni dari beranda'
+                                                            : liveStats.pinned >= MAX_PINNED_TESTIMONIALS
+                                                                ? `Maksimal ${MAX_PINNED_TESTIMONIALS} testimoni sudah di-pin`
+                                                                : 'Pin testimoni untuk diprioritaskan di beranda'
+                                                    }
+                                                >
+                                                    {isProc ? (
+                                                        <span className="spinner-border spinner-border-sm me-1"></span>
+                                                    ) : (
+                                                        <i className="fas fa-thumbtack me-1"></i>
+                                                    )}
+                                                    {item.is_pinned ? 'Dipin' : 'Pin'}
+                                                </button>
+                                                <div className="cm-t-approved-tag ms-1">
+                                                    <i className="fas fa-shield-check text-success me-1"></i>
+                                                    <span className="text-success small fw-semibold">Live</span>
+                                                </div>
+                                            </>
                                         )}
                                     </div>
                                 </div>
@@ -1132,9 +1221,27 @@ function TestimonialTab({ onCountsUpdated }) {
                                                         </button>
                                                     </>
                                                 ) : (
-                                                    <span className="text-success tiny fw-semibold ms-1">
-                                                        <i className="fas fa-check-circle me-1"></i>Live
-                                                    </span>
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            className={`btn btn-xs d-inline-flex align-items-center justify-content-center ${item.is_pinned ? 'btn-warning text-dark' : 'btn-outline-secondary'}`}
+                                                            style={{ width: "26px", height: "26px" }}
+                                                            onClick={() => handleTogglePin(item)}
+                                                            disabled={isProc || (!item.is_pinned && liveStats.pinned >= MAX_PINNED_TESTIMONIALS)}
+                                                            title={
+                                                                item.is_pinned
+                                                                    ? 'Lepas pin testimoni dari beranda'
+                                                                    : liveStats.pinned >= MAX_PINNED_TESTIMONIALS
+                                                                        ? `Maksimal ${MAX_PINNED_TESTIMONIALS} testimoni sudah di-pin`
+                                                                        : 'Pin testimoni ke beranda'
+                                                            }
+                                                        >
+                                                            <i className="fas fa-thumbtack"></i>
+                                                        </button>
+                                                        <span className="text-success tiny fw-semibold ms-1">
+                                                            <i className="fas fa-check-circle me-1"></i>Live
+                                                        </span>
+                                                    </>
                                                 )}
                                             </div>
                                         </td>

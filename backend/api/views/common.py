@@ -116,9 +116,9 @@ class TestimonialListAPIView(generics.GenericAPIView):
             roman_value = roman_values.get(roman_part, 0)
             
             # Convert letter to integer (a=1, b=2, etc.)
-            letter_value = ord(letter_part) - ord('a') + 1 if letter_part else 0
+            letter_value = (ord(letter_part) - ord('a') + 1) if (len(letter_part) == 1 and 'a' <= letter_part <= 'z') else 0
             
-            return (roman_value, -letter_value)  # Negative letter for descending order
+            return (roman_value, letter_value)
         except:
             return (0, 0)
     
@@ -126,31 +126,49 @@ class TestimonialListAPIView(generics.GenericAPIView):
         try:
             # [*] PHASE 4.11: Accept role parameter to filter testimonials by the role they testified as
             role = request.query_params.get('role', None)
+            max_items = 3 if role in ('student', 'instructor') else 6
             
             # ✨ PHASE 4.12.1: Fetch ONLY platform testimonials (course__isnull=True), NOT course reviews
-            # Fetch all active reviews with related user and profile data
-            reviews_query = api_models.Review.objects.filter(
+            base_query = api_models.Review.objects.filter(
                 active=True,
-                course__isnull=True  # ✨ PHASE 4.12.1: CRITICAL FIX - Only show platform testimonials, not course reviews
-            ).select_related('user', 'user__profile').order_by('-date')
+                course__isnull=True
+            ).select_related('user', 'user__profile')
             
-            # [*] PHASE 4.11: Filter by review role, NOT user role flags
-            # This allows multi-role users to testify separately as student and instructor
-            if role == 'student':
-                reviews_query = reviews_query.filter(role='student')
-            elif role == 'instructor':
-                reviews_query = reviews_query.filter(role='instructor')
-            # If no role specified or invalid role, return all reviews
+            if role in ('student', 'instructor'):
+                base_query = base_query.filter(role=role)
             
-            # Convert to list and sort by golongan (highest to lowest)
-            reviews_list = list(reviews_query)
-            reviews_list.sort(
-                key=lambda r: self.golongan_sort_key(r.user.golongan if r.user else ''),
-                reverse=True
+            # 1. Pinned testimonials take priority (ordered by most recently pinned, then newest date)
+            pinned_reviews = list(
+                base_query.filter(is_pinned=True).order_by('-pinned_at', '-date')[:max_items]
             )
+            top_reviews = list(pinned_reviews)
             
-            # Get top 3
-            top_reviews = reviews_list[:3]
+            # 2. Fill remaining empty slots using system ranking (golongan desc, then newest date)
+            if len(top_reviews) < max_items:
+                unpinned_reviews = list(base_query.filter(is_pinned=False).order_by('-date'))
+                unpinned_reviews.sort(
+                    key=lambda r: self.golongan_sort_key(r.user.golongan if r.user else ''),
+                    reverse=True
+                )
+                
+                # When showing combined homepage testimonials (no role filter), try to ensure at least 1 per role
+                if role not in ('student', 'instructor'):
+                    present_roles = {r.role for r in top_reviews}
+                    for required_role in ('student', 'instructor'):
+                        if len(top_reviews) >= max_items:
+                            break
+                        if required_role not in present_roles:
+                            match_idx = next(
+                                (idx for idx, r in enumerate(unpinned_reviews) if r.role == required_role),
+                                None
+                            )
+                            if match_idx is not None:
+                                top_reviews.append(unpinned_reviews.pop(match_idx))
+                                present_roles.add(required_role)
+                
+                remaining_slots = max_items - len(top_reviews)
+                if remaining_slots > 0:
+                    top_reviews.extend(unpinned_reviews[:remaining_slots])
             
             # Serialize the data
             testimonials_data = []
@@ -187,6 +205,7 @@ class TestimonialListAPIView(generics.GenericAPIView):
                     'review': review.review,
                     'rating': review.rating,
                     'role': review.role,  # [*] PHASE 4.11: Include role in response
+                    'is_pinned': review.is_pinned,
                     'image': image_url,  # ✨ PHASE 11.10: Now returns absolute URL with cache-busting
                     'date': review.date.isoformat()
                 })
@@ -289,6 +308,8 @@ class TestimonialCreateAPIView(generics.CreateAPIView):
                 existing_testimonial.review = review_text.strip()
                 existing_testimonial.rating = int(rating)
                 existing_testimonial.active = False  # [*] PHASE 4.12: Require admin approval after update
+                existing_testimonial.is_pinned = False
+                existing_testimonial.pinned_at = None
                 existing_testimonial.reply = None  # [*] FIX 4.15: Clear rejection reason on resubmission
                 existing_testimonial.save()
 

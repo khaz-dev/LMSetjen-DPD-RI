@@ -293,6 +293,7 @@ urlpatterns = [
     path("admin/testimonials/pending/", api_views.AdminPendingTestimonialsListAPIView.as_view()),
     path("admin/testimonials/approved/", api_views.AdminApprovedTestimonialsListAPIView.as_view()),
     path("admin/testimonials/<int:testimonial_id>/approve-reject/", api_views.AdminApproveRejectTestimonialAPIView.as_view()),
+    path("admin/testimonials/<int:testimonial_id>/pin/", api_views.AdminTogglePinTestimonialAPIView.as_view()),
 
     # ✨ TIER 1: Content Gap Analysis
     path("analytics/content-gaps/", api_views.ContentGapAnalysisView.as_view()),

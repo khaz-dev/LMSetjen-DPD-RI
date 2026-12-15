@@ -3516,6 +3516,8 @@ class Review(models.Model):
     rating = models.IntegerField(choices=RATING, default=1)
     reply = models.CharField(null=True, blank=True, max_length=1000)
     active = models.BooleanField(default=False)
+    is_pinned = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
     date = models.DateTimeField(default=timezone.now)   
 
     def __str__(self):

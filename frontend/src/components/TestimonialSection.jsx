@@ -6,8 +6,10 @@ import { useAvatarPreview } from "./Common/AvatarPreviewContext";
 
 /**
  * Testimonial Section Component
- * Fetches and displays top 3 testimonials by user's golongan (government rank)
- * Sorted from highest (IV/e) to lowest (II/a)
+ * Fetches and displays up to 6 testimonials (2 rows x 3 columns):
+ * 1. Pinned testimonials by Admin take priority (max 6)
+ * 2. Remaining empty slots are filled by system ranking (golongan IV/e -> II/a, newest date),
+ *    ensuring at least 1 testimonial per role (student & instructor) when available.
  */
 function TestimonialSection() {
   const { getAvatarPreviewProps } = useAvatarPreview();
@@ -21,22 +23,8 @@ function TestimonialSection() {
   const fetchTestimonials = async () => {
     try {
       setLoading(true);
-      // ✨ PHASE 4.11: Fetch BOTH student and instructor testimonials for homepage
-      const [studentRes, instructorRes] = await Promise.all([
-        apiInstance.get("statistics/testimonials/?role=student"),
-        apiInstance.get("statistics/testimonials/?role=instructor"),
-      ]);
-      
-      // Combine results from both roles
-      const studentTestimonials = (studentRes.data?.results || []).map(t => ({ ...t, role: "student" }));
-      const instructorTestimonials = (instructorRes.data?.results || []).map(t => ({ ...t, role: "instructor" }));
-      
-      // Combine and sort by date (newest first)
-      const allTestimonials = [...studentTestimonials, ...instructorTestimonials]
-        .sort((a, b) => new Date(b.date) - new Date(a.date))
-        .slice(0, 6); // Get top 6 (3 per role or mixed)
-      
-      setTestimonials(allTestimonials);
+      const res = await apiInstance.get("statistics/testimonials/");
+      setTestimonials((res.data?.results || []).slice(0, 6));
     } catch (error) {
       console.error("Error fetching testimonials:", error);
       Toast().fire({

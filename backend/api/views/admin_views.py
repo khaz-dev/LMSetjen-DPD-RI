@@ -3011,6 +3011,8 @@ class AdminApproveRejectTestimonialAPIView(generics.GenericAPIView):
             else:  # reject
                 # Instead of deleting, we keep it for record-keeping but mark as inactive permanently
                 testimonial.active = False
+                testimonial.is_pinned = False
+                testimonial.pinned_at = None
                 testimonial.reply = f"Ditolak oleh admin. Alasan: {reason}" if reason else "Ditolak oleh admin."
                 testimonial.save()
                 
@@ -3051,11 +3053,11 @@ class AdminApprovedTestimonialsListAPIView(generics.ListAPIView):
     authentication_classes = [JWTAuthentication]
     
     def get_queryset(self):
-        """Get all approved testimonials ordered by date (newest first)"""
+        """Get all approved testimonials ordered by pinned first, then date (newest first)"""
         return api_models.Review.objects.filter(
             active=True,
             course__isnull=True  # General testimonials only
-        ).select_related('user', 'user__profile').order_by('-date')
+        ).select_related('user', 'user__profile').order_by('-is_pinned', '-pinned_at', '-date')
     
     def list(self, request, *args, **kwargs):
         """Override to add custom response format"""
@@ -3082,6 +3084,8 @@ class AdminApprovedTestimonialsListAPIView(generics.ListAPIView):
                 'rating': review.rating,
                 'role': review.role,
                 'active': review.active,
+                'is_pinned': review.is_pinned,
+                'pinned_at': review.pinned_at.isoformat() if review.pinned_at else None,
                 'image': image_url,  # ✨ PHASE 11.10: Now returns absolute URL with cache-busting
                 'date': review.date.isoformat()
             })
@@ -3090,6 +3094,7 @@ class AdminApprovedTestimonialsListAPIView(generics.ListAPIView):
         pending_count = all_testimonials.filter(Q(active=False) & (Q(reply__isnull=True) | Q(reply=''))).count()
         approved_count = all_testimonials.filter(active=True).count()
         rejected_count = all_testimonials.filter(Q(active=False) & ~Q(reply='') & Q(reply__isnull=False)).count()
+        pinned_count = all_testimonials.filter(active=True, is_pinned=True).count()
         avg_rating = all_testimonials.aggregate(Avg('rating'))['rating__avg'] or 0.0
 
         return Response({
@@ -3099,11 +3104,98 @@ class AdminApprovedTestimonialsListAPIView(generics.ListAPIView):
                 'pending': pending_count,
                 'approved': approved_count,
                 'rejected': rejected_count,
+                'pinned': pinned_count,
+                'max_pinned': 6,
                 'total': all_testimonials.count(),
                 'avg_rating': round(float(avg_rating), 1)
             },
             'timestamp': timezone.now().isoformat()
         }, status=status.HTTP_200_OK)
+
+
+class AdminTogglePinTestimonialAPIView(generics.GenericAPIView):
+    """
+    Admin - Pin or unpin an approved testimonial for homepage display (max 6)
+    
+    PATCH /api/v1/admin/testimonials/<testimonial_id>/pin/
+    """
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    authentication_classes = [JWTAuthentication]
+    MAX_PINNED_TESTIMONIALS = 6
+
+    def patch(self, request, testimonial_id):
+        try:
+            from django.db import transaction
+            with transaction.atomic():
+                testimonial = api_models.Review.objects.select_for_update().filter(
+                    id=testimonial_id,
+                    course__isnull=True
+                ).first()
+                if not testimonial:
+                    return Response(
+                        {"error": "Testimoni tidak ditemukan"},
+                        status=status.HTTP_404_NOT_FOUND
+                    )
+
+                if not testimonial.active:
+                    return Response(
+                        {"error": "Hanya testimoni yang sudah disetujui yang dapat di-pin."},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                action = request.data.get('action') if isinstance(request.data, dict) else None
+                if action == 'pin':
+                    target_pinned = True
+                elif action == 'unpin':
+                    target_pinned = False
+                else:
+                    target_pinned = not testimonial.is_pinned
+
+                if target_pinned and not testimonial.is_pinned:
+                    current_pinned_count = api_models.Review.objects.select_for_update().filter(
+                        course__isnull=True,
+                        active=True,
+                        is_pinned=True
+                    ).count()
+                    if current_pinned_count >= self.MAX_PINNED_TESTIMONIALS:
+                        return Response(
+                            {
+                                "error": f"Maksimal {self.MAX_PINNED_TESTIMONIALS} testimoni yang dapat di-pin di beranda. Lepas pin salah satu testimoni terlebih dahulu.",
+                                "pinned_count": current_pinned_count,
+                                "max_pinned": self.MAX_PINNED_TESTIMONIALS
+                            },
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+                testimonial.is_pinned = target_pinned
+                testimonial.pinned_at = timezone.now() if target_pinned else None
+                testimonial.save(update_fields=['is_pinned', 'pinned_at'])
+
+                pinned_count = api_models.Review.objects.filter(
+                    course__isnull=True,
+                    active=True,
+                    is_pinned=True
+                ).count()
+
+                return Response(
+                    {
+                        "message": "Testimoni berhasil di-pin untuk ditampilkan di beranda." if target_pinned else "Pin testimoni berhasil dilepas.",
+                        "testimonial": {
+                            "id": testimonial.id,
+                            "is_pinned": testimonial.is_pinned,
+                            "pinned_at": testimonial.pinned_at.isoformat() if testimonial.pinned_at else None,
+                        },
+                        "pinned_count": pinned_count,
+                        "max_pinned": self.MAX_PINNED_TESTIMONIALS,
+                    },
+                    status=status.HTTP_200_OK
+                )
+        except Exception as e:
+            logger.error(f"Error toggling pin for testimonial {testimonial_id}: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Terjadi kesalahan saat mengubah status pin testimoni"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 
