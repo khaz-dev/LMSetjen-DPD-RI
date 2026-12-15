@@ -222,9 +222,18 @@ verify_runtime_health() {
 
     local local_health_url="http://127.0.0.1:${BACKEND_HOST_PORT}/api/v1/health/"
     if command -v curl > /dev/null 2>&1; then
-        if ! curl -fsS --max-time 15 "$local_health_url" > /dev/null; then
+        local health_ready=false
+        for attempt in $(seq 1 12); do
+            if curl -fsS --max-time 10 "$local_health_url" > /dev/null 2>&1; then
+                health_ready=true
+                break
+            fi
+            sleep 5
+        done
+        if [ "$health_ready" != "true" ]; then
             print_error "Local backend health check failed at: $local_health_url"
             print_info "This commonly means reverse proxy upstream port or backend bind mismatch"
+            run_compose logs --tail=50 backend || true
             return 1
         fi
 
