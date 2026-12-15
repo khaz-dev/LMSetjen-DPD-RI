@@ -2,6 +2,7 @@ import React, { forwardRef } from "react";
 import { isVideoFile } from "../../utils/videoContentUtils";
 import VideoPlayerUnggah from "./VideoPlayerUnggah";
 import NonVideoMediaViewer from "./NonVideoMediaViewer";
+import ErrorBoundary from "../ErrorBoundary";
 
 // ✨ PHASE X.X: VideoPlayer Router Component
 // Routes media playback to appropriate player based on media type:
@@ -41,20 +42,23 @@ const VideoPlayer = forwardRef(({
 
     if (!isUploadedVideo) {
         // Route to Multi-Format Media Viewer (Audio, PPTX, PDF, Docs, Links, YouTube, GDrive)
+        const viewerKey = normalizedVariantItem?.variant_item_id || normalizedVariantItem?.id;
         return (
-            <NonVideoMediaViewer
-                key={normalizedVariantItem?.variant_item_id || normalizedVariantItem?.id}
-                ref={ref}
-                variantItem={normalizedVariantItem}
-                variantContext={variantContext}
-                onClose={onClose}
-                handleMarkLessonAsCompleted={handleMarkLessonAsCompleted}
-                courseId={courseId}
-                course={course}
-                seekPosition={seekPosition}
-                onProgress={onProgress}
-                curriculumNav={curriculumNav}
-            />
+            <ErrorBoundary inline resetKey={viewerKey}>
+                <NonVideoMediaViewer
+                    key={viewerKey}
+                    ref={ref}
+                    variantItem={normalizedVariantItem}
+                    variantContext={variantContext}
+                    onClose={onClose}
+                    handleMarkLessonAsCompleted={handleMarkLessonAsCompleted}
+                    courseId={courseId}
+                    course={course}
+                    seekPosition={seekPosition}
+                    onProgress={onProgress}
+                    curriculumNav={curriculumNav}
+                />
+            </ErrorBoundary>
         );
     }
 

@@ -303,6 +303,17 @@ class Profile(models.Model):
     unor_nama = models.CharField(max_length=255, null=True, blank=True, help_text="Unit Organisasi Langsung (SIASN unorNama)")
     unor_induk_id = models.CharField(max_length=100, null=True, blank=True, help_text="External SIASN parent organization unit ID (unorIndukId)")
     unor_induk_nama = models.CharField(max_length=255, null=True, blank=True, help_text="Unit Organisasi Induk (SIASN unorIndukNama)")
+    asn_jenjang_jabatan = models.CharField(max_length=150, null=True, blank=True, help_text="Jenjang Jabatan ASN (SIASN json.asnJenjangJabatan)")
+
+    # Supervisor / Subordinate & HR fields from Peta Jabatan API (Internal Setjen DPD RI)
+    pangkat_golongan = models.CharField(max_length=100, null=True, blank=True, help_text="Pangkat & Golongan lengkap dari Peta Jabatan")
+    jenis_kelamin = models.CharField(max_length=30, null=True, blank=True, help_text="Jenis kelamin dari Peta Jabatan")
+    atasan_nip = models.CharField(max_length=50, null=True, blank=True, help_text="NIP Atasan Langsung dari Peta Jabatan")
+    atasan_nama = models.CharField(max_length=150, null=True, blank=True, help_text="Nama Atasan Langsung dari Peta Jabatan")
+    atasan_jabatan = models.CharField(max_length=255, null=True, blank=True, help_text="Jabatan Atasan Langsung dari Peta Jabatan")
+    atasan_unit = models.CharField(max_length=255, null=True, blank=True, help_text="Unit Kerja Atasan dari Peta Jabatan")
+    bawahan_langsung = models.JSONField(default=list, blank=True, help_text="Daftar bawahan langsung dari Peta Jabatan")
+    atasan_synced_at = models.DateTimeField(null=True, blank=True, help_text="Waktu terakhir sinkronisasi data kepegawaian Peta Jabatan")
     
     # Additional profile fields that might be useful
     user_type = models.CharField(max_length=20, choices=USER_TYPE_CHOICES, default='UMUM', null=True, blank=True)

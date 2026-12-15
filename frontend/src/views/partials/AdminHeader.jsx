@@ -538,7 +538,7 @@ function AdminHeader() {
                                                     role={isSuperAdmin ? 'Super Administrator' : 'Administrator'}
                                                     userType={profile?.user_type || userData?.user_type}
                                                     organization={profile?.unor_nama || profile?.organization_unit_name}
-                                                    position={profile?.position_name}
+                                                    position={profile?.position_name || profile?.jabatan_name || profile?.jenis_jabatan}
                                                     isOwnProfile={true}
                                                     size={42}
                                                     className="admin-profile-header-avatar-img"

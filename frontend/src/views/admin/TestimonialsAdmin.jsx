@@ -4,6 +4,7 @@ import Toast from '../plugin/Toast';
 import { SkeletonPage } from '../../components/skeletons/SkeletonComponents';
 import AdminHeader from '../partials/AdminHeader';
 import Footer from '../partials/Footer';
+import UserAvatar from '../../components/Common/UserAvatar';
 import './TestimonialsAdmin.css';
 
 /**
@@ -146,19 +147,18 @@ function TestimonialsAdmin() {
         <div key={testimonial.id} className="testimonial-card">
             <div className="testimonial-header">
                 <div className="testimonial-avatar">
-                    {testimonial.image ? (
-                        <img 
-                            src={testimonial.image} 
-                            alt={testimonial.full_name}
-                            onError={(e) => {
-                                e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(testimonial.full_name || 'User')}&background=0d9488&color=ffffff`;
-                            }}
-                        />
-                    ) : (
-                        <div className="avatar-initial">
-                            {testimonial.full_name ? testimonial.full_name[0] : 'U'}
-                        </div>
-                    )}
+                    <UserAvatar
+                        src={testimonial.image}
+                        name={testimonial.full_name || 'Pengguna'}
+                        userId={testimonial.user_id || testimonial.id}
+                        role={testimonial.role || 'Peserta'}
+                        userType={testimonial.user_type}
+                        organization={testimonial.unor_nama || testimonial.organization_unit_name}
+                        position={testimonial.position || testimonial.jabatan_name || testimonial.position_name}
+                        instansi={testimonial.instansi_asal}
+                        pekerjaan={testimonial.pekerjaan}
+                        size={48}
+                    />
                 </div>
                 <div className="testimonial-info">
                     <h5>{testimonial.full_name}</h5>

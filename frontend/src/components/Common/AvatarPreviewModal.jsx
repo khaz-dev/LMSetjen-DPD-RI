@@ -99,7 +99,13 @@ const AvatarPreviewModal = ({ previewData, onClose }) => {
     }
     if (position) infoItems.push({ icon: "fas fa-briefcase", text: position });
   } else {
-    if (pekerjaan) infoItems.push({ icon: "fas fa-briefcase", text: pekerjaan });
+    if (organization && organization !== instansi) {
+      infoItems.push({ icon: "fas fa-sitemap", text: organization });
+    }
+    if (position) infoItems.push({ icon: "fas fa-briefcase", text: position });
+    if (pekerjaan && pekerjaan !== position) {
+      infoItems.push({ icon: "fas fa-briefcase", text: pekerjaan });
+    }
     if (instansi) infoItems.push({ icon: "fas fa-building", text: instansi });
     if (location) infoItems.push({ icon: "fas fa-map-marker-alt", text: location });
   }

@@ -4,6 +4,7 @@ import Toast from "../../views/plugin/Toast";
 import UserData from "../../views/plugin/UserData";
 import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../utils/constants";
 import { useAvatarPreview } from "../Common/AvatarPreviewContext";
+import UserAvatar from "../Common/UserAvatar";
 import "./LeaderboardTab.css";
 
 function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
@@ -265,16 +266,16 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                     {podium[1] && (
                         <div className="podium-step podium-step-2">
                             <div className="podium-avatar-box">
-                                <img
-                                    src={podium[1].avatar ? getMediaUrl(podium[1].avatar) : DEFAULT_IMAGE_URL}
-                                    alt={podium[1].full_name}
+                                <UserAvatar
+                                    src={podium[1].avatar ? getMediaUrl(podium[1].avatar) : null}
+                                    name={podium[1].full_name}
+                                    userId={podium[1].user_id || podium[1].id}
+                                    role={podium[1].global_stats?.level_name || "Peserta"}
+                                    userType={podium[1].user_type}
+                                    organization={podium[1].unor_nama || podium[1].organization_unit_name}
+                                    position={podium[1].jabatan_name || podium[1].position_name}
+                                    size={56}
                                     className="podium-avatar"
-                                    onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                    {...getAvatarPreviewProps({
-                                        imageUrl: podium[1].avatar ? getMediaUrl(podium[1].avatar) : null,
-                                        name: podium[1].full_name,
-                                        role: podium[1].global_stats?.level_name || "Peserta",
-                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[1].full_name}>
@@ -290,16 +291,16 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                         <div className="podium-step podium-step-1">
                             <div className="podium-avatar-box">
                                 <i className="fas fa-crown podium-crown"></i>
-                                <img
-                                    src={podium[0].avatar ? getMediaUrl(podium[0].avatar) : DEFAULT_IMAGE_URL}
-                                    alt={podium[0].full_name}
+                                <UserAvatar
+                                    src={podium[0].avatar ? getMediaUrl(podium[0].avatar) : null}
+                                    name={podium[0].full_name}
+                                    userId={podium[0].user_id || podium[0].id}
+                                    role={podium[0].global_stats?.level_name || "Peserta"}
+                                    userType={podium[0].user_type}
+                                    organization={podium[0].unor_nama || podium[0].organization_unit_name}
+                                    position={podium[0].jabatan_name || podium[0].position_name}
+                                    size={68}
                                     className="podium-avatar"
-                                    onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                    {...getAvatarPreviewProps({
-                                        imageUrl: podium[0].avatar ? getMediaUrl(podium[0].avatar) : null,
-                                        name: podium[0].full_name,
-                                        role: podium[0].global_stats?.level_name || "Peserta",
-                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[0].full_name}>
@@ -314,16 +315,16 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                     {podium[2] && (
                         <div className="podium-step podium-step-3">
                             <div className="podium-avatar-box">
-                                <img
-                                    src={podium[2].avatar ? getMediaUrl(podium[2].avatar) : DEFAULT_IMAGE_URL}
-                                    alt={podium[2].full_name}
+                                <UserAvatar
+                                    src={podium[2].avatar ? getMediaUrl(podium[2].avatar) : null}
+                                    name={podium[2].full_name}
+                                    userId={podium[2].user_id || podium[2].id}
+                                    role={podium[2].global_stats?.level_name || "Peserta"}
+                                    userType={podium[2].user_type}
+                                    organization={podium[2].unor_nama || podium[2].organization_unit_name}
+                                    position={podium[2].jabatan_name || podium[2].position_name}
+                                    size={52}
                                     className="podium-avatar"
-                                    onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                    {...getAvatarPreviewProps({
-                                        imageUrl: podium[2].avatar ? getMediaUrl(podium[2].avatar) : null,
-                                        name: podium[2].full_name,
-                                        role: podium[2].global_stats?.level_name || "Peserta",
-                                    })}
                                 />
                             </div>
                             <div className="podium-name" title={podium[2].full_name}>
@@ -415,16 +416,16 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
                                         </td>
                                         <td>
                                             <div className="student-meta-cell">
-                                                <img
-                                                    src={student.avatar ? getMediaUrl(student.avatar) : DEFAULT_IMAGE_URL}
-                                                    alt={student.full_name}
+                                                <UserAvatar
+                                                    src={student.avatar ? getMediaUrl(student.avatar) : null}
+                                                    name={student.full_name}
+                                                    userId={student.user_id || student.id}
+                                                    role={student.global_stats?.level_name || "Peserta"}
+                                                    userType={student.user_type}
+                                                    organization={student.unor_nama || student.organization_unit_name}
+                                                    position={student.jabatan_name || student.position_name}
+                                                    size={36}
                                                     className="student-table-avatar"
-                                                    onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                                    {...getAvatarPreviewProps({
-                                                        imageUrl: student.avatar ? getMediaUrl(student.avatar) : null,
-                                                        name: student.full_name,
-                                                        role: student.global_stats?.level_name || "Peserta",
-                                                    })}
                                                 />
                                                 <div>
                                                     <div className="student-name-bold">

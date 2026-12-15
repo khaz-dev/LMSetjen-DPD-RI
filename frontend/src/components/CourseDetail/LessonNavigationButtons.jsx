@@ -58,9 +58,10 @@ const LessonNavigationButtons = ({
   }
 
   return (
-    <div className="d-flex align-items-center gap-2 flex-wrap">
+    <div className="d-flex align-items-center gap-2 flex-wrap" translate="no">
       {showPrev && (
         <button
+          key="nav-prev-btn"
           type="button"
           className={prevBtnClass}
           onClick={(e) => {
@@ -76,10 +77,15 @@ const LessonNavigationButtons = ({
         </button>
       )}
 
-      {renderMiddle}
+      {renderMiddle ? (
+        <span key="nav-middle-slot" className="d-inline-flex align-items-center">
+          {renderMiddle}
+        </span>
+      ) : null}
 
       {showNext && (
         <button
+          key="nav-next-btn"
           type="button"
           className={nextBtnClass}
           disabled={nextDisabled}
@@ -93,9 +99,9 @@ const LessonNavigationButtons = ({
         >
           <span>Selanjutnya</span>
           {isNextLocked && hasNext ? (
-            <i className="fas fa-lock" style={{ fontSize: "10px" }}></i>
+            <i key="next-lock-icon" className="fas fa-lock" style={{ fontSize: "10px" }}></i>
           ) : (
-            <i className="fas fa-chevron-right" style={{ fontSize: "10px" }}></i>
+            <i key="next-arrow-icon" className="fas fa-chevron-right" style={{ fontSize: "10px" }}></i>
           )}
         </button>
       )}

@@ -12,6 +12,7 @@ import KirkpatrickAnalyticsView from "../../components/CourseDetail/KirkpatrickA
 import KirkpatrickLevel2AnalyticsView from "../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
 import OpenAssignmentResponsesPanel from "../instructor/components/OpenAssignmentResponsesPanel";
 import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../components/Common/UserAvatar";
 import "./AdminCourseEvaluation.css";
 
 /**
@@ -1134,18 +1135,16 @@ function AdminCourseEvaluation() {
                                                                 <td style={{ textAlign: "center", color: "#64748b" }}>{idx + 1}</td>
                                                                 <td>
                                                                     <div className="ace-user-cell">
-                                                                        <img
-                                                                            src={s.avatar || "/images/placeholders/default-avatar.svg"}
-                                                                            alt={s.full_name}
+                                                                        <UserAvatar
+                                                                            src={s.avatar}
+                                                                            name={s.full_name || s.username || "Pengguna"}
+                                                                            userId={s.user_id || s.id}
+                                                                            role="Peserta"
+                                                                            userType={uInfo.user_type || s.user_type}
+                                                                            organization={uInfo.unit_organisasi || uInfo.unor_nama}
+                                                                            position={uInfo.jabatan}
+                                                                            size={34}
                                                                             className="ace-avatar-mini"
-                                                                            onError={(e) => {
-                                                                                e.target.src = "/images/placeholders/default-avatar.svg";
-                                                                            }}
-                                                                            {...getAvatarPreviewProps({
-                                                                                imageUrl: s.avatar,
-                                                                                name: s.full_name || s.username,
-                                                                                role: uInfo.jabatan || "Pegawai Setjen DPD RI",
-                                                                            })}
                                                                         />
                                                                         <div>
                                                                             <div className="ace-user-name">{s.full_name || s.username}</div>
@@ -1483,18 +1482,16 @@ function AdminCourseEvaluation() {
                                                                 <div>
                                                                     <div className="ace-review-card-head">
                                                                         <div className="ace-rc-author">
-                                                                            <img
-                                                                                src={rev.avatar || "/images/placeholders/default-avatar.svg"}
-                                                                                alt={rev.full_name}
+                                                                            <UserAvatar
+                                                                                src={rev.avatar}
+                                                                                name={rev.full_name || "Pegawai DPD RI"}
+                                                                                userId={rev.user_id || rev.id}
+                                                                                role="Peserta"
+                                                                                userType={rev.user_type}
+                                                                                organization={rev.unor_nama || rev.organization_unit_name}
+                                                                                position={rev.jabatan_name || rev.position_name}
+                                                                                size={36}
                                                                                 className="ace-rc-avatar"
-                                                                                onError={(e) => {
-                                                                                    e.target.src = "/images/placeholders/default-avatar.svg";
-                                                                                }}
-                                                                                {...getAvatarPreviewProps({
-                                                                                    imageUrl: rev.avatar,
-                                                                                    name: rev.full_name || "Pegawai DPD RI",
-                                                                                    role: "Pegawai DPD RI",
-                                                                                })}
                                                                             />
                                                                             <div>
                                                                                 <div className="ace-rc-author-name">{rev.full_name || "Pegawai DPD RI"}</div>

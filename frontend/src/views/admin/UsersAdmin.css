@@ -2248,7 +2248,7 @@
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    z-index: 2147483647 !important; /* Topmost layer */
+    z-index: 10500 !important; /* Above page chrome, below AvatarPreviewModal */
     padding: 16px !important;
     margin: 0 !important;
     overflow-y: auto !important;
@@ -2267,12 +2267,11 @@
     max-height: 88vh !important;
     margin: auto !important;
     position: relative !important;
-    z-index: 2147483647 !important;
     display: flex !important;
     flex-direction: column !important;
     overflow: hidden !important;
     animation: modalSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    z-index: 100000 !important;
+    z-index: 10501 !important;
     box-sizing: border-box !important;
 }
 
@@ -2422,29 +2421,29 @@
 
 .view-hero-avatar {
     position: relative;
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, #002B49 0%, #005a9c 100%);
+    width: 64px;
+    height: 64px;
+    border-radius: 9999px;
+    background: transparent;
     color: #ffffff;
     font-size: 1.15rem;
     font-weight: 700;
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px solid #E6A817;
-    box-shadow: 0 3px 8px rgba(0, 43, 73, 0.15);
     flex-shrink: 0;
 }
 
 .hero-status-dot {
     position: absolute;
-    bottom: -2px;
-    right: -2px;
-    width: 11px;
-    height: 11px;
+    bottom: 2px;
+    right: 2px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     border: 2px solid #ffffff;
+    z-index: 2;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 .hero-status-dot.active {
     background: #10b981;

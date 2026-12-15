@@ -1382,10 +1382,10 @@ function UsersAdmin() {
                                                                 src={resolveUserAvatar(user)}
                                                                 name={user.full_name || user.username || "Pengguna"}
                                                                 userId={user.id}
-                                                                role={user.position_name || (user.is_instructor ? "Instruktur" : user.is_staff ? "Admin" : "Peserta")}
+                                                                role={user.is_instructor ? "Instruktur" : (user.is_admin || user.is_staff) ? "Admin" : "Peserta"}
                                                                 userType={user.user_type}
                                                                 organization={user.unor_nama || user.organization_unit_name}
-                                                                position={user.position_name}
+                                                                position={user.jabatan_name || user.position_name || user.jenis_jabatan}
                                                                 instansi={user.instansi_asal}
                                                                 pekerjaan={user.pekerjaan}
                                                                 profileUrl={user.teacher_id ? `/instructor-profile/${user.teacher_id}/` : null}
@@ -1649,10 +1649,10 @@ function UsersAdmin() {
                                                                 src={resolveUserAvatar(info)}
                                                                 name={info?.full_name || info?.username || "Pengguna"}
                                                                 userId={info?.id}
-                                                                role={info?.position_name || (info?.is_instructor ? "Instruktur" : info?.is_staff ? "Admin" : "Peserta")}
+                                                                role={info?.is_instructor ? "Instruktur" : (info?.is_admin || info?.is_staff) ? "Admin" : "Peserta"}
                                                                 userType={info?.user_type}
                                                                 organization={info?.unor_nama || info?.organization_unit_name}
-                                                                position={info?.position_name}
+                                                                position={info?.jabatan_name || info?.position_name || info?.jenis_jabatan}
                                                                 instansi={info?.instansi_asal}
                                                                 pekerjaan={info?.pekerjaan}
                                                                 profileUrl={info?.teacher_id ? `/instructor-profile/${info.teacher_id}/` : null}
@@ -1724,6 +1724,26 @@ function UsersAdmin() {
                                                                 </span>
                                                             </div>
                                                         )}
+                                                        {selectedUser?.user_info?.jenis_jabatan && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Jenis Jabatan</span>
+                                                                <span className="v-value">{selectedUser?.user_info?.jenis_jabatan}</span>
+                                                            </div>
+                                                        )}
+                                                        {(selectedUser?.user_info?.asn_jenjang_jabatan || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Jenjang Jabatan</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.asn_jenjang_jabatan || <em className="text-muted">Belum disinkronkan</em>}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {selectedUser?.user_info?.kelas_jabatan && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Kelas Jabatan</span>
+                                                                <span className="v-value font-mono">{selectedUser?.user_info?.kelas_jabatan}</span>
+                                                            </div>
+                                                        )}
                                                         {(selectedUser?.user_info?.instansi_asal || selectedUser?.user_info?.is_internal) && (
                                                             <div className="view-table-row">
                                                                 <span className="v-label">Asal Instansi</span>
@@ -1748,10 +1768,79 @@ function UsersAdmin() {
                                                                 </span>
                                                             </div>
                                                         )}
-                                                        {selectedUser?.user_info?.golongan && (
+                                                        {(selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                            <>
+                                                                <div className="view-table-row">
+                                                                    <span className="v-label">Atasan Langsung</span>
+                                                                    <span className="v-value font-medium">
+                                                                        {selectedUser?.user_info?.atasan_nama || (
+                                                                            selectedUser?.user_info?.atasan_synced_at
+                                                                                ? <em className="text-muted">Tidak ada atasan langsung</em>
+                                                                                : <em className="text-muted">Belum disinkronkan</em>
+                                                                        )}
+                                                                    </span>
+                                                                </div>
+                                                                {selectedUser?.user_info?.atasan_nip && (
+                                                                    <div className="view-table-row">
+                                                                        <span className="v-label">NIP Atasan</span>
+                                                                        <span className="v-value font-mono">{selectedUser?.user_info?.atasan_nip}</span>
+                                                                    </div>
+                                                                )}
+                                                                {selectedUser?.user_info?.atasan_jabatan && (
+                                                                    <div className="view-table-row">
+                                                                        <span className="v-label">Jabatan Atasan</span>
+                                                                        <span className="v-value">{selectedUser?.user_info?.atasan_jabatan}</span>
+                                                                    </div>
+                                                                )}
+                                                                {selectedUser?.user_info?.atasan_unit && (
+                                                                    <div className="view-table-row">
+                                                                        <span className="v-label">Unit Atasan</span>
+                                                                        <span className="v-value">{selectedUser?.user_info?.atasan_unit}</span>
+                                                                    </div>
+                                                                )}
+                                                                <div className="view-table-row">
+                                                                    <span className="v-label">
+                                                                        Bawahan Langsung
+                                                                        {Array.isArray(selectedUser?.user_info?.bawahan_langsung) && selectedUser.user_info.bawahan_langsung.length > 0 && (
+                                                                            <span className="ms-1 badge bg-secondary">{selectedUser.user_info.bawahan_langsung.length}</span>
+                                                                        )}
+                                                                    </span>
+                                                                    <span className="v-value">
+                                                                        {Array.isArray(selectedUser?.user_info?.bawahan_langsung) && selectedUser.user_info.bawahan_langsung.length > 0 ? (
+                                                                            <div style={{ maxHeight: '160px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                                                {selectedUser.user_info.bawahan_langsung.map((sub, idx) => (
+                                                                                    <div key={sub.nip || idx} style={{ padding: '4px 8px', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.03)', fontSize: '0.85em', lineHeight: 1.35 }}>
+                                                                                        <div className="font-medium">{sub.nama || '-'}</div>
+                                                                                        <div className="text-muted" style={{ fontSize: '0.9em' }}>
+                                                                                            {sub.nip && <span className="font-mono me-2">{sub.nip}</span>}
+                                                                                            {sub.jabatan && <span>• {sub.jabatan}</span>}
+                                                                                        </div>
+                                                                                    </div>
+                                                                                ))}
+                                                                            </div>
+                                                                        ) : selectedUser?.user_info?.atasan_synced_at ? (
+                                                                            <em className="text-muted">Tidak ada bawahan langsung</em>
+                                                                        ) : (
+                                                                            <em className="text-muted">Belum disinkronkan</em>
+                                                                        )}
+                                                                    </span>
+                                                                </div>
+                                                            </>
+                                                        )}
+                                                        {(selectedUser?.user_info?.pangkat_golongan || selectedUser?.user_info?.golongan) && (
                                                             <div className="view-table-row">
-                                                                <span className="v-label">Golongan / Ruang</span>
-                                                                <span className="v-value">{selectedUser?.user_info?.golongan}</span>
+                                                                <span className="v-label">Pangkat / Golongan</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.pangkat_golongan || selectedUser?.user_info?.golongan}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {(selectedUser?.user_info?.jenis_kelamin || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Jenis Kelamin</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.jenis_kelamin || <em className="text-muted">Belum disinkronkan</em>}
+                                                                </span>
                                                             </div>
                                                         )}
                                                         {selectedUser?.user_info?.pekerjaan && (
@@ -1792,6 +1881,7 @@ function UsersAdmin() {
                                                                 {selectedUser?.user_info?.is_student && <span className="role-chip student">🎓 Peserta</span>}
                                                                 {selectedUser?.user_info?.is_instructor && <span className="role-chip teacher">👨‍🏫 Instruktur</span>}
                                                                 {selectedUser?.user_info?.is_admin && <span className="role-chip admin">⚙️ Admin</span>}
+                                                                {selectedUser?.user_info?.is_super_admin && <span className="role-chip admin">👑 Super Admin</span>}
                                                             </div>
                                                         </div>
                                                         <div className="view-table-row">
@@ -1812,6 +1902,32 @@ function UsersAdmin() {
                                                                 {selectedUser?.user_info?.last_login ? dayjs(selectedUser.user_info.last_login).format("DD MMM YYYY, HH:mm [WIB]") : <em className="text-muted">Belum pernah login</em>}
                                                             </span>
                                                         </div>
+                                                        <div className="view-table-row">
+                                                            <span className="v-label">Status Aktivitas</span>
+                                                            <span className="v-value">
+                                                                {selectedUser?.user_info?.is_online ? (
+                                                                    <span className="text-success font-semibold">● Online</span>
+                                                                ) : selectedUser?.user_info?.last_seen ? (
+                                                                    <span>Aktif {dayjs(selectedUser.user_info.last_seen).format("DD MMM YYYY, HH:mm [WIB]")}</span>
+                                                                ) : (
+                                                                    <em className="text-muted">Offline</em>
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                        {(selectedUser?.user_info?.is_internal || selectedUser?.user_info?.last_sync_date) && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Sinkronisasi Terakhir</span>
+                                                                <span className="v-value">
+                                                                    {selectedUser?.user_info?.last_sync_date ? dayjs(selectedUser.user_info.last_sync_date).format("DD MMM YYYY, HH:mm [WIB]") : <em className="text-muted">Belum disinkronkan</em>}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {(selectedUser?.user_info?.is_internal || selectedUser?.user_info?.external_id) && selectedUser?.user_info?.external_status && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Status Kepegawaian</span>
+                                                                <span className="v-value font-mono">{selectedUser?.user_info?.external_status}</span>
+                                                            </div>
+                                                        )}
                                                         <div className="view-table-row">
                                                             <span className="v-label">ID Pengguna (PK)</span>
                                                             <span className="v-value font-mono">#{selectedUser?.user_info?.id}</span>

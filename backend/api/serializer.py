@@ -6,7 +6,11 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from userauths.models import Profile, User, Admin, OrganizationUnit, Position
 from django.conf import settings
-from api.avatar_utils import resolve_profile_avatar_url
+from api.avatar_utils import (
+    resolve_profile_avatar_url,
+    resolve_user_position_name,
+    resolve_user_organization_name,
+)
 
 class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
@@ -185,6 +189,15 @@ class UserSerializer(serializers.ModelSerializer):
     unit_organisasi_name = serializers.SerializerMethodField()
     unor_nama = serializers.SerializerMethodField()
     unor_induk_nama = serializers.SerializerMethodField()
+    asn_jenjang_jabatan = serializers.SerializerMethodField()
+    pangkat_golongan = serializers.SerializerMethodField()
+    jenis_kelamin = serializers.SerializerMethodField()
+    atasan_nip = serializers.SerializerMethodField()
+    atasan_nama = serializers.SerializerMethodField()
+    atasan_jabatan = serializers.SerializerMethodField()
+    atasan_unit = serializers.SerializerMethodField()
+    bawahan_langsung = serializers.SerializerMethodField()
+    atasan_synced_at = serializers.SerializerMethodField()
     is_super_admin = serializers.SerializerMethodField()
     is_online = serializers.SerializerMethodField()
     
@@ -208,8 +221,20 @@ class UserSerializer(serializers.ModelSerializer):
             'unit_organisasi_name',
             'unor_nama',
             'unor_induk_nama',
+            'asn_jenjang_jabatan',
+            'pangkat_golongan',
+            'jenis_kelamin',
+            'atasan_nip',
+            'atasan_nama',
+            'atasan_jabatan',
+            'atasan_unit',
+            'bawahan_langsung',
+            'atasan_synced_at',
             'golongan',
             'kelas_jabatan',
+            'external_id',
+            'external_status',
+            'last_sync_date',
             'instansi_asal',
             'provinsi',
             'kota_kabupaten',
@@ -274,6 +299,41 @@ class UserSerializer(serializers.ModelSerializer):
             return getattr(profile, 'unor_induk_nama', None) if profile else None
         except Exception:
             return None
+
+    def _get_profile_attr(self, obj, attr):
+        try:
+            profile = getattr(obj, 'profile', None)
+            return getattr(profile, attr, None) if profile else None
+        except Exception:
+            return None
+
+    def get_atasan_nip(self, obj):
+        return self._get_profile_attr(obj, 'atasan_nip')
+
+    def get_atasan_nama(self, obj):
+        return self._get_profile_attr(obj, 'atasan_nama')
+
+    def get_atasan_jabatan(self, obj):
+        return self._get_profile_attr(obj, 'atasan_jabatan')
+
+    def get_atasan_unit(self, obj):
+        return self._get_profile_attr(obj, 'atasan_unit')
+
+    def get_atasan_synced_at(self, obj):
+        return self._get_profile_attr(obj, 'atasan_synced_at')
+
+    def get_asn_jenjang_jabatan(self, obj):
+        return self._get_profile_attr(obj, 'asn_jenjang_jabatan')
+
+    def get_pangkat_golongan(self, obj):
+        return self._get_profile_attr(obj, 'pangkat_golongan')
+
+    def get_jenis_kelamin(self, obj):
+        return self._get_profile_attr(obj, 'jenis_kelamin')
+
+    def get_bawahan_langsung(self, obj):
+        val = self._get_profile_attr(obj, 'bawahan_langsung')
+        return val if isinstance(val, list) else []
     
     def get_is_super_admin(self, obj):
         try:
@@ -707,6 +767,10 @@ class TeacherSerializer(serializers.ModelSerializer):
             data['pekerjaan'] = getattr(instance.user, 'pekerjaan', '') or ''
             data['provinsi'] = getattr(instance.user, 'provinsi', '') or ''
             data['kota_kabupaten'] = getattr(instance.user, 'kota_kabupaten', '') or ''
+            data['jabatan_name'] = resolve_user_position_name(instance.user)
+            data['position_name'] = data['jabatan_name']
+            data['unor_nama'] = resolve_user_organization_name(instance.user)
+            data['organization_unit_name'] = data['unor_nama']
             if not data.get('image'):
                 fallback_img = resolve_profile_avatar_url(
                     user=instance.user,
@@ -756,6 +820,10 @@ class BasicTeacherSerializer(serializers.ModelSerializer):
             data['jenis_jabatan'] = getattr(instance.user, 'jenis_jabatan', '') or ''
             data['golongan'] = getattr(instance.user, 'golongan', '') or ''
             data['kelas_jabatan'] = getattr(instance.user, 'kelas_jabatan', '') or ''
+            data['jabatan_name'] = resolve_user_position_name(instance.user)
+            data['position_name'] = data['jabatan_name']
+            data['unor_nama'] = resolve_user_organization_name(instance.user)
+            data['organization_unit_name'] = data['unor_nama']
             if not data.get('image'):
                 fallback_img = resolve_profile_avatar_url(
                     user=instance.user,
@@ -3278,6 +3346,7 @@ class ExternalUserDataSerializer(serializers.Serializer):
     unor_nama = serializers.CharField(allow_null=True, required=False, allow_blank=True)
     unor_induk_id = serializers.CharField(allow_null=True, required=False, allow_blank=True)
     unor_induk_nama = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    asn_jenjang_jabatan = serializers.CharField(allow_null=True, required=False, allow_blank=True)
 
 
 class SearchAnalyticsSerializer(serializers.ModelSerializer):
@@ -4146,8 +4215,9 @@ class Question_Answer_MessageSerializer(serializers.ModelSerializer):
                     'user_id': obj.user.id,
                     'full_name': obj.user.full_name or 'Anonim',
                     'image': image_url,
-                    'position_name': profile.position.name if profile and profile.position else None,
-                    'organization_unit_name': profile.organization_unit.name if profile and profile.organization_unit else None,
+                    'position_name': resolve_user_position_name(obj.user),
+                    'organization_unit_name': resolve_user_organization_name(obj.user),
+                    'user_type': getattr(obj.user, 'user_type', 'UMUM') or 'UMUM',
                     'country': profile.country if profile else None,
                     'is_staff': bool(obj.user.is_staff or obj.user.is_superuser) if obj.user else False,
                 }
@@ -4266,8 +4336,9 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
                     'user_id': obj.user.id,
                     'full_name': obj.user.full_name or 'Anonim',
                     'image': image_url,
-                    'position_name': profile.position.name if profile and profile.position else None,
-                    'organization_unit_name': profile.organization_unit.name if profile and profile.organization_unit else None,
+                    'position_name': resolve_user_position_name(obj.user),
+                    'organization_unit_name': resolve_user_organization_name(obj.user),
+                    'user_type': getattr(obj.user, 'user_type', 'UMUM') or 'UMUM',
                     'country': profile.country if profile else None,
                     'is_staff': bool(obj.user.is_staff or obj.user.is_superuser) if obj.user else False,
                 }
@@ -4625,20 +4696,10 @@ class RankedStudentSerializer(serializers.Serializer):
         return representation
     
     def get_position_name(self, obj):
-        try:
-            if obj.user and hasattr(obj.user, 'profile') and obj.user.profile and obj.user.profile.position:
-                return getattr(obj.user.profile.position, 'name', None) or getattr(obj.user.profile.position, 'title', None) or str(obj.user.profile.position)
-        except:
-            pass
-        return None
+        return resolve_user_position_name(getattr(obj, 'user', None))
     
     def get_organization_unit_name(self, obj):
-        try:
-            if obj.user and hasattr(obj.user, 'profile') and obj.user.profile and obj.user.profile.organization_unit:
-                return obj.user.profile.organization_unit.name
-        except:
-            pass
-        return None
+        return resolve_user_organization_name(getattr(obj, 'user', None))
     
     def get_country(self, obj):
         try:
@@ -4811,20 +4872,10 @@ class RankedInstructorSerializer(serializers.Serializer):
         return representation
     
     def get_position_name(self, obj):
-        try:
-            if obj.user and hasattr(obj.user, 'profile') and obj.user.profile and obj.user.profile.position:
-                return getattr(obj.user.profile.position, 'name', None) or getattr(obj.user.profile.position, 'title', None) or str(obj.user.profile.position)
-        except:
-            pass
-        return None
+        return resolve_user_position_name(getattr(obj, 'user', None))
     
     def get_organization_unit_name(self, obj):
-        try:
-            if obj.user and hasattr(obj.user, 'profile') and obj.user.profile and obj.user.profile.organization_unit:
-                return obj.user.profile.organization_unit.name
-        except:
-            pass
-        return None
+        return resolve_user_organization_name(getattr(obj, 'user', None))
     
     def get_country(self, obj):
         try:
@@ -5292,8 +5343,8 @@ class ForumTopicMessageSerializer(serializers.ModelSerializer):
                     'user_id': obj.user.id,
                     'full_name': obj.user.full_name or obj.user.username or 'Anonim',
                     'image': image_url,
-                    'position_name': profile.position.name if profile and profile.position else None,
-                    'organization_unit_name': profile.organization_unit.name if profile and profile.organization_unit else None,
+                    'position_name': resolve_user_position_name(obj.user),
+                    'organization_unit_name': resolve_user_organization_name(obj.user),
                     'user_type': getattr(obj.user, 'user_type', 'UMUM'),
                     'is_staff': bool(obj.user.is_staff or obj.user.is_superuser),
                     'is_instructor': bool(getattr(obj.user, 'is_instructor', False)),
@@ -5604,8 +5655,8 @@ class ForumTopicSerializer(serializers.ModelSerializer):
                     'user_id': obj.user.id,
                     'full_name': obj.user.full_name or obj.user.username or 'Anonim',
                     'image': image_url,
-                    'position_name': profile.position.name if profile and profile.position else None,
-                    'organization_unit_name': profile.organization_unit.name if profile and profile.organization_unit else None,
+                    'position_name': resolve_user_position_name(obj.user),
+                    'organization_unit_name': resolve_user_organization_name(obj.user),
                     'user_type': getattr(obj.user, 'user_type', 'UMUM'),
                     'is_staff': bool(obj.user.is_staff or obj.user.is_superuser),
                     'is_instructor': bool(getattr(obj.user, 'is_instructor', False)),

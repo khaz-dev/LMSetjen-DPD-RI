@@ -85,3 +85,43 @@ def resolve_profile_avatar_url(profile=None, request=None, user=None):
                 return ext_url
 
     return None
+
+
+def resolve_user_position_name(user):
+    """Return user's current position name from profile.position or user.jenis_jabatan."""
+    if not user:
+        return None
+    try:
+        profile = getattr(user, "profile", None)
+        pos = getattr(profile, "position", None) if profile else None
+        if pos:
+            name = getattr(pos, "name", None) or getattr(pos, "title", None) or str(pos)
+            if name and str(name).strip():
+                return str(name).strip()
+        jenis = getattr(user, "jenis_jabatan", None)
+        if jenis and str(jenis).strip():
+            return str(jenis).strip()
+    except Exception:
+        pass
+    return None
+
+
+def resolve_user_organization_name(user):
+    """Return user's direct unit name from profile.unor_nama or profile.organization_unit."""
+    if not user:
+        return None
+    try:
+        profile = getattr(user, "profile", None)
+        if not profile:
+            return None
+        unor_nama = getattr(profile, "unor_nama", None)
+        if unor_nama and str(unor_nama).strip():
+            return str(unor_nama).strip()
+        org_unit = getattr(profile, "organization_unit", None)
+        if org_unit:
+            name = getattr(org_unit, "name", None) or str(org_unit)
+            if name and str(name).strip():
+                return str(name).strip()
+    except Exception:
+        pass
+    return None

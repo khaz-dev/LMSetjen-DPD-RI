@@ -362,10 +362,11 @@ const LessonCompletionQuestionModal = ({
                         <span>Wajib dijawab dengan benar untuk menyelesaikan pelajaran</span>
                     </div>
 
-                    <div className="lcm-footer-actions">
+                    <div className="lcm-footer-actions" translate="no">
                         {/* "Pelajari Kembali" button appears when user answered wrong */}
                         {hasAnsweredWrong && (
                             <button
+                                key="lcm-retry-btn"
                                 type="button"
                                 className="btn btn-sm btn-outline-secondary lcm-btn-secondary"
                                 onClick={() => {
@@ -376,17 +377,18 @@ const LessonCompletionQuestionModal = ({
                                 disabled={isSubmitting}
                             >
                                 <i className="fas fa-undo me-1"></i>
-                                Pelajari Kembali
+                                <span>Pelajari Kembali</span>
                             </button>
                         )}
                         <button
+                            key="lcm-submit-btn"
                             type="button"
                             className="btn btn-sm lcm-btn-primary"
                             onClick={handleSubmitAnswer}
                             disabled={!isAnswered() || isSubmitting}
                         >
                             <i className={`fas ${isSubmitting ? 'fa-spinner fa-spin' : 'fa-check'} me-1`}></i>
-                            {isSubmitting ? 'Memproses...' : 'Kirim Jawaban'}
+                            <span>{isSubmitting ? 'Memproses...' : 'Kirim Jawaban'}</span>
                         </button>
                     </div>
                 </div>

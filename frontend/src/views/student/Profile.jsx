@@ -831,7 +831,14 @@ function Profile() {
                                                     {...getAvatarPreviewProps({
                                                         imageUrl: uiState.imagePreview,
                                                         name: profileData.full_name || "Peserta",
-                                                        role: profileData.position_name || profileData.profession || "Peserta",
+                                                        userId: userData?.user_id,
+                                                        role: "Peserta",
+                                                        userType: profileData.user_type || userData?.user_type,
+                                                        organization: profileData.unor_nama || profileData.organization_unit_name,
+                                                        position: profileData.position_name || profileData.jabatan_name || profileData.jenis_jabatan || profileData.profession,
+                                                        instansi: profileData.instansi_asal,
+                                                        pekerjaan: profileData.pekerjaan,
+                                                        isOwnProfile: true,
                                                     })}
                                                 />
                                             ) : (

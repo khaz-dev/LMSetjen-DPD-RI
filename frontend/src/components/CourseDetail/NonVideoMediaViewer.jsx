@@ -599,18 +599,20 @@ const NonVideoMediaViewer = forwardRef(({
                     </div>
                 </div>
 
-                <div className="video-player-header-right d-flex align-items-center gap-2">
+                <div className="video-player-header-right d-flex align-items-center gap-2" translate="no">
                     {isCompleted ? (
-                        <span className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px' }}>
-                            <i className="fas fa-check-circle me-1"></i>Selesai
+                        <span key="header-completed" className="badge bg-success text-white px-2 py-1" style={{ fontSize: '11px' }}>
+                            <i className="fas fa-check-circle me-1"></i>
+                            <span>Selesai</span>
                         </span>
                     ) : hasReadingTimer ? (
                         // ✨ Materi non-audio: Timer dan Tombol Selesaikan Modul cukup di bottom bar (tidak diduplikasi di header)
                         null
                     ) : (
                         // Audio TIDAK memiliki tombol manual Tandai Selesai (selesai otomatis via onEnded + pertanyaan)
-                        <span className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: '11px' }} title="Dengarkan seluruh audio hingga selesai untuk menyelesaikan materi">
-                            <i className="fas fa-headphones me-1 text-teal"></i>Dengarkan Penuh
+                        <span key="header-audio-hint" className="badge bg-light text-secondary border px-2 py-1" style={{ fontSize: '11px' }} title="Dengarkan seluruh audio hingga selesai untuk menyelesaikan materi">
+                            <i className="fas fa-headphones me-1 text-teal"></i>
+                            <span>Dengarkan Penuh</span>
                         </span>
                     )}
                     {/* Fullscreen Toggle Button - Khusus PDF sudah tersedia terpadu di pdf-toolbar */}
@@ -973,35 +975,42 @@ const NonVideoMediaViewer = forwardRef(({
                         <div
                             className="px-3 py-2 border-top d-flex align-items-center justify-content-between flex-wrap gap-2"
                             style={{ background: '#ffffff', borderColor: '#e2e8f0', fontSize: '11px', flexShrink: 0, zIndex: 10 }}
+                            translate="no"
                         >
                             <div className="text-muted" style={{ flex: '1 1 220px', minWidth: 0 }}>
                                 {isLessonCompleted ? (
-                                    <>
+                                    <span key="status-completed">
                                         <i className="fas fa-check-circle me-1 text-success"></i>
-                                        Materi ini telah diselesaikan. Anda dapat melanjutkan ke materi berikutnya.
-                                    </>
+                                        <span>Materi ini telah diselesaikan. Anda dapat melanjutkan ke materi berikutnya.</span>
+                                    </span>
                                 ) : isAudio ? (
-                                    <>
+                                    <span key="status-audio">
                                         <i className="fas fa-headphones me-1 text-teal"></i>
-                                        Dengarkan seluruh audio ini hingga selesai untuk membuka evaluasi materi dan bab selanjutnya.
-                                    </>
+                                        <span>Dengarkan seluruh audio ini hingga selesai untuk membuka evaluasi materi dan bab selanjutnya.</span>
+                                    </span>
                                 ) : hasReadingTimer ? (
                                     !isDocReadyToComplete ? (
-                                        <>
+                                        <span key="status-timer-waiting">
                                             <i className="fas fa-hourglass-half me-1 text-warning"></i>
-                                            Harap pelajari materi hingga waktu wajib selesai: <strong>{formatTime(remainingDocSeconds)}</strong> tersisa.
-                                        </>
+                                            <span>Harap pelajari materi hingga waktu wajib selesai: </span>
+                                            <strong>{formatTime(remainingDocSeconds)}</strong>
+                                            <span> tersisa.</span>
+                                        </span>
                                     ) : (
-                                        <>
+                                        <span key="status-timer-ready">
                                             <i className="fas fa-check-circle me-1 text-success"></i>
-                                            Waktu belajar wajib telah terpenuhi. Silakan klik <strong>Selesaikan Modul</strong> untuk melanjutkan.
-                                        </>
+                                            <span>Waktu belajar wajib telah terpenuhi. Silakan klik </span>
+                                            <strong>Selesaikan Modul</strong>
+                                            <span> untuk melanjutkan.</span>
+                                        </span>
                                     )
                                 ) : (
-                                    <>
+                                    <span key="status-manual">
                                         <i className="fas fa-info-circle me-1 text-teal"></i>
-                                        Setelah mempelajari materi {typeBadge.label.toLowerCase()} ini, klik <strong>Tandai Selesai</strong> untuk membuka bab selanjutnya.
-                                    </>
+                                        <span>Setelah mempelajari materi {typeBadge.label.toLowerCase()} ini, klik </span>
+                                        <strong>Tandai Selesai</strong>
+                                        <span> untuk membuka bab selanjutnya.</span>
+                                    </span>
                                 )}
                             </div>
 
@@ -1019,6 +1028,7 @@ const NonVideoMediaViewer = forwardRef(({
                                     renderMiddle={
                                         !isLessonCompleted && !isAudio ? (
                                             <button
+                                                key="complete-module-btn"
                                                 type="button"
                                                 className={`btn btn-sm ${hasReadingTimer && !isDocReadyToComplete ? 'btn-secondary' : 'btn-teal'} py-1 px-2 fw-semibold`}
                                                 onClick={handleMarkComplete}
@@ -1027,11 +1037,20 @@ const NonVideoMediaViewer = forwardRef(({
                                                 style={{ fontSize: '11.5px' }}
                                             >
                                                 {isCheckingQuestion ? (
-                                                    <><span className="spinner-border spinner-border-sm me-1" role="status"></span>Memeriksa...</>
+                                                    <span key="btn-checking" className="d-inline-flex align-items-center">
+                                                        <span className="spinner-border spinner-border-sm me-1" role="status"></span>
+                                                        <span>Memeriksa...</span>
+                                                    </span>
                                                 ) : (hasReadingTimer && !isDocReadyToComplete) ? (
-                                                    <><i className="fas fa-lock me-1"></i>Selesaikan Modul ({formatTime(remainingDocSeconds)})</>
+                                                    <span key="btn-locked" className="d-inline-flex align-items-center">
+                                                        <i className="fas fa-lock me-1"></i>
+                                                        <span>Selesaikan Modul ({formatTime(remainingDocSeconds)})</span>
+                                                    </span>
                                                 ) : (
-                                                    <><i className="fas fa-check me-1"></i>Selesaikan Modul</>
+                                                    <span key="btn-ready" className="d-inline-flex align-items-center">
+                                                        <i className="fas fa-check me-1"></i>
+                                                        <span>Selesaikan Modul</span>
+                                                    </span>
                                                 )}
                                             </button>
                                         ) : null

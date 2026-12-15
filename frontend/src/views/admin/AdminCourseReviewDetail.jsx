@@ -12,6 +12,7 @@ import PptxRenderer from "../../components/Common/PptxRenderer";
 import PdfRenderer from "../../components/Common/PdfRenderer";
 import ModernCertificateDocument from "../../components/CourseDetail/ModernCertificateDocument";
 import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../components/Common/UserAvatar";
 import "./AdminCourseReviewDetail.css";
 
 /**
@@ -1049,19 +1050,18 @@ function AdminCourseReviewDetail() {
 
                                 <div className="d-flex flex-wrap align-items-center gap-3 acrd-instructor-line">
                                     <div className="d-flex align-items-center gap-2">
-                                        <img
+                                        <UserAvatar
                                             src={teacherImage}
-                                            alt={teacherName}
-                                            className="acrd-avatar-sm"
-                                            onError={(e) => {
-                                                e.target.src = DEFAULT_AVATAR_URL;
-                                            }}
-                                            {...getAvatarPreviewProps({
-                                                imageUrl: teacherImage,
-                                                name: teacherName,
-                                                role: "Instruktur",
-                                                profileUrl: course?.teacher?.id ? `/instructor-profile/${course.teacher.id}/` : null,
-                                            })}
+                                            name={teacherName}
+                                            userId={course?.teacher?.user_id || course?.teacher?.id}
+                                            role="Instruktur"
+                                            userType={course?.teacher?.user_type}
+                                            organization={course?.teacher?.unor_nama || course?.teacher?.organization_unit_name}
+                                            position={course?.teacher?.jabatan_name || course?.teacher?.position_name || course?.teacher?.jenis_jabatan}
+                                            instansi={course?.teacher?.instansi_asal}
+                                            pekerjaan={course?.teacher?.pekerjaan}
+                                            profileUrl={course?.teacher?.id ? `/instructor-profile/${course.teacher.id}/` : null}
+                                            size={36}
                                         />
                                         <div>
                                             <span className="text-muted small d-block" style={{ fontSize: "0.75rem", lineHeight: 1 }}>Instruktur</span>
@@ -3299,13 +3299,18 @@ function AdminCourseReviewDetail() {
                                     </div>
 
                                     <div className="d-flex align-items-center gap-2 mb-2">
-                                        <img
+                                        <UserAvatar
                                             src={teacherImage}
-                                            alt={teacherName}
-                                            className="acrd-avatar-md"
-                                            onError={(e) => {
-                                                e.target.src = DEFAULT_AVATAR_URL;
-                                            }}
+                                            name={teacherName}
+                                            userId={course?.teacher?.user_id || course?.teacher?.id}
+                                            role="Instruktur"
+                                            userType={course?.teacher?.user_type}
+                                            organization={course?.teacher?.unor_nama || course?.teacher?.organization_unit_name}
+                                            position={course?.teacher?.jabatan_name || course?.teacher?.position_name || course?.teacher?.jenis_jabatan}
+                                            instansi={course?.teacher?.instansi_asal}
+                                            pekerjaan={course?.teacher?.pekerjaan}
+                                            profileUrl={course?.teacher?.id ? `/instructor-profile/${course.teacher.id}/` : null}
+                                            size={44}
                                         />
                                         <div className="overflow-hidden">
                                             <strong className="text-dark d-block text-truncate small">{teacherName}</strong>

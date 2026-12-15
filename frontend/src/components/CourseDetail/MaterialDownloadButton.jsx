@@ -74,20 +74,20 @@ const MaterialDownloadButton = ({ variantItem, isCompleted, compact = true, clas
                     aria-label={tooltipText}
                 >
                     {isDownloading ? (
-                        <>
+                        <span key="dl-downloading" className="d-inline-flex align-items-center gap-1">
                             <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                             <span>Mengunduh...</span>
-                        </>
+                        </span>
                     ) : !isCompleted ? (
-                        <>
+                        <span key="dl-locked" className="d-inline-flex align-items-center gap-1">
                             <i className="fas fa-lock" style={{ fontSize: "10px" }}></i>
                             <span>Unduh</span>
-                        </>
+                        </span>
                     ) : (
-                        <>
+                        <span key="dl-ready" className="d-inline-flex align-items-center gap-1">
                             <i className="fas fa-download" style={{ fontSize: "10.5px" }}></i>
                             <span>Unduh</span>
-                        </>
+                        </span>
                     )}
                 </button>
             </span>

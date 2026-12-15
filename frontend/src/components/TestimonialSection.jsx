@@ -226,7 +226,11 @@ function TestimonialSection() {
                         {...getAvatarPreviewProps({
                           imageUrl: testimonial.image,
                           name: testimonial.full_name,
-                          role: testimonial.position || (testimonial.role === "instructor" ? "Instruktur" : "Peserta"),
+                          role: testimonial.role === "instructor" ? "Instruktur" : "Peserta",
+                          userType: testimonial.user_type,
+                          organization: testimonial.unor_nama || testimonial.organization_unit_name,
+                          position: testimonial.position || testimonial.jabatan_name || testimonial.position_name,
+                          instansi: testimonial.instansi_asal,
                         })}
                       />
                     ) : (

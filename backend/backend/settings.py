@@ -843,5 +843,13 @@ EXTERNAL_API_VERIFY_SSL = env.bool('EXTERNAL_API_VERIFY_SSL', default=True)
 EXTERNAL_API_CA_BUNDLE = env('EXTERNAL_API_CA_BUNDLE', default='')
 EXTERNAL_API_ORIGIN = env('EXTERNAL_API_ORIGIN', default='')
 
+# Peta Jabatan API Configuration (Supervisor / Atasan data for Internal Setjen DPD RI)
+PETA_API_URL = env('PETA_API_URL', default='https://okk.dpd.go.id/apps-peta/api-peta/penempatan')
+PETA_API_FALLBACK_URL = env('PETA_API_FALLBACK_URL', default='https://bintanglima.dpd.go.id/apps-peta/api-peta/penempatan')
+PETA_API_TOKEN = env('PETA_API_TOKEN', default='')
+PETA_API_TOKEN_HEADER = env('PETA_API_TOKEN_HEADER', default='x-api-token')
+PETA_API_TIMEOUT = env.int('PETA_API_TIMEOUT', default=30)
+PETA_API_VERIFY_SSL = env.bool('PETA_API_VERIFY_SSL', default=True)
+
 # Manta AI Virtual Assistant (Google Gemini LLM Integration)
 GEMINI_API_KEY = env('GEMINI_API_KEY', default=None)

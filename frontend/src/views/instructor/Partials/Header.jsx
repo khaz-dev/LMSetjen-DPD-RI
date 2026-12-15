@@ -354,7 +354,7 @@ function Header() {
                       role="Instruktur"
                       userType={profile?.user_type || userData?.user_type}
                       organization={profile?.unor_nama || profile?.organization_unit_name}
-                      position={profile?.position_name}
+                      position={profile?.position_name || profile?.jabatan_name || profile?.jenis_jabatan}
                       instansi={profile?.instansi_asal}
                       pekerjaan={profile?.pekerjaan}
                       location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}
@@ -418,7 +418,7 @@ function Header() {
                       role="Instruktur"
                       userType={profile?.user_type || userData?.user_type}
                       organization={profile?.unor_nama || profile?.organization_unit_name}
-                      position={profile?.position_name}
+                      position={profile?.position_name || profile?.jabatan_name || profile?.jenis_jabatan}
                       instansi={profile?.instansi_asal}
                       pekerjaan={profile?.pekerjaan}
                       location={[profile?.kota_kabupaten, profile?.provinsi].filter(Boolean).join(", ")}

@@ -478,15 +478,15 @@ const PdfRenderer = ({
                     Tautan: <span className="text-break">{fileUrl}</span>
                 </div>
                 <div className="d-flex align-items-center gap-2">
-                    <a
-                        href={fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    <button
+                        type="button"
+                        onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")}
                         className="btn btn-sm btn-outline-teal"
                         style={{ fontSize: "0.75rem" }}
                     >
-                        <i className="fas fa-external-link-alt me-1"></i>Buka di Tab Baru
-                    </a>
+                        <i className="fas fa-external-link-alt me-1"></i>
+                        <span>Buka di Tab Baru</span>
+                    </button>
                 </div>
             </div>
         );
@@ -499,7 +499,7 @@ const PdfRenderer = ({
             style={{ height: effectiveIsFullscreen ? "100%" : height }}
         >
             {/* Bright Toolbar */}
-            <div className="pdf-toolbar">
+            <div className="pdf-toolbar" translate="no">
                 <div className="d-flex align-items-center gap-1" style={{ minWidth: 0 }}>
                     <button
                         type="button"
@@ -579,15 +579,14 @@ const PdfRenderer = ({
                         <i className={`fas fa-${effectiveIsFullscreen ? "compress" : "expand"}`}></i>
                     </button>
 
-                    <a
-                        href={fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    <button
+                        type="button"
+                        onClick={() => window.open(fileUrl, "_blank", "noopener,noreferrer")}
                         className="pdf-toolbar-btn"
                         title="Buka Dokumen Asli di Tab Baru"
                     >
                         <i className="fas fa-external-link-alt"></i>
-                    </a>
+                    </button>
                 </div>
             </div>
 

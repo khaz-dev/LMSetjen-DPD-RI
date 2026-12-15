@@ -123,6 +123,7 @@ def compare_users_data(external_user, existing_user):
         (external_user.get('unor_nama'), getattr(profile, 'unor_nama', None)),
         (external_user.get('unor_induk_id'), getattr(profile, 'unor_induk_id', None)),
         (external_user.get('unor_induk_nama'), getattr(profile, 'unor_induk_nama', None)),
+        (external_user.get('asn_jenjang_jabatan'), getattr(profile, 'asn_jenjang_jabatan', None)),
     ]
     for ext_val, db_val in profile_comparisons:
         if str(ext_val or '').strip() != str(db_val or '').strip():
@@ -702,6 +703,9 @@ class SyncExternalUsersAPIView(APIView):
             unor_nama = normalized_org.get('name')
         unor_induk_id = self._pick_first_value(raw_json, ['unorIndukId', 'unor_induk_id'])
         unor_induk_nama = self._pick_first_value(raw_json, ['unorIndukNama', 'unor_induk_nama'])
+        asn_jenjang_jabatan = self._pick_first_value(raw_json, ['asnJenjangJabatan', 'asn_jenjang_jabatan'])
+        if not asn_jenjang_jabatan:
+            asn_jenjang_jabatan = self._pick_first_value(raw_user, ['asnJenjangJabatan', 'asn_jenjang_jabatan'])
 
         # Extract top-level CMB avatar URL
         raw_avatar = self._pick_first_value(raw_user, ['avatar'])
@@ -730,6 +734,7 @@ class SyncExternalUsersAPIView(APIView):
             'unor_nama': str(unor_nama).strip() if unor_nama is not None else None,
             'unor_induk_id': str(unor_induk_id).strip() if unor_induk_id is not None else None,
             'unor_induk_nama': str(unor_induk_nama).strip() if unor_induk_nama is not None else None,
+            'asn_jenjang_jabatan': str(asn_jenjang_jabatan).strip()[:150] if asn_jenjang_jabatan is not None else None,
         }
 
         if not normalized['id']:
@@ -740,6 +745,187 @@ class SyncExternalUsersAPIView(APIView):
                 normalized['id'] = f"row-{idx + 1}"
 
         return normalized
+
+    def _extract_atasan_from_peta_item(self, item):
+        """Extract supervisor (atasan) metadata from a Peta Jabatan penempatan record."""
+        if not isinstance(item, dict):
+            return None
+
+        nested_atasan = None
+        for nested_key in ('atasan', 'atasan_langsung', 'pejabat_penilai', 'supervisor'):
+            candidate = item.get(nested_key)
+            if isinstance(candidate, dict):
+                nested_atasan = candidate
+                break
+
+        atasan_nip = self._pick_first_value(
+            item,
+            ['atasan_nip', 'nip_atasan', 'atasan_langsung_nip', 'nip_atasan_langsung', 'penilai_nip', 'nip_penilai']
+        )
+        if not atasan_nip and nested_atasan:
+            atasan_nip = self._pick_first_value(nested_atasan, ['nip', 'nip_pegawai', 'no_induk_pegawai'])
+
+        atasan_nama = self._pick_first_value(
+            item,
+            ['atasan_nama', 'nama_atasan', 'atasan_langsung_nama', 'nama_atasan_langsung', 'penilai_nama', 'nama_penilai']
+        )
+        if not atasan_nama and nested_atasan:
+            atasan_nama = self._pick_first_value(nested_atasan, ['nama', 'name', 'nama_pegawai', 'full_name'])
+
+        atasan_jabatan = self._pick_first_value(
+            item,
+            ['atasan_jabatan', 'jabatan_atasan', 'atasan_langsung_jabatan', 'jabatan_atasan_langsung', 'penilai_jabatan', 'jabatan_penilai']
+        )
+        if not atasan_jabatan and nested_atasan:
+            atasan_jabatan = self._pick_first_value(nested_atasan, ['jabatan', 'nama_jabatan', 'position'])
+
+        atasan_unit = self._pick_first_value(
+            item,
+            ['atasan_unit', 'unit_atasan', 'atasan_unor', 'unor_atasan', 'unit_kerja_atasan']
+        )
+        if not atasan_unit and nested_atasan:
+            atasan_unit = self._pick_first_value(nested_atasan, ['unit', 'unit_kerja', 'unor_nama', 'nama_unit'])
+
+        if not any([atasan_nip, atasan_nama, atasan_jabatan, atasan_unit]):
+            return None
+
+        return {
+            'atasan_nip': str(atasan_nip).strip()[:50] if atasan_nip is not None else None,
+            'atasan_nama': str(atasan_nama).strip()[:150] if atasan_nama is not None else None,
+            'atasan_jabatan': str(atasan_jabatan).strip()[:255] if atasan_jabatan is not None else None,
+            'atasan_unit': str(atasan_unit).strip()[:255] if atasan_unit is not None else None,
+        }
+
+    def _fetch_peta_penempatan_map(self):
+        """Fetch Peta Jabatan penempatan list and return a dict keyed by employee NIP."""
+        import requests
+
+        token = str(getattr(settings, 'PETA_API_TOKEN', '') or '').strip()
+        if not token:
+            return {}
+
+        urls = [
+            str(getattr(settings, 'PETA_API_URL', '') or '').strip(),
+            str(getattr(settings, 'PETA_API_FALLBACK_URL', '') or '').strip(),
+        ]
+        urls = [u for u in urls if u]
+        if not urls:
+            return {}
+
+        header_name = str(getattr(settings, 'PETA_API_TOKEN_HEADER', 'x-api-token') or 'x-api-token').strip()
+        timeout = int(getattr(settings, 'PETA_API_TIMEOUT', 30) or 30)
+        verify_ssl = bool(getattr(settings, 'PETA_API_VERIFY_SSL', True))
+        headers = {header_name: token, 'Accept': 'application/json'}
+
+        payload = None
+        import time as _time
+        for url in urls:
+            for attempt in range(1, 4):
+                try:
+                    resp = requests.get(url, headers=headers, timeout=timeout, verify=verify_ssl)
+                    if resp.status_code == 200:
+                        payload = resp.json()
+                        break
+                    print(f"Peta Jabatan API {url} returned HTTP {resp.status_code} (attempt {attempt}/3)")
+                    if resp.status_code not in (502, 503, 504):
+                        break
+                except Exception as exc:
+                    print(f"Peta Jabatan API error ({url}, attempt {attempt}/3): {exc}")
+                if attempt < 3:
+                    _time.sleep(1.5 * attempt)
+            if payload is not None:
+                break
+
+        if payload is None:
+            return {}
+
+        if isinstance(payload, list):
+            items = payload
+        elif isinstance(payload, dict):
+            items = None
+            for key in ('data', 'results', 'rows', 'items', 'penempatan'):
+                if isinstance(payload.get(key), list):
+                    items = payload[key]
+                    break
+            if items is None:
+                items = []
+        else:
+            items = []
+
+        by_nip = {}
+        subordinates_by_nip = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            emp_nip = self._pick_first_value(item, ['nip', 'nip_pegawai', 'pegawai_nip', 'no_induk_pegawai'])
+            if not emp_nip:
+                continue
+            nip_key = str(emp_nip).strip()
+            by_nip[nip_key] = item
+
+            sup_nip = self._pick_first_value(
+                item,
+                ['atasan_langsung_nip', 'atasan_nip', 'nip_atasan', 'nip_atasan_langsung']
+            )
+            if sup_nip:
+                sup_key = str(sup_nip).strip()
+                sub_name = self._pick_first_value(item, ['name', 'nama', 'nama_pegawai', 'full_name']) or nip_key
+                sub_jab = self._pick_first_value(item, ['st_jabatan', 'sk_jabatan', 'jabatanNama', 'jabatan_nama']) or ''
+                sub_unit = self._pick_first_value(item, ['st_unor', 'sk_unor', 'unor_nama']) or ''
+                subordinates_by_nip.setdefault(sup_key, []).append({
+                    'nip': nip_key,
+                    'nama': str(sub_name).strip()[:150],
+                    'jabatan': str(sub_jab).strip()[:255],
+                    'unit': str(sub_unit).strip()[:255],
+                })
+
+        peta_map = {}
+        for nip_key, item in by_nip.items():
+            atasan_info = self._extract_atasan_from_peta_item(item) or {
+                'atasan_nip': None,
+                'atasan_nama': None,
+                'atasan_jabatan': None,
+                'atasan_unit': None,
+            }
+            sup_nip = atasan_info.get('atasan_nip')
+            if sup_nip and sup_nip in by_nip:
+                sup_item = by_nip[sup_nip]
+                if not atasan_info.get('atasan_nama'):
+                    sup_name = self._pick_first_value(sup_item, ['name', 'nama', 'nama_pegawai', 'full_name'])
+                    if sup_name:
+                        atasan_info['atasan_nama'] = str(sup_name).strip()[:150]
+                if not atasan_info.get('atasan_jabatan'):
+                    sup_jab = self._pick_first_value(sup_item, ['st_jabatan', 'sk_jabatan', 'jabatanNama', 'jabatan_nama'])
+                    if sup_jab:
+                        atasan_info['atasan_jabatan'] = str(sup_jab).strip()[:255]
+                if not atasan_info.get('atasan_unit'):
+                    sup_unit = self._pick_first_value(sup_item, ['st_unor', 'sk_unor', 'unor_nama'])
+                    if sup_unit:
+                        atasan_info['atasan_unit'] = str(sup_unit).strip()[:255]
+
+            pangkat_gol = self._pick_first_value(item, ['pangkat_golongan', 'pangkatGolongan'])
+            if not pangkat_gol:
+                pangkat = self._pick_first_value(item, ['pangkat'])
+                gol = self._pick_first_value(item, ['golongan'])
+                if pangkat and gol:
+                    pangkat_gol = f"{pangkat} ({gol})"
+                else:
+                    pangkat_gol = pangkat or gol
+            jenis_kelamin = self._pick_first_value(item, ['jenis_kelamin', 'jenisKelamin', 'gender'])
+            bawahan_list = sorted(
+                subordinates_by_nip.get(nip_key, []),
+                key=lambda sub: (sub.get('nama') or '').lower()
+            )
+
+            peta_map[nip_key] = {
+                **atasan_info,
+                'pangkat_golongan': str(pangkat_gol).strip()[:100] if pangkat_gol is not None else None,
+                'jenis_kelamin': str(jenis_kelamin).strip()[:30] if jenis_kelamin is not None else None,
+                'bawahan_langsung': bawahan_list,
+            }
+
+        print(f"Loaded {len(peta_map)} HR/supervisor mappings from Peta Jabatan API")
+        return peta_map
 
     def _extract_users_payload(self, external_data):
         """Extract success flag, message, and user list from multiple API response formats."""
@@ -966,6 +1152,9 @@ class SyncExternalUsersAPIView(APIView):
                 f"{len(categorized_users['unchanged'])} unchanged"
             )
 
+            peta_map = self._fetch_peta_penempatan_map()
+            atasan_sync_now = timezone.now() if peta_map else None
+
             users_to_process = categorized_users['new'] + categorized_users['changed']
 
             for user_data in users_to_process:
@@ -1082,6 +1271,9 @@ class SyncExternalUsersAPIView(APIView):
                         sync_results['updated'] += 1
                         update_sync_state(updated=sync_results['updated'])
 
+                    nip_key = str(validated_data.get('nip') or user.nip or '').strip()
+                    atasan_info = peta_map.get(nip_key) if nip_key else None
+
                     profile_defaults = {
                         'organization_unit': org_unit,
                         'position': position,
@@ -1090,8 +1282,13 @@ class SyncExternalUsersAPIView(APIView):
                         'unor_nama': validated_data.get('unor_nama') or None,
                         'unor_induk_id': validated_data.get('unor_induk_id') or None,
                         'unor_induk_nama': validated_data.get('unor_induk_nama') or None,
+                        'asn_jenjang_jabatan': validated_data.get('asn_jenjang_jabatan') or None,
                         'user_type': 'INTERNAL',
                     }
+                    if atasan_info:
+                        profile_defaults.update(atasan_info)
+                        profile_defaults['atasan_synced_at'] = atasan_sync_now
+
                     profile, created = Profile.objects.get_or_create(
                         user=user,
                         defaults=profile_defaults
@@ -1105,7 +1302,17 @@ class SyncExternalUsersAPIView(APIView):
                         profile.unor_nama = validated_data.get('unor_nama') or None
                         profile.unor_induk_id = validated_data.get('unor_induk_id') or None
                         profile.unor_induk_nama = validated_data.get('unor_induk_nama') or None
+                        profile.asn_jenjang_jabatan = validated_data.get('asn_jenjang_jabatan') or None
                         profile.user_type = 'INTERNAL'
+                        if atasan_info:
+                            profile.pangkat_golongan = atasan_info['pangkat_golongan']
+                            profile.jenis_kelamin = atasan_info['jenis_kelamin']
+                            profile.atasan_nip = atasan_info['atasan_nip']
+                            profile.atasan_nama = atasan_info['atasan_nama']
+                            profile.atasan_jabatan = atasan_info['atasan_jabatan']
+                            profile.atasan_unit = atasan_info['atasan_unit']
+                            profile.bawahan_langsung = atasan_info['bawahan_langsung']
+                            profile.atasan_synced_at = atasan_sync_now
                         profile.save()
 
                 except Exception as e:
@@ -1126,6 +1333,48 @@ class SyncExternalUsersAPIView(APIView):
                         errors=sync_results['errors']
                     )
                     continue
+
+            if peta_map:
+                # Ensure unchanged internal users also receive supervisor updates
+                internal_users = User.objects.filter(
+                    is_internal=True,
+                    nip__isnull=False
+                ).exclude(nip='').select_related('profile')
+                for int_user in internal_users:
+                    atasan_info = peta_map.get(str(int_user.nip).strip())
+                    if not atasan_info:
+                        continue
+                    prof = getattr(int_user, 'profile', None)
+                    if not prof:
+                        continue
+                    if (
+                        prof.atasan_synced_at is None
+                        or prof.pangkat_golongan != atasan_info['pangkat_golongan']
+                        or prof.jenis_kelamin != atasan_info['jenis_kelamin']
+                        or prof.atasan_nip != atasan_info['atasan_nip']
+                        or prof.atasan_nama != atasan_info['atasan_nama']
+                        or prof.atasan_jabatan != atasan_info['atasan_jabatan']
+                        or prof.atasan_unit != atasan_info['atasan_unit']
+                        or (prof.bawahan_langsung or []) != atasan_info['bawahan_langsung']
+                    ):
+                        prof.pangkat_golongan = atasan_info['pangkat_golongan']
+                        prof.jenis_kelamin = atasan_info['jenis_kelamin']
+                        prof.atasan_nip = atasan_info['atasan_nip']
+                        prof.atasan_nama = atasan_info['atasan_nama']
+                        prof.atasan_jabatan = atasan_info['atasan_jabatan']
+                        prof.atasan_unit = atasan_info['atasan_unit']
+                        prof.bawahan_langsung = atasan_info['bawahan_langsung']
+                        prof.atasan_synced_at = atasan_sync_now
+                        prof.save(update_fields=[
+                            'pangkat_golongan',
+                            'jenis_kelamin',
+                            'atasan_nip',
+                            'atasan_nama',
+                            'atasan_jabatan',
+                            'atasan_unit',
+                            'bawahan_langsung',
+                            'atasan_synced_at',
+                        ])
 
             print(
                 f"Sync completed: {sync_results['created']} created, "

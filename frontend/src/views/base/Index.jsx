@@ -14,6 +14,7 @@ import SEO from "../../components/SEO";
 import TestimonialSection from "../../components/TestimonialSection";
 import RankedStudents from "../../components/Rankings/RankedStudents";  // ✨ PHASE 10.1: Ranking components
 import RankedInstructors from "../../components/Rankings/RankedInstructors";  // ✨ PHASE 10.1: Ranking components
+import UserAvatar from "../../components/Common/UserAvatar";
 import "./Index.css";
 
 // Import frontend assets (Modern WebP + JPG fallback)
@@ -1430,17 +1431,18 @@ function Index() {
                                                         {/* Instructor Strip */}
                                                         <div className="course-instructor-strip">
                                                             <div className="course-instructor-info">
-                                                                <img
-                                                                    src={getImageUrl(course.teacher?.image) || `https://ui-avatars.com/api/?name=${encodeURIComponent(course.teacher?.full_name || "BPSDM")}&background=0d9488&color=ffffff&bold=true&size=24`}
-                                                                    alt={course.teacher?.full_name || "Instruktur"}
-                                                                    className="course-instructor-avatar"
-                                                                    loading="lazy"
-                                                                    decoding="async"
-                                                                    width="24"
-                                                                    height="24"
-                                                                    onError={(e) => {
-                                                                        e.target.src = "/images/placeholders/default-instructor.svg";
-                                                                    }}
+                                                                <UserAvatar
+                                                                    src={getImageUrl(course.teacher?.image)}
+                                                                    name={course.teacher?.full_name || "BPSDM Setjen DPD RI"}
+                                                                    userId={course.teacher?.user_id || course.teacher?.id}
+                                                                    role="Instruktur"
+                                                                    userType={course.teacher?.user_type}
+                                                                    organization={course.teacher?.unor_nama || course.teacher?.organization_unit_name}
+                                                                    position={course.teacher?.jabatan_name || course.teacher?.position_name || course.teacher?.jenis_jabatan}
+                                                                    instansi={course.teacher?.instansi_asal}
+                                                                    pekerjaan={course.teacher?.pekerjaan}
+                                                                    profileUrl={course.teacher?.id ? `/instructor-profile/${course.teacher.id}/` : null}
+                                                                    size={24}
                                                                 />
                                                                 <span className="course-instructor-name" title={course.teacher?.full_name || "BPSDM Setjen DPD RI"}>
                                                                     {course.teacher?.full_name || "BPSDM Setjen DPD RI"}
