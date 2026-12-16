@@ -1788,84 +1788,18 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
         model = api_models.EnrolledCourse
 
     def get_course(self, obj):
-        """✨ PHASE 4.228: Return course with total_jam_pelatihan calculated
-        
-        Avoids circular references by returning only essential fields without nested relationships.
-        Manually calculates total_jam_pelatihan (JP) from course curriculum.
-        Includes quizzes for student quiz tab display.
-        Converts all values to JSON-serializable types (Decimal→float, etc).
+        """✨ PHASE 4.228 + Redis Static Course Cache:
+        Caches course static metadata (title, description, category, tags, total_jp,
+        quizzes, teacher) in Redis per course_id, while computing user-specific
+        gamification state cleanly per request.
         """
         import math
         from decimal import Decimal
-        
-        course = obj.course
-        
-        # Prioritize explicitly configured total_jam_pelatihan on Course Info;
-        # only fall back to calculating from curriculum item durations if unset/0
-        explicit_jp = getattr(course, 'total_jam_pelatihan', None)
-        if explicit_jp is not None and int(explicit_jp) > 0:
-            total_jp = int(explicit_jp)
-        else:
-            total_seconds = 0
-            for variant in course.curriculum.all():
-                for item in variant.variant_items.all():
-                    if item.duration:
-                        total_seconds += int(item.duration.total_seconds())
-            # 1 JP = 2700 seconds (45 minutes)
-            total_jp = math.ceil(total_seconds / 2700) if total_seconds > 0 else 0
-        
-        # Serialize quizzes for student quiz tab
-        quizzes = []
-        try:
-            from . import serializer as ser
-            quiz_objs = course.quizzes.all()
-            if quiz_objs.exists():
-                quizzes = ser.QuizSerializer(quiz_objs, many=True).data
-        except Exception as e:
-            # If quiz serialization fails, continue without quizzes
-            pass
+        from django.core.cache import cache
 
-        # Serialize games for student gamification tab
-        games = []
-        try:
-            from . import serializer as ser
-            game_objs = course.games.filter(is_active=True).order_by('order', 'date')
-            if game_objs.exists():
-                games = ser.CourseGameSerializer(game_objs, many=True, context=self.context).data
-        except Exception as e:
-            pass
-        
-        # Serialize teacher for instructor info display
-        teacher = None
-        try:
-            from . import serializer as ser
-            if course.teacher:
-                teacher = ser.BasicTeacherSerializer(course.teacher).data
-        except Exception as e:
-            # If teacher serialization fails, continue without teacher
-            pass
-        
-        # ✨ PHASE 4.231: Serialize category for student course detail display
-        category = None
-        try:
-            from . import serializer as ser
-            if course.category:
-                category = ser.CategorySerializer(course.category).data
-        except Exception as e:
-            # If category serialization fails, continue without category
-            pass
-        
-        # ✨ PHASE 7.5h FIX: Serialize tags for course card display
-        tags = None
-        try:
-            from . import serializer as ser
-            if course.tags.exists():
-                tags = ser.TagSerializer(course.tags.all(), many=True).data
-        except Exception as e:
-            # If tag serialization fails, continue without tags
-            pass
-        
-        # Safe conversion function for JSON serialization
+        course = obj.course
+        cache_key = f"student_course_static:v1:{course.id}"
+
         def safe_value(val):
             """Convert any value to JSON-serializable type"""
             if val is None:
@@ -1877,12 +1811,57 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
             if isinstance(val, (int, float)):
                 return val
             return str(val)
-        
-        # Return essential course data safely
-        try:
-            return {
+
+        static_course = cache.get(cache_key)
+        if static_course is None:
+            explicit_jp = getattr(course, 'total_jam_pelatihan', None)
+            if explicit_jp is not None and int(explicit_jp) > 0:
+                total_jp = int(explicit_jp)
+            else:
+                total_seconds = 0
+                for variant in course.curriculum.all():
+                    for item in variant.variant_items.all():
+                        if item.duration:
+                            total_seconds += int(item.duration.total_seconds())
+                total_jp = math.ceil(total_seconds / 2700) if total_seconds > 0 else 0
+
+            quizzes = []
+            try:
+                from . import serializer as ser
+                quiz_objs = list(course.quizzes.all())
+                if quiz_objs:
+                    quizzes = ser.QuizSerializer(quiz_objs, many=True).data
+            except Exception:
+                pass
+
+            teacher = None
+            try:
+                from . import serializer as ser
+                if course.teacher:
+                    teacher = ser.BasicTeacherSerializer(course.teacher).data
+            except Exception:
+                pass
+
+            category = None
+            try:
+                from . import serializer as ser
+                if course.category:
+                    category = ser.CategorySerializer(course.category).data
+            except Exception:
+                pass
+
+            tags = []
+            try:
+                from . import serializer as ser
+                tag_objs = list(course.tags.all())
+                if tag_objs:
+                    tags = ser.TagSerializer(tag_objs, many=True).data
+            except Exception:
+                pass
+
+            static_course = {
                 'id': safe_value(course.id),
-                'course_id': safe_value(course.course_id),  # ✨ PHASE 4.229: Add course_id for quiz operations
+                'course_id': safe_value(course.course_id),
                 'title': safe_value(course.title) if course.title else '',
                 'slug': safe_value(course.slug) if hasattr(course, 'slug') else '',
                 'description': safe_value(course.description) if course.description else '',
@@ -1891,26 +1870,30 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
                 'date': safe_value(course.date) if hasattr(course, 'date') and course.date else None,
                 'featured': bool(course.featured) if hasattr(course, 'featured') else False,
                 'platform_status': safe_value(course.platform_status) if hasattr(course, 'platform_status') else None,
-                'category': category,  # ✨ PHASE 4.231: Include category for progress card display
-                # ✨ PHASE 7.5h FIX: Include tags for course card display
-                'tags': tags or [],
-                'total_jam_pelatihan': int(total_jp),  # ✨ PHASE 4.228: Include calculated JP
-                'quizzes': quizzes,  # ✨ PHASE 4.229: Include quizzes for student quiz tab
-                'games': games,  # Gamification games
-                'teacher': teacher,  # ✨ PHASE 4.230: Include teacher for instructor info display
-            }
-        except Exception as e:
-            # Fallback: return minimal data with just JP in case of any field access errors
-            return {
-                'id': safe_value(course.id),
-                'title': safe_value(course.title) if course.title else 'Course',
-                'category': category,  # ✨ PHASE 4.231: Include category in fallback
-                'tags': tags or [],  # ✨ PHASE 7.5h FIX: Include tags in fallback
+                'category': category,
+                'tags': tags,
                 'total_jam_pelatihan': int(total_jp),
                 'quizzes': quizzes,
-                'games': games,
                 'teacher': teacher,
             }
+            try:
+                cache.set(cache_key, static_course, timeout=1800)
+            except Exception:
+                pass
+
+        # User-specific gamification progress must remain per-student
+        games = []
+        try:
+            from . import serializer as ser
+            game_objs = course.games.filter(is_active=True).order_by('order', 'date')
+            if game_objs.exists():
+                games = ser.CourseGameSerializer(game_objs, many=True, context=self.context).data
+        except Exception:
+            pass
+
+        result = dict(static_course)
+        result['games'] = games
+        return result
 
     def get_quiz_results(self, obj):
         """Return quiz results for this enrollment"""
@@ -1921,85 +1904,88 @@ class EnrolledCourseSerializer(serializers.ModelSerializer):
         return api_models.Question_Answer.objects.filter(course=obj.course).count()
 
     def get_question_answer(self, obj):
-        """✨ RESTORED: Return all questions for this course enrollment - needed for Discussion Forum"""
-        questions = api_models.Question_Answer.objects.filter(course=obj.course).order_by('-date')
+        """✨ RESTORED: Return all questions for this course enrollment - needed for Discussion Forum.
+        Skipped when context['include_qa'] is False (lazy-loaded on Discussion tab).
+        """
+        if self.context.get('include_qa') is False:
+            return []
+        questions = (
+            api_models.Question_Answer.objects.filter(course=obj.course)
+            .select_related('user', 'user__profile', 'variant_item', 'variant_item__variant', 'course')
+            .order_by('-date')
+        )
         serializer = Question_AnswerSerializer(questions, many=True, context=self.context)
         return serializer.data
 
     def get_completed_lesson(self, obj):
-        """✨ PHASE 11.202: Return only VALID completed lessons
-        ✨ PHASE 12.16: Added detailed logging for troubleshooting
-        ✨ PHASE 13.3: SUPER DETAILED LOGGING for completion filtering
-        ✨ PHASE 13.4: Force fresh database query to avoid stale cache
-        ✨ PHASE 37.1: Added raw SQL verification to debug missing lessons
-        ✨ PHASE 66.2: Removed all debug prints to clean terminal output
-        
-        A completed lesson is VALID if:
+        """✨ PHASE 11.202 + Bulk Query Optimization (Zero N+1):
+        Return only VALID completed lessons:
         1. The lesson has NO verification question (auto-complete allowed), OR
-        2. The lesson HAS a verification question AND student answered it CORRECTLY
-        
-        Fixes: Lessons showing as "Diselesaikan" even when verification question was NOT answered
+        2. The lesson HAS a verification question AND student answered it CORRECTLY.
         """
         user_id = obj.user.id if obj.user else None
-        course_id = obj.course.id if obj.course else None
-        
-        # Get all completed lessons for this enrollment (course + user)
-        # Use list() and select_related() to force FRESH database query
-        all_completed = list(api_models.CompletedLesson.objects.filter(
-            course=obj.course,
-            user=obj.user
-        ).select_related('variant_item'))  # Force evaluation NOW to get fresh data
-        
-        valid_completions = []
-        
-        for completion in all_completed:
-            variant_item = completion.variant_item
-            
-            # Check if this lesson has a verification/completion question
-            verification_question = api_models.LessonCompletionQuestion.objects.filter(
-                variant_item=variant_item
-            ).first()
-            
-            if not verification_question:
-                # ✅ No verification question = lesson allows auto-completion
-                valid_completions.append(completion)
-            else:
-                # ⚠️ Verification question EXISTS = student must answer correctly
-                if user_id:
-                    # Check for correct answer
-                    correct_answer = api_models.LessonCompletionQuestionAnswer.objects.filter(
-                        user_id=user_id,
-                        question=verification_question,
-                        is_correct=True
-                    ).exists()
-                    
-                    if correct_answer:
-                        # ✅ Student answered correctly = completion is VALID
-                        valid_completions.append(completion)
-        
-        # Serialize only unique valid completions (strictly deduplicated by variant_item_id)
+
+        all_completed = list(
+            api_models.CompletedLesson.objects.filter(
+                course=obj.course,
+                user=obj.user,
+            ).select_related('variant_item')
+        )
+        if not all_completed:
+            return []
+
+        variant_item_ids = list({c.variant_item_id for c in all_completed if c.variant_item_id})
+        question_by_item = dict(
+            api_models.LessonCompletionQuestion.objects.filter(
+                variant_item_id__in=variant_item_ids
+            ).values_list('variant_item_id', 'id')
+        )
+
+        answered_question_ids = set()
+        if user_id and question_by_item:
+            answered_question_ids = set(
+                api_models.LessonCompletionQuestionAnswer.objects.filter(
+                    user_id=user_id,
+                    question_id__in=list(question_by_item.values()),
+                    is_correct=True,
+                ).values_list('question_id', flat=True)
+            )
+
         seen_items = set()
         unique_valid_completions = []
-        for completion in valid_completions:
+        for completion in all_completed:
             v_id = completion.variant_item_id
-            if v_id not in seen_items:
+            if v_id in seen_items:
+                continue
+            q_id = question_by_item.get(v_id)
+            if not q_id or q_id in answered_question_ids:
                 seen_items.add(v_id)
                 unique_valid_completions.append(completion)
 
         serializer = CompletedLessonSerializer(
-            unique_valid_completions, 
-            many=True, 
-            context=self.context
+            unique_valid_completions,
+            many=True,
+            context=self.context,
         )
         return serializer.data
 
+    def _get_cached_completion_metrics(self, obj):
+        """Compute completion_metrics once per serializer call instead of twice."""
+        cache_dict = getattr(self, '_completion_metrics_cache', None)
+        if cache_dict is None:
+            cache_dict = {}
+            self._completion_metrics_cache = cache_dict
+        if obj.pk not in cache_dict:
+            cache_dict[obj.pk] = obj.completion_metrics()
+        return cache_dict[obj.pk]
+
     def get_completion_percentage(self, obj):
         """Return overall completion percentage (0-100)"""
-        return obj.completion_percentage()
+        return self._get_cached_completion_metrics(obj)['progress']
 
     def get_completion_metrics(self, obj):
         """Return comprehensive breakdown of completion items"""
-        return obj.completion_metrics()
+        return self._get_cached_completion_metrics(obj)
 
     def get_has_evaluation_completed(self, obj):
         """Return whether student has completed Kirkpatrick Level 1 evaluation"""

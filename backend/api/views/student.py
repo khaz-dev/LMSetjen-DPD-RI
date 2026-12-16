@@ -188,6 +188,23 @@ class StudentCourseDetailAPIView(generics.RetrieveAPIView):
     authentication_classes = [JWTAuthentication]
     lookup_field = 'enrollment_id'
 
+    def _base_queryset(self):
+        return api_models.EnrolledCourse.objects.select_related(
+            'user',
+            'course',
+            'course__teacher',
+            'course__teacher__user',
+            'course__category',
+        ).prefetch_related(
+            'course__tags',
+            'course__curriculum',
+            'course__curriculum__variant_items',
+            'course__quizzes',
+            'course__quizzes__questions',
+            'course__quizzes__questions__choices',
+            'course__games',
+        )
+
     def get_object(self):
         user_id = self.kwargs.get('user_id')
         enrollment_id = self.kwargs.get('enrollment_id')
@@ -195,13 +212,20 @@ class StudentCourseDetailAPIView(generics.RetrieveAPIView):
         if not user_id or not enrollment_id:
             raise Http404("User ID and Enrollment ID required")
         
-        try:
-            user = User.objects.get(id=user_id)
-        except User.DoesNotExist:
-            raise Http404("User not found")
-        
+        req_user = getattr(self.request, 'user', None)
+        if req_user and req_user.is_authenticated and str(req_user.id) == str(user_id):
+            user = req_user
+        else:
+            try:
+                user = User.objects.get(id=user_id)
+            except User.DoesNotExist:
+                raise Http404("User not found")
+        self._resolved_user = user
+
+        base_qs = self._base_queryset()
+
         # 1. Cari berdasarkan enrollment_id eksak
-        enr = api_models.EnrolledCourse.objects.filter(user=user, enrollment_id=enrollment_id).first()
+        enr = base_qs.filter(user=user, enrollment_id=enrollment_id).first()
         if enr:
             return enr
 
@@ -214,7 +238,7 @@ class StudentCourseDetailAPIView(generics.RetrieveAPIView):
         if matched_courses.exists():
             for c in matched_courses:
                 related_ids = c.get_related_course_ids() if hasattr(c, 'get_related_course_ids') else {c.id}
-                enr = api_models.EnrolledCourse.objects.filter(user=user, course_id__in=related_ids).first()
+                enr = base_qs.filter(user=user, course_id__in=related_ids).first()
                 if enr:
                     return enr
 
@@ -223,20 +247,27 @@ class StudentCourseDetailAPIView(generics.RetrieveAPIView):
     # ✨ PHASE 7.24.3: Pass user to serializer context so get_user_liked can check likes
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        user_id = self.kwargs.get('user_id')
-        
-        if user_id:
-            try:
-                user = User.objects.get(id=user_id)
-                context['user'] = user
-                context['current_user'] = user
-            except User.DoesNotExist:
-                context['user'] = getattr(self.request, 'user', None)
-                context['current_user'] = getattr(self.request, 'user', None)
-        else:
-            context['user'] = getattr(self.request, 'user', None)
-            context['current_user'] = getattr(self.request, 'user', None)
-        
+        user = getattr(self, '_resolved_user', None)
+        if user is None:
+            user_id = self.kwargs.get('user_id')
+            req_user = getattr(self.request, 'user', None)
+            if req_user and req_user.is_authenticated and str(req_user.id) == str(user_id):
+                user = req_user
+            elif user_id:
+                try:
+                    user = User.objects.get(id=user_id)
+                except User.DoesNotExist:
+                    user = req_user
+            else:
+                user = req_user
+
+        context['user'] = user
+        context['current_user'] = user
+        req = getattr(self, 'request', None)
+        include_qa = True
+        if req is not None:
+            include_qa = req.query_params.get('include_qa', '1') != '0'
+        context['include_qa'] = include_qa
         return context
         
 
@@ -1311,6 +1342,18 @@ class StudentWishListListCreateAPIView(generics.ListCreateAPIView):
 
 
 
+class OptionalQAPagination(PageNumberPagination):
+    """Paginate Q&A list only when page or page_size query param is provided."""
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+    def paginate_queryset(self, queryset, request, view=None):
+        if 'page' not in request.query_params and 'page_size' not in request.query_params:
+            return None
+        return super().paginate_queryset(queryset, request, view=view)
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class QuestionAnswerListCreateAPIView(generics.ListCreateAPIView):
     """
@@ -1324,6 +1367,7 @@ class QuestionAnswerListCreateAPIView(generics.ListCreateAPIView):
     serializer_class = api_serializer.Question_AnswerSerializer
     authentication_classes = [JWTAuthentication]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = OptionalQAPagination
 
     def get_permissions(self):
         if self.request.method == 'GET':
@@ -1334,14 +1378,20 @@ class QuestionAnswerListCreateAPIView(generics.ListCreateAPIView):
         course_id = self.kwargs.get('course_id')
         if not course_id:
             return api_models.Question_Answer.objects.none()
-        try:
-            if str(course_id).isdigit():
-                course = api_models.Course.objects.get(id=course_id)
-            else:
-                course = api_models.Course.objects.get(course_id=course_id)
-            return api_models.Question_Answer.objects.filter(course=course)
-        except (api_models.Course.DoesNotExist, ValueError):
+        course = None
+        if str(course_id).isdigit():
+            course = api_models.Course.objects.filter(
+                Q(course_id=str(course_id)) | Q(id=int(course_id))
+            ).first()
+        else:
+            course = api_models.Course.objects.filter(course_id=course_id).first()
+        if not course:
             return api_models.Question_Answer.objects.none()
+        return (
+            api_models.Question_Answer.objects.filter(course=course)
+            .select_related('user', 'user__profile', 'variant_item', 'variant_item__variant', 'course')
+            .order_by('-date')
+        )
     
     def create(self, request, *args, **kwargs):
         course_id = request.data.get('course_id') or self.kwargs.get('course_id')
@@ -4824,50 +4874,61 @@ class CourseLeaderboardAPIView(APIView):
     2. Efektivitas Pembelajaran (Learning Gain Pre-to-Post Test) - Bobot 35% (0 - 350 XP)
     3. Skor & Waktu Gamifikasi (Gamification Mastery & Speed) - Bobot 20% (0 - 200 XP)
     4. Kecepatan & Ketuntasan Kursus (Completion Pace) - Bobot 20% (0 - 200 XP)
-    
-    Total Course XP: 0 - 1.000 XP
-    Terhubung langsung dengan StudentPoints & profil global siswa LMS Setjen DPD RI.
+
+    Dioptimalkan untuk skala ratusan ribu hingga jutaan peserta:
+    - Zero N+1 queries (bulk SQL preload + cached_completion_percentage)
+    - Redis caching + single-flight stampede protection
+    - Top-N cap (Top 50) + personalisasi my_stats
     """
     permission_classes = [AllowAny]
 
-    def get(self, request, course_id):
-        # 1. Resolusi course berdasarkan id, course_id (ShortUUID), slug, atau enrollment_id
+    TOP_N = 50
+    FRESH_TTL_SECONDS = 180   # 3 minutes
+    STALE_TTL_SECONDS = 1800  # 30 minutes fallback
+    LOCK_TTL_SECONDS = 30
+
+    def _resolve_course(self, course_id):
         course = None
         if str(course_id).isdigit():
-            course = api_models.Course.objects.filter(id=int(course_id)).first()
+            course = api_models.Course.objects.filter(
+                Q(course_id=str(course_id)) | Q(id=int(course_id))
+            ).first()
         if not course:
             course = api_models.Course.objects.filter(course_id=str(course_id)).first()
         if not course:
             course = api_models.Course.objects.filter(slug=str(course_id)).first()
         if not course:
-            enr = api_models.EnrolledCourse.objects.filter(enrollment_id=str(course_id)).select_related('course').first()
+            enr = api_models.EnrolledCourse.objects.filter(
+                enrollment_id=str(course_id)
+            ).select_related('course').first()
             if enr:
                 course = enr.course
+        return course
 
-        if not course:
-            return Response(
-                {"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"},
-                status=status.HTTP_404_NOT_FOUND
+    def _compute_leaderboard_payload(self, course, related_course_ids, request):
+        # 2. Ambil seluruh peserta terdaftar di kursus ini dengan relasi profil lengkap (1 query)
+        enrollments = (
+            api_models.EnrolledCourse.objects.filter(course_id__in=related_course_ids)
+            .select_related(
+                'user',
+                'user__profile',
+                'user__profile__organization_unit',
+                'user__profile__position',
             )
-
-        # Current user resolution
-        current_user = request.user if (request.user and request.user.is_authenticated) else None
-        req_user_id = request.query_params.get('user_id')
-        if req_user_id and not current_user:
-            current_user = User.objects.filter(id=req_user_id).first()
-
-        # Resolusi seluruh ID versi terkait dalam satu keluarga kursus (Draft & Published Copy)
-        related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
-
-        # 2. Ambil seluruh peserta terdaftar di kursus ini (termasuk versi terbitan / salinan draft)
-        enrollments = api_models.EnrolledCourse.objects.filter(course_id__in=related_course_ids).select_related('user', 'user__profile')
+        )
         enrolled_users_dict = {}
         for enr in enrollments:
             if enr.user and enr.user.id not in enrolled_users_dict:
                 enrolled_users_dict[enr.user.id] = (enr.user, enr)
 
+        enrolled_user_ids = list(enrolled_users_dict.keys())
+
         # 3. Komponen pembelajaran kursus (representatif unik)
-        all_regular = api_models.Quiz.objects.filter(course_id__in=related_course_ids, quiz_type='quiz', is_active=True)
+        all_regular = list(
+            api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids, quiz_type='quiz', is_active=True
+            )
+        )
         seen_quiz_titles = set()
         regular_quizzes = []
         for q in all_regular:
@@ -4875,63 +4936,63 @@ class CourseLeaderboardAPIView(APIView):
                 seen_quiz_titles.add(q.title)
                 regular_quizzes.append(q)
 
-        pre_post_quiz = api_models.Quiz.objects.filter(course_id__in=related_course_ids, quiz_type='pre_post_test', is_active=True).first()
+        pre_post_quiz = api_models.Quiz.objects.filter(
+            course_id__in=related_course_ids, quiz_type='pre_post_test', is_active=True
+        ).first()
 
-        # Modul E-Learning SCORM kurikulum kursus (hanya yang memiliki evaluasi/skor)
+        # Modul E-Learning SCORM kurikulum kursus
         scorm_variant_items = api_models.VariantItem.objects.filter(
             variant__course_id__in=related_course_ids,
-            learning_module__isnull=False
+            learning_module__isnull=False,
         ).select_related('learning_module')
-        
+
         seen_scorm_ids = set()
         course_scorm_modules = []
         for it in scorm_variant_items:
             if it.learning_module_id and it.learning_module_id not in seen_scorm_ids:
                 seen_scorm_ids.add(it.learning_module_id)
                 course_scorm_modules.append(it.learning_module)
-                
-        # Jika tidak ada di variant item kurikulum, periksa di level Course
-        if not course_scorm_modules:
-            course_modules = api_models.Course.objects.filter(
-                id__in=related_course_ids,
-                learning_module__isnull=False
-            ).values_list('learning_module_id', flat=True).distinct()
-            for mid in course_modules:
-                if mid and mid not in seen_scorm_ids:
-                    lm = api_models.LearningModule.objects.filter(id=mid).first()
-                    if lm:
-                        seen_scorm_ids.add(mid)
-                        course_scorm_modules.append(lm)
 
-        # Jika kursus sudah memiliki kuis reguler, Nilai Kuis murni menghitung kuis reguler.
-        # Modul SCORM berskor hanya dijadikan fallback apabila kursus tidak memiliki kuis reguler.
-        if regular_quizzes:
+        if not course_scorm_modules:
+            course_modules = (
+                api_models.Course.objects.filter(
+                    id__in=related_course_ids, learning_module__isnull=False
+                )
+                .values_list('learning_module_id', flat=True)
+                .distinct()
+            )
+            missing_ids = [mid for mid in course_modules if mid and mid not in seen_scorm_ids]
+            if missing_ids:
+                for lm in api_models.LearningModule.objects.filter(id__in=missing_ids):
+                    seen_scorm_ids.add(lm.id)
+                    course_scorm_modules.append(lm)
+
+        if regular_quizzes or not course_scorm_modules:
             scored_scorm_modules = []
         else:
-            scored_scorm_modules = [
-                sm for sm in course_scorm_modules
-                if api_models.UserProgress.objects.filter(
-                    learning_module=sm
-                ).filter(Q(score_raw__gt=0) | Q(lesson_status__in=['passed', 'failed'])).exists()
-            ]
+            scored_mod_ids = set(
+                api_models.UserProgress.objects.filter(learning_module__in=course_scorm_modules)
+                .filter(Q(score_raw__gt=0) | Q(lesson_status__in=['passed', 'failed']))
+                .values_list('learning_module_id', flat=True)
+                .distinct()
+            )
+            scored_scorm_modules = [sm for sm in course_scorm_modules if sm.id in scored_mod_ids]
 
-        # Hitung target durasi kursus berbasis JP (1 JP = 45 menit = 2700 detik) atau total durasi materi
+        # Hitung target durasi kursus berbasis JP atau total durasi materi
         total_material_sec = 0
         for vi_dur in api_models.VariantItem.objects.filter(
-            variant__course=course,
-            duration__isnull=False
+            variant__course=course, duration__isnull=False
         ).values_list('duration', flat=True):
             if vi_dur:
                 total_material_sec += int(vi_dur.total_seconds())
 
         course_jp = int(getattr(course, 'total_jam_pelatihan', 0) or 0)
         jp_sec = course_jp * 2700 if course_jp > 0 else 0
-        if jp_sec > 0 or total_material_sec > 0:
-            target_course_sec = max(jp_sec, total_material_sec)
-        else:
-            target_course_sec = 3600  # Fallback 1 jam jika JP & durasi materi belum diisi
+        target_course_sec = max(jp_sec, total_material_sec) if (jp_sec > 0 or total_material_sec > 0) else 3600
 
-        all_games = api_models.CourseGame.objects.filter(course_id__in=related_course_ids, is_active=True)
+        all_games = list(
+            api_models.CourseGame.objects.filter(course_id__in=related_course_ids, is_active=True)
+        )
         seen_game_keys = set()
         course_games = []
         for g in all_games:
@@ -4940,39 +5001,110 @@ class CourseLeaderboardAPIView(APIView):
                 seen_game_keys.add(key)
                 course_games.append(g)
 
+        # === BULK PRELOAD SEMUA DATA PER-USER (6 QUERY KONSTAN, ZERO N+1) ===
+        best_passed_quiz = {}   # (user_id, quiz_title) -> float score
+        first_pre_att = {}      # user_id -> QuizAttempt
+        best_post_att = {}      # user_id -> QuizAttempt
+
+        if enrolled_user_ids:
+            quiz_attempts = (
+                api_models.QuizAttempt.objects.filter(
+                    user_id__in=enrolled_user_ids,
+                    quiz__course_id__in=related_course_ids,
+                )
+                .select_related('quiz')
+                .order_by('date_attempted')
+            )
+            for att in quiz_attempts:
+                uid = att.user_id
+                q = att.quiz
+                if q.quiz_type == 'quiz' and att.is_passed:
+                    k = (uid, q.title)
+                    sc = float(att.score)
+                    if k not in best_passed_quiz or sc > best_passed_quiz[k]:
+                        best_passed_quiz[k] = sc
+                elif pre_post_quiz and q.quiz_type == 'pre_post_test':
+                    if att.attempt_type == 'pre_test':
+                        if uid not in first_pre_att:
+                            first_pre_att[uid] = att
+                    elif att.attempt_type == 'post_test':
+                        if uid not in best_post_att or float(att.score) > float(best_post_att[uid].score):
+                            best_post_att[uid] = att
+
+        best_scorm = {}  # (user_id, learning_module_id) -> UserProgress
+        if enrolled_user_ids and scored_scorm_modules:
+            scorm_progs = api_models.UserProgress.objects.filter(
+                user_id__in=enrolled_user_ids,
+                learning_module__in=scored_scorm_modules,
+            ).order_by('-score_raw')
+            for prog in scorm_progs:
+                k = (prog.user_id, prog.learning_module_id)
+                if k not in best_scorm:
+                    best_scorm[k] = prog
+
+        best_game_att = {}  # (user_id, game_type) -> CourseGameAttempt
+        if enrolled_user_ids and course_games:
+            game_attempts = (
+                api_models.CourseGameAttempt.objects.filter(
+                    user_id__in=enrolled_user_ids,
+                    game__course_id__in=related_course_ids,
+                )
+                .select_related('game')
+                .order_by('-score', 'time_taken')
+            )
+            for ga in game_attempts:
+                k = (ga.user_id, ga.game.game_type)
+                if k not in best_game_att:
+                    best_game_att[k] = ga
+
+        valid_certs = {}  # user_id -> Certificate
+        if enrolled_user_ids:
+            for cert in api_models.Certificate.objects.filter(
+                user_id__in=enrolled_user_ids,
+                course_id__in=related_course_ids,
+                is_valid=True,
+            ):
+                if cert.user_id not in valid_certs:
+                    valid_certs[cert.user_id] = cert
+
+        student_points_map = {}
+        if enrolled_user_ids:
+            student_points_map = dict(
+                api_models.StudentPoints.objects.filter(
+                    user_id__in=enrolled_user_ids
+                ).values_list('user_id', 'lifetime_points')
+            )
+
         leaderboard_data = []
+        min_course_completion_seconds = max(180, int(target_course_sec * 0.05))
+        total_eval_items = len(regular_quizzes) + len(scored_scorm_modules)
 
         for uid, (user, enr) in enrolled_users_dict.items():
-            completion_pct = enr.completion_percentage()
+            # Gunakan cached_completion_percentage (0 query DB!)
+            completion_pct = float(getattr(enr, 'cached_completion_percentage', 0.0) or 0.0)
+            is_enr_completed = completion_pct >= 100.0
 
-            # A. Kuis Reguler & Evaluasi SCORM (Quiz Mastery - hanya yang lulus)
+            # A. Kuis Reguler & Evaluasi SCORM
             quiz_scores = []
             passed_quizzes_count = 0
             for q in regular_quizzes:
-                best_passed_att = api_models.QuizAttempt.objects.filter(
-                    user=user,
-                    quiz__course_id__in=related_course_ids,
-                    quiz__title=q.title,
-                    is_passed=True,
-                ).order_by('-score').first()
-                if best_passed_att:
-                    quiz_scores.append(float(best_passed_att.score))
+                sc = best_passed_quiz.get((uid, q.title))
+                if sc is not None:
+                    quiz_scores.append(sc)
                     passed_quizzes_count += 1
                 else:
                     quiz_scores.append(0.0)
 
-            # Sertakan skor tes/kuis dari paket SCORM yang memiliki evaluasi berskor
             scorm_scores = []
             passed_scorm_count = 0
             for sm in scored_scorm_modules:
-                sm_prog = api_models.UserProgress.objects.filter(user=user, learning_module=sm).order_by('-score_raw').first()
+                sm_prog = best_scorm.get((uid, sm.id))
                 if sm_prog and sm_prog.lesson_status in ['passed', 'completed']:
                     scorm_scores.append(float(sm_prog.score_raw or 0.0))
                     passed_scorm_count += 1
                 else:
                     scorm_scores.append(0.0)
 
-            total_eval_items = len(regular_quizzes) + len(scored_scorm_modules)
             all_eval_scores = quiz_scores + scorm_scores
             total_passed_eval = passed_quizzes_count + passed_scorm_count
 
@@ -4980,16 +5112,12 @@ class CourseLeaderboardAPIView(APIView):
                 avg_quiz_score = round(sum(all_eval_scores) / len(all_eval_scores), 1)
                 quiz_points = round((avg_quiz_score / 100.0) * 250.0, 1)
             else:
-                avg_quiz_score = 100.0 if enr.is_course_completed() else round(float(completion_pct), 1)
-                quiz_points = 250.0 if enr.is_course_completed() else round((float(completion_pct) / 100.0) * 250.0, 1)
+                avg_quiz_score = 100.0 if is_enr_completed else round(completion_pct, 1)
+                quiz_points = 250.0 if is_enr_completed else round((completion_pct / 100.0) * 250.0, 1)
 
             # B. Efektivitas Pembelajaran (Learning Gain Pre-to-Post Test)
-            pre_att = None
-            post_att = None
-            if pre_post_quiz:
-                pre_att = api_models.QuizAttempt.objects.filter(user=user, quiz__course_id__in=related_course_ids, quiz__quiz_type='pre_post_test', attempt_type='pre_test').order_by('date_attempted').first()
-                post_att = api_models.QuizAttempt.objects.filter(user=user, quiz__course_id__in=related_course_ids, quiz__quiz_type='pre_post_test', attempt_type='post_test').order_by('-score').first()
-
+            pre_att = first_pre_att.get(uid) if pre_post_quiz else None
+            post_att = best_post_att.get(uid) if pre_post_quiz else None
             has_pre = pre_att is not None
             has_post = post_att is not None
             pre_score = float(pre_att.score) if has_pre else None
@@ -5004,30 +5132,25 @@ class CourseLeaderboardAPIView(APIView):
                     normalized_gain = 100.0 if post_score >= 100.0 else 0.0
 
                 if normalized_gain >= 70.0 or score_improvement >= 40.0:
-                    gain_status = "Efektivitas Sangat Tinggi"
-                    gain_badge = "success"
+                    gain_status, gain_badge = "Efektivitas Sangat Tinggi", "success"
                 elif normalized_gain >= 30.0 or score_improvement >= 20.0:
-                    gain_status = "Efektivitas Sedang"
-                    gain_badge = "primary"
+                    gain_status, gain_badge = "Efektivitas Sedang", "primary"
                 else:
-                    gain_status = "Peningkatan Stabil"
-                    gain_badge = "info"
+                    gain_status, gain_badge = "Peningkatan Stabil", "info"
 
-                post_comp = (post_score / 100.0) * 200.0
-                gain_comp = (max(0.0, score_improvement) / 100.0) * 150.0
-                learning_points = round(post_comp + gain_comp, 1)
-
+                learning_points = round(
+                    (post_score / 100.0) * 200.0 + (max(0.0, score_improvement) / 100.0) * 150.0,
+                    1,
+                )
             elif has_pre:
                 score_improvement = 0.0
                 normalized_gain = 0.0
-                gain_status = "Sedang Belajar"
-                gain_badge = "warning"
+                gain_status, gain_badge = "Sedang Belajar", "warning"
                 learning_points = round((pre_score / 100.0) * 50.0, 1)
             else:
                 score_improvement = 0.0
                 normalized_gain = 0.0
-                gain_status = "Belum Pre-test"
-                gain_badge = "secondary"
+                gain_status, gain_badge = "Belum Pre-test", "secondary"
                 learning_points = 0.0
 
             # C. Gamifikasi (Skor & Waktu Game)
@@ -5037,7 +5160,7 @@ class CourseLeaderboardAPIView(APIView):
             game_reward_points = 0
 
             for game in course_games:
-                best_ga = api_models.CourseGameAttempt.objects.filter(user=user, game__course_id__in=related_course_ids, game__game_type=game.game_type).order_by('-score', 'time_taken').first()
+                best_ga = best_game_att.get((uid, game.game_type))
                 if best_ga:
                     completed_games_count += 1
                     game_scores.append(float(best_ga.score))
@@ -5047,19 +5170,20 @@ class CourseLeaderboardAPIView(APIView):
             if course_games:
                 avg_game_score = round(sum(game_scores) / len(course_games), 1) if game_scores else 0.0
                 game_base_xp = (avg_game_score / 100.0) * 160.0
-                # Speed & completeness bonus
-                completion_bonus = 40.0 if (completed_games_count == len(course_games) and len(course_games) > 0) else (completed_games_count * 8.0)
+                completion_bonus = (
+                    40.0 if completed_games_count == len(course_games) else (completed_games_count * 8.0)
+                )
                 gamification_points = round(min(200.0, game_base_xp + completion_bonus), 1)
             else:
-                # Opsi A: Jika kursus tidak memiliki modul game tersendiri, poin gamifikasi (maks 200 XP)
-                # diberikan/dinormalisasi bertahap mengikuti persentase ketuntasan materi kursus (0% = 0 XP, 100% = 200 XP)
-                avg_game_score = 100.0 if enr.is_course_completed() else round(float(completion_pct), 1)
-                gamification_points = 200.0 if enr.is_course_completed() else round((float(completion_pct) / 100.0) * 200.0, 1)
+                avg_game_score = 100.0 if is_enr_completed else round(completion_pct, 1)
+                gamification_points = (
+                    200.0 if is_enr_completed else round((completion_pct / 100.0) * 200.0, 1)
+                )
 
             # D. Kecepatan & Ketuntasan Kursus (Completion Pace)
             start_time = pre_att.date_attempted if pre_att else enr.date
-            cert = api_models.Certificate.objects.filter(user=user, course_id__in=related_course_ids, is_valid=True).first()
-            
+            cert = valid_certs.get(uid)
+
             is_completed = False
             finish_time = None
             if post_att and post_att.is_passed:
@@ -5072,8 +5196,7 @@ class CourseLeaderboardAPIView(APIView):
             duration_seconds = None
             duration_human = "Sedang Belajar"
             if is_completed and finish_time and start_time:
-                raw_diff = (finish_time - start_time).total_seconds()
-                delta_sec = max(60, int(abs(raw_diff)))
+                delta_sec = max(60, int(abs((finish_time - start_time).total_seconds())))
                 duration_seconds = delta_sec
                 days = delta_sec // 86400
                 hours = (delta_sec % 86400) // 3600
@@ -5088,11 +5211,7 @@ class CourseLeaderboardAPIView(APIView):
                 else:
                     duration_human = f"{seconds} detik"
 
-                # Anti-Cheat: Verifikasi ambang batas waktu wajar berbasis JP / total durasi materi (minimal 3 menit atau 5% target)
-                min_course_completion_seconds = max(180, int(target_course_sec * 0.05))
-                is_pace_anomaly = (delta_sec < min_course_completion_seconds)
-
-                # Pace Score (120 Poin base + hingga 80 Poin bonus kecepatan berbasis target JP/durasi)
+                is_pace_anomaly = delta_sec < min_course_completion_seconds
                 if is_pace_anomaly:
                     pace_bonus = 0.0
                     duration_human = f"{duration_human} (Diverifikasi)"
@@ -5110,42 +5229,33 @@ class CourseLeaderboardAPIView(APIView):
                     pace_bonus = 10.0
                 pace_points = round(120.0 + pace_bonus, 1)
             else:
-                pace_points = round((float(completion_pct) / 100.0) * 100.0, 1)
+                pace_points = round((completion_pct / 100.0) * 100.0, 1)
 
-            # E. Total Course Mastery XP (Maksimal 1.000 XP)
+            # E. Total Course Mastery XP
             total_course_xp = int(round(quiz_points + learning_points + gamification_points + pace_points))
 
             # F. Global Student Points & Profile Data
-            sp = api_models.StudentPoints.objects.filter(user=user).first()
-            lifetime_pts = sp.lifetime_points if sp else 0
+            lifetime_pts = student_points_map.get(uid, 0) or 0
             if lifetime_pts >= 2000:
-                level_name = "Master DPD RI"
-                level_icon = "fas fa-crown"
-                level_color = "#f59e0b"
+                level_name, level_icon, level_color = "Master DPD RI", "fas fa-crown", "#f59e0b"
             elif lifetime_pts >= 1000:
-                level_name = "Pakar Inovasi"
-                level_icon = "fas fa-award"
-                level_color = "#8b5cf6"
+                level_name, level_icon, level_color = "Pakar Inovasi", "fas fa-award", "#8b5cf6"
             elif lifetime_pts >= 500:
-                level_name = "Pembelajar Unggul"
-                level_icon = "fas fa-medal"
-                level_color = "#06b6d4"
+                level_name, level_icon, level_color = "Pembelajar Unggul", "fas fa-medal", "#06b6d4"
             elif lifetime_pts >= 100:
-                level_name = "Peserta Aktif"
-                level_icon = "fas fa-star"
-                level_color = "#10b981"
+                level_name, level_icon, level_color = "Peserta Aktif", "fas fa-star", "#10b981"
             else:
-                level_name = "Pemula"
-                level_icon = "fas fa-seedling"
-                level_color = "#64748b"
+                level_name, level_icon, level_color = "Pemula", "fas fa-seedling", "#64748b"
 
             avatar_url = resolve_profile_avatar_url(user=user, request=request)
-
             prof = getattr(user, 'profile', None)
-            full_display_name = getattr(user, 'full_name', '') or (getattr(prof, 'full_name', '') if prof else '') or user.get_full_name() or user.username
-            is_me = (current_user and current_user.id == user.id)
+            full_display_name = (
+                getattr(user, 'full_name', '')
+                or (getattr(prof, 'full_name', '') if prof else '')
+                or user.get_full_name()
+                or user.username
+            )
 
-            # Get employee / ASN profile metadata
             nip = getattr(user, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
             unit_kerja = "-"
             jabatan = "-"
@@ -5159,8 +5269,9 @@ class CourseLeaderboardAPIView(APIView):
             except Exception:
                 pass
 
-            student_integrity = enr.check_integrity_status()
             leaderboard_data.append({
+                "_enr": enr,
+                "_cert": cert,
                 "user_id": user.id,
                 "username": user.username,
                 "full_name": full_display_name,
@@ -5169,23 +5280,15 @@ class CourseLeaderboardAPIView(APIView):
                     "nip": nip,
                     "unit_kerja": unit_kerja,
                     "jabatan": jabatan,
-                    "golongan": golongan
+                    "golongan": golongan,
                 },
-                "is_current_user": is_me,
+                "is_current_user": False,
                 "total_points": total_course_xp,
-                "integrity_check": {
-                    "is_valid": student_integrity["is_valid"],
-                    "status": student_integrity["status"],
-                    "is_manual_approved": student_integrity["is_manual_approved"],
-                    "reasons": student_integrity["reasons"],
-                    "has_certificate": cert is not None and cert.is_valid,
-                    "certificate_id": cert.certificate_id if cert else None
-                },
                 "quiz_stats": {
                     "total_quizzes": total_eval_items,
                     "passed_quizzes": total_passed_eval,
                     "avg_score": avg_quiz_score,
-                    "points": quiz_points
+                    "points": quiz_points,
                 },
                 "learning_stats": {
                     "has_pre": has_pre,
@@ -5196,7 +5299,7 @@ class CourseLeaderboardAPIView(APIView):
                     "normalized_gain": normalized_gain,
                     "status": gain_status,
                     "badge": gain_badge,
-                    "points": learning_points
+                    "points": learning_points,
                 },
                 "gamification_stats": {
                     "total_games": len(course_games),
@@ -5204,58 +5307,96 @@ class CourseLeaderboardAPIView(APIView):
                     "avg_score": avg_game_score,
                     "total_time_seconds": total_game_time,
                     "total_reward_points": game_reward_points,
-                    "points": gamification_points
+                    "points": gamification_points,
                 },
                 "completion_stats": {
                     "is_completed": is_completed,
-                    "start_time": start_time,
-                    "finish_time": finish_time,
+                    "start_time": start_time.isoformat() if start_time else None,
+                    "finish_time": finish_time.isoformat() if finish_time else None,
                     "duration_seconds": duration_seconds,
                     "duration_human": duration_human,
-                    "points": pace_points
+                    "points": pace_points,
                 },
                 "global_stats": {
                     "lifetime_points": lifetime_pts,
                     "level_name": level_name,
                     "level_icon": level_icon,
-                    "level_color": level_color
-                }
+                    "level_color": level_color,
+                },
             })
 
-        # 4. Urutkan Leaderboard:
+        # 4. Urutkan Leaderboard
         def sort_key(item):
             comp_order = 0 if item["completion_stats"]["is_completed"] else 1
-            dur = item["completion_stats"]["duration_seconds"] if item["completion_stats"]["duration_seconds"] is not None else 99999999
-            post_sc = item["learning_stats"]["post_score"] if item["learning_stats"]["post_score"] is not None else -1
+            dur = (
+                item["completion_stats"]["duration_seconds"]
+                if item["completion_stats"]["duration_seconds"] is not None
+                else 99999999
+            )
+            post_sc = (
+                item["learning_stats"]["post_score"]
+                if item["learning_stats"]["post_score"] is not None
+                else -1
+            )
             return (-item["total_points"], comp_order, -post_sc, dur)
 
         leaderboard_data.sort(key=sort_key)
 
-        # Sematkan Rank Position & Badge Medali
         for idx, item in enumerate(leaderboard_data, start=1):
             item["rank"] = idx
-            if idx == 1:
-                item["medal"] = "gold"
-            elif idx == 2:
-                item["medal"] = "silver"
-            elif idx == 3:
-                item["medal"] = "bronze"
-            else:
-                item["medal"] = None
+            item["medal"] = "gold" if idx == 1 else ("silver" if idx == 2 else ("bronze" if idx == 3 else None))
 
-        # Ambil statistik user yang sedang login jika ada
-        my_stats = None
-        if current_user:
-            for item in leaderboard_data:
-                if item["user_id"] == current_user.id:
-                    my_stats = item
-                    break
+        total_students_count = len(leaderboard_data)
 
-        # Top 3 Podium
-        podium = leaderboard_data[:3]
+        def finalize_entry(item):
+            enr_obj = item.pop("_enr", None)
+            cert_obj = item.pop("_cert", None)
+            if "integrity_check" not in item:
+                if enr_obj is not None:
+                    student_integrity = enr_obj.check_integrity_status()
+                    item["integrity_check"] = {
+                        "is_valid": student_integrity["is_valid"],
+                        "status": student_integrity["status"],
+                        "is_manual_approved": student_integrity["is_manual_approved"],
+                        "reasons": student_integrity["reasons"],
+                        "has_certificate": cert_obj is not None and cert_obj.is_valid,
+                        "certificate_id": cert_obj.certificate_id if cert_obj else None,
+                    }
+                else:
+                    item["integrity_check"] = {
+                        "is_valid": True,
+                        "status": "verified",
+                        "is_manual_approved": False,
+                        "reasons": [],
+                        "has_certificate": False,
+                        "certificate_id": None,
+                    }
+            return item
 
-        # 5. Data Evaluasi & Ulasan Kursus (Level 1 Kirkpatrick - Kepuasan & Feedback Peserta)
-        reviews_qs = api_models.Review.objects.filter(course_id__in=related_course_ids, active=True).select_related('user', 'user__profile').order_by('-date')
+        top_leaderboard = [finalize_entry(item) for item in leaderboard_data[:self.TOP_N]]
+        # Index ringan untuk pengguna di luar Top N (hanya untuk fallback my_stats saat cache MISS)
+        extra_by_user = {}
+        for item in leaderboard_data[self.TOP_N:]:
+            item.pop("_enr", None)
+            cert_obj = item.pop("_cert", None)
+            item["integrity_check"] = {
+                "is_valid": True,
+                "status": "verified",
+                "is_manual_approved": False,
+                "reasons": [],
+                "has_certificate": cert_obj is not None and cert_obj.is_valid,
+                "certificate_id": cert_obj.certificate_id if cert_obj else None,
+            }
+            extra_by_user[item["user_id"]] = item
+
+        podium = top_leaderboard[:3]
+
+        # 5. Data Evaluasi & Ulasan Kursus
+        reviews_qs = (
+            api_models.Review.objects.filter(course_id__in=related_course_ids, active=True)
+            .select_related('user', 'user__profile')
+            .order_by('-date')[:50]
+        )
         reviews_list = []
         rating_dist = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
         total_rating_sum = 0
@@ -5266,7 +5407,11 @@ class CourseLeaderboardAPIView(APIView):
             total_rating_sum += rating
 
             prof = getattr(r.user, 'profile', None)
-            user_name = prof.full_name if (prof and prof.full_name) else (r.user.get_full_name() or r.user.username)
+            user_name = (
+                prof.full_name
+                if (prof and prof.full_name)
+                else (r.user.get_full_name() or r.user.username)
+            )
             avatar = None
             if prof and prof.image:
                 avatar = prof.image.url if hasattr(prof.image, 'url') else str(prof.image)
@@ -5280,41 +5425,158 @@ class CourseLeaderboardAPIView(APIView):
                 "review": r.review,
                 "reply": r.reply,
                 "date": r.date.strftime("%d %b %Y") if r.date else "",
-                "formatted_date": r.date.isoformat() if r.date else None
+                "formatted_date": r.date.isoformat() if r.date else None,
             })
 
         reviews_count = len(reviews_list)
         avg_rating = round(total_rating_sum / reviews_count, 1) if reviews_count > 0 else 0.0
-        satisfaction_pct = round((sum(rating_dist[k] for k in [4, 5]) / reviews_count) * 100) if reviews_count > 0 else 0
+        satisfaction_pct = (
+            round((sum(rating_dist[k] for k in [4, 5]) / reviews_count) * 100)
+            if reviews_count > 0
+            else 0
+        )
 
         evaluation_data = {
             "total_reviews": reviews_count,
             "average_rating": avg_rating,
             "satisfaction_rate": satisfaction_pct,
             "rating_distribution": rating_dist,
-            "reviews": reviews_list
+            "reviews": reviews_list,
         }
 
-        return Response({
+        shared_payload = {
             "course": {
                 "id": course.id,
                 "course_id": course.course_id,
                 "title": course.title,
-                "image": (course.image.url if hasattr(course.image, "url") else str(course.image)) if course.image else None,
-                "total_students": len(leaderboard_data)
+                "image": (
+                    (course.image.url if hasattr(course.image, "url") else str(course.image))
+                    if course.image
+                    else None
+                ),
+                "total_students": total_students_count,
             },
-            "my_stats": my_stats,
             "podium": podium,
-            "leaderboard": leaderboard_data,
+            "leaderboard": top_leaderboard,
             "evaluation": evaluation_data,
             "scoring_formula": {
                 "quiz_weight": "25% (Maks 250 XP)",
                 "learning_gain_weight": "35% (Maks 350 XP)",
                 "gamification_weight": "20% (Maks 200 XP)",
                 "completion_pace_weight": "20% (Maks 200 XP)",
-                "total_max_xp": 1000
-            }
-        }, status=status.HTTP_200_OK)
+                "total_max_xp": 1000,
+            },
+        }
+        return shared_payload, extra_by_user
+
+    def _attach_user_context(self, shared_payload, current_user, extra_by_user=None):
+        """Attach personalized my_stats and is_current_user without mutating cached dict."""
+        uid = current_user.id if current_user else None
+        my_stats = None
+        top_entries = []
+        for entry in shared_payload.get("leaderboard", []):
+            copy_entry = dict(entry)
+            if uid is not None and entry.get("user_id") == uid:
+                copy_entry["is_current_user"] = True
+                my_stats = copy_entry
+            else:
+                copy_entry["is_current_user"] = False
+            top_entries.append(copy_entry)
+
+        if my_stats is None and uid is not None and extra_by_user:
+            matched_extra = extra_by_user.get(uid) or extra_by_user.get(str(uid))
+            if matched_extra:
+                my_stats = dict(matched_extra)
+                my_stats["is_current_user"] = True
+
+        podium = top_entries[:3]
+        return {
+            **shared_payload,
+            "my_stats": my_stats,
+            "podium": podium,
+            "leaderboard": top_entries,
+        }
+
+    def get(self, request, course_id):
+        import time
+        from django.core.cache import cache
+
+        course = self._resolve_course(course_id)
+        if not course:
+            return Response(
+                {"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        current_user = request.user if (request.user and request.user.is_authenticated) else None
+        req_user_id = request.query_params.get('user_id')
+        if req_user_id and not current_user:
+            current_user = User.objects.filter(id=req_user_id).first()
+
+        related_course_ids = (
+            course.get_related_course_ids()
+            if hasattr(course, 'get_related_course_ids')
+            else {course.id}
+        )
+        canonical_id = min(related_course_ids)
+        fresh_key = f"course_leaderboard:v1:{canonical_id}:fresh"
+        stale_key = f"course_leaderboard:v1:{canonical_id}:stale"
+        extra_key = f"course_leaderboard:v1:{canonical_id}:extra"
+        extra_stale_key = f"course_leaderboard:v1:{canonical_id}:extra_stale"
+        lock_key = f"course_leaderboard:v1:{canonical_id}:lock"
+
+        cached_shared = cache.get(fresh_key)
+        if cached_shared is not None:
+            extra_cached = cache.get(extra_key) if current_user else None
+            resp = Response(
+                self._attach_user_context(cached_shared, current_user, extra_cached),
+                status=status.HTTP_200_OK,
+            )
+            resp["X-Cache"] = "HIT"
+            return resp
+
+        lock_acquired = cache.add(lock_key, "1", timeout=self.LOCK_TTL_SECONDS)
+        if not lock_acquired:
+            stale_shared = cache.get(stale_key)
+            if stale_shared is not None:
+                extra_stale = cache.get(extra_stale_key) if current_user else None
+                resp = Response(
+                    self._attach_user_context(stale_shared, current_user, extra_stale),
+                    status=status.HTTP_200_OK,
+                )
+                resp["X-Cache"] = "STALE"
+                return resp
+
+            for _ in range(10):
+                time.sleep(0.1)
+                cached_shared = cache.get(fresh_key)
+                if cached_shared is not None:
+                    extra_cached = cache.get(extra_key) if current_user else None
+                    resp = Response(
+                        self._attach_user_context(cached_shared, current_user, extra_cached),
+                        status=status.HTTP_200_OK,
+                    )
+                    resp["X-Cache"] = "HIT"
+                    return resp
+
+        try:
+            shared_payload, extra_by_user = self._compute_leaderboard_payload(
+                course, related_course_ids, request
+            )
+            cache.set(fresh_key, shared_payload, timeout=self.FRESH_TTL_SECONDS)
+            cache.set(stale_key, shared_payload, timeout=self.STALE_TTL_SECONDS)
+            if extra_by_user:
+                cache.set(extra_key, extra_by_user, timeout=self.FRESH_TTL_SECONDS)
+                cache.set(extra_stale_key, extra_by_user, timeout=self.STALE_TTL_SECONDS)
+            resp = Response(
+                self._attach_user_context(shared_payload, current_user, extra_by_user),
+                status=status.HTTP_200_OK,
+            )
+            resp["X-Cache"] = "MISS"
+            return resp
+        finally:
+            if lock_acquired:
+                cache.delete(lock_key)
 
 
 # ==================== STUDENT NOTIFICATION API VIEWS ====================

@@ -286,6 +286,83 @@ verify_runtime_health() {
     print_success "Backend runtime and CORS verification passed"
 }
 
+setup_public_stats_cache_and_cron() {
+    print_step "Running initial public stats cache warming & checking cron scheduler"
+
+    if run_compose exec -T backend python manage.py refresh_public_stats; then
+        print_success "Initial public stats cache warming completed"
+    else
+        print_warning "Initial public stats cache warming failed (will retry via cron)"
+    fi
+
+    # Verify Redis cache backend & X-Cache: HIT on local backend endpoint
+    if docker ps --filter "name=lms_redis" --filter "status=running" --format '{{.Names}}' | grep -q '^lms_redis$'; then
+        print_success "Redis container (lms_redis) is running"
+    else
+        print_warning "Redis container (lms_redis) is not running; check caching performance"
+    fi
+
+    if command -v curl > /dev/null 2>&1; then
+        local stats_xcache
+        stats_xcache="$(curl -sSI --max-time 10 "http://127.0.0.1:${BACKEND_HOST_PORT}/api/v1/statistics/public-stats/" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-cache" {print $2; exit}')"
+        if [ "$stats_xcache" = "HIT" ]; then
+            print_success "Verified /api/v1/statistics/public-stats/ returned X-Cache: HIT"
+        else
+            print_warning "Expected X-Cache: HIT on public-stats, got: ${stats_xcache:-<missing>}"
+        fi
+    fi
+
+    # Ensure system cron daemon is running (start/resume if stopped)
+    if command -v systemctl > /dev/null 2>&1; then
+        if systemctl list-unit-files 2>/dev/null | grep -qE '^cron\.service'; then
+            if ! systemctl is-active --quiet cron; then
+                print_info "Cron service is inactive; starting cron..."
+                sudo systemctl start cron || systemctl start cron || true
+            fi
+            systemctl enable cron > /dev/null 2>&1 || true
+        elif systemctl list-unit-files 2>/dev/null | grep -qE '^crond\.service'; then
+            if ! systemctl is-active --quiet crond; then
+                print_info "Crond service is inactive; starting crond..."
+                sudo systemctl start crond || systemctl start crond || true
+            fi
+            systemctl enable crond > /dev/null 2>&1 || true
+        fi
+    elif command -v service > /dev/null 2>&1; then
+        if ! service cron status > /dev/null 2>&1; then
+            sudo service cron start || service cron start || true
+        fi
+    fi
+
+    if ! command -v crontab > /dev/null 2>&1; then
+        print_warning "crontab command not found; skipped public stats cron setup"
+        return 0
+    fi
+
+    local docker_bin
+    docker_bin="$(command -v docker || echo /usr/bin/docker)"
+    local cron_job="*/4 * * * * ${docker_bin} exec lms_backend python manage.py refresh_public_stats >/dev/null 2>&1"
+    local current_crontab
+    current_crontab="$(crontab -l 2>/dev/null || true)"
+
+    if printf '%s\n' "$current_crontab" | grep -qE '^[[:space:]]*[^#].*refresh_public_stats'; then
+        print_success "Public stats cron job is already active; skipping"
+    elif printf '%s\n' "$current_crontab" | grep -q 'refresh_public_stats'; then
+        print_info "Found paused/commented public stats cron job; resuming..."
+        local updated_crontab
+        updated_crontab="$(printf '%s\n' "$current_crontab" | sed -E 's/^[[:space:]]*#+[[:space:]]*(.*refresh_public_stats.*)$/\1/')"
+        printf '%s\n' "$updated_crontab" | crontab -
+        print_success "Public stats cron job resumed (every 4 minutes)"
+    else
+        print_info "Adding public stats cache-warming cron job (every 4 minutes)..."
+        if [ -n "$current_crontab" ]; then
+            printf '%s\n%s\n' "$current_crontab" "$cron_job" | crontab -
+        else
+            printf '%s\n' "$cron_job" | crontab -
+        fi
+        print_success "Public stats cron job created (every 4 minutes)"
+    fi
+}
+
 parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -666,6 +743,7 @@ main() {
     esac
 
     verify_runtime_health || exit 1
+    setup_public_stats_cache_and_cron
     
     show_deployment_info
     print_success "All deployment steps completed successfully"

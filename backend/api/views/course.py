@@ -96,170 +96,211 @@ class CourseListAPIView(generics.ListAPIView):
 
 class PublicStatsAPIView(generics.GenericAPIView):
     """
-    Public Statistics API - Returns real-time platform statistics
-    Used for homepage and public-facing dashboards
-    
-    Returns:
-    - total_courses: Number of published courses
-    - total_students: Number of enrolled students (unique users)
-    - total_teachers: Number of active teachers with courses
-    - completion_rate: Average course completion rate
-    - total_certificates: Number of certificates issued
-    - total_materials: Number of course materials/lessons
-    - platform_rating: Average platform rating from reviews
+    Public Statistics API - Returns platform statistics with Redis caching,
+    stampede protection (single-flight lock + stale-while-revalidate), and
+    bulk SQL aggregation (zero N+1 queries).
+
+    Used for homepage and public-facing dashboards.
     """
     permission_classes = [AllowAny]
-    
-    def get(self, request):
+
+    CACHE_KEY_FRESH = "public_stats:v1:fresh"
+    CACHE_KEY_STALE = "public_stats:v1:stale"
+    CACHE_KEY_LOCK = "public_stats:v1:lock"
+    FRESH_TTL_SECONDS = 300      # 5 minutes
+    STALE_TTL_SECONDS = 3600     # 1 hour fallback during recomputation
+    LOCK_TTL_SECONDS = 30
+
+    def _build_response(self, payload, cache_status, max_age=60):
+        response = Response(payload, status=status.HTTP_200_OK)
+        response["Cache-Control"] = f"public, max-age={max_age}, stale-while-revalidate=300"
+        response["X-Cache"] = cache_status
+        return response
+
+    def _compute_completion_rate(self):
+        """
+        Compute total enrollments and average completion rate in a single SQL query
+        using the denormalized EnrolledCourse.cached_completion_percentage column.
+        """
+        agg = api_models.EnrolledCourse.objects.aggregate(
+            total=Count('id'),
+            avg_completion=Avg('cached_completion_percentage'),
+        )
+        total_enrollments = agg['total'] or 0
+        if total_enrollments == 0:
+            return 0, 0.0
+        return total_enrollments, round(float(agg['avg_completion'] or 0.0), 1)
+
+    def _compute_public_stats(self):
+        # 1. Total published courses & active teachers (single query)
+        published_courses = api_models.Course.objects.filter(
+            platform_status="Published",
+            teacher_course_status="Published",
+            is_published_version=True,
+        )
+        course_agg = published_courses.aggregate(
+            total_courses=Count('id'),
+            total_teachers=Count('teacher_id', distinct=True),
+        )
+        total_courses = course_agg['total_courses'] or 0
+        total_teachers = course_agg['total_teachers'] or 0
+
+        # 2. Total unique students (enrolled in courses)
+        total_students = api_models.EnrolledCourse.objects.filter(
+            user_id__isnull=False
+        ).values('user_id').distinct().count()
+
+        # 3. Total enrollments & completion rate (bulk SQL, zero N+1)
+        total_enrollments, completion_rate = self._compute_completion_rate()
+
+        # 4. Total certificates issued
         try:
-            from django.db.models import Count, Q, Avg
-            
-            # [*] PHASE 4.77 FIX: Restored is_published_version=True filter to prevent counting duplicates
-            # Count only published copies (is_published_version=True), not draft courses
-            # 1. Total published courses
-            total_courses = api_models.Course.objects.filter(
-                platform_status="Published", 
-                teacher_course_status="Published",
-                is_published_version=True  # [*] PHASE 4.77: Count only published copies
+            total_certificates = api_models.Certificate.objects.count()
+        except Exception:
+            total_certificates = 0
+
+        # 5. Total course lessons/materials (using VariantItem for lessons)
+        try:
+            total_materials = api_models.VariantItem.objects.filter(
+                variant__course__platform_status="Published",
+                variant__course__is_published_version=True,
             ).count()
-            
-            # 2. Total unique students (enrolled in courses)
-            total_students = api_models.EnrolledCourse.objects.values('user').distinct().count()
-            
-            # [*] PHASE 4.77 FIX: Restored is_published_version=True filter to prevent counting duplicates
-            # Count teachers with published copies only (not drafts)
-            # 3. Total active teachers (with published courses)
-            total_teachers = api_models.Course.objects.filter(
-                platform_status="Published",
-                teacher_course_status="Published",
-                is_published_version=True  # [*] PHASE 4.77: Count only published copies
-            ).values('teacher').distinct().count()
-            
-            # 4. Calculate completion rate correctly
-            # Since completion_percentage is a method, we need to iterate through enrollments
-            # OR calculate based on CompletedLesson records
-            total_enrollments = api_models.EnrolledCourse.objects.count()
-            if total_enrollments > 0:
-                # Calculate completion percentage for each enrollment
-                completion_percentages = []
-                for enrollment in api_models.EnrolledCourse.objects.all():
-                    completion_percentages.append(enrollment.completion_percentage())
-                completion_rate = round(sum(completion_percentages) / len(completion_percentages), 1)
-            else:
-                completion_rate = 0
-            
-            # 5. Total certificates issued
+        except Exception:
             try:
-                total_certificates = api_models.Certificate.objects.count()
-            except:
-                total_certificates = 0
-            
-            # 6. Total course lessons/materials (using VariantItem for lessons)
-            # [*] PHASE 4.77 FIX: Restored is_published_version=True filter to prevent double counting
-            # Only count materials from published copies (not draft versions)
-            try:
-                from api.models import VariantItem
-                total_materials = VariantItem.objects.filter(
-                    variant__course__platform_status="Published",
-                    variant__course__is_published_version=True  # [*] PHASE 4.77: Count only published copies
+                total_materials = api_models.Variant.objects.filter(
+                    course__platform_status="Published"
                 ).count()
-            except:
-                try:
-                    # Fallback to counting files if available
-                    total_materials = api_models.Variant.objects.filter(
-                        course__platform_status="Published"
-                    ).count()
-                except:
-                    total_materials = 0
-            
-            # 7. Platform rating (average of all course ratings) and total verified reviews
-            try:
-                review_stats = api_models.Review.objects.filter(
-                    active=True
-                ).aggregate(avg_rating=Avg('rating'), count=Count('id'))
-                platform_rating = review_stats['avg_rating'] or 4.8
-                platform_rating = round(float(platform_rating), 1)
-                total_reviews = review_stats['count'] or 0
-            except:
-                platform_rating = 4.8
-                total_reviews = 0
-            
-            # 8. Total discussion Q&A / interactions
-            try:
-                total_discussions = api_models.Question_Answer.objects.count()
-            except:
-                total_discussions = 0
+            except Exception:
+                total_materials = 0
 
-            # 9. Total active course categories
-            try:
-                total_categories = api_models.Category.objects.filter(active=True).count()
-            except:
-                total_categories = 0
-            
-            # 10. Total registered users / aparatur Setjen DPD RI
-            try:
-                from userauths.models import User
-                total_registered_users = User.objects.count()
-            except:
-                total_registered_users = total_students
-                
-            # 11. Gamification and interactive tools count
-            try:
-                total_games = api_models.CourseGame.objects.count()
-            except:
-                total_games = 0
-                
-            try:
-                total_quizzes = api_models.Quiz.objects.count()
-            except:
-                total_quizzes = 0
-                
-            try:
-                total_notes = api_models.Note.objects.count()
-            except:
-                total_notes = 0
+        # 6. Platform rating (average of all course ratings) and total verified reviews
+        try:
+            review_stats = api_models.Review.objects.filter(
+                active=True
+            ).aggregate(avg_rating=Avg('rating'), count=Count('id'))
+            platform_rating = review_stats['avg_rating'] or 4.8
+            platform_rating = round(float(platform_rating), 1)
+            total_reviews = review_stats['count'] or 0
+        except Exception:
+            platform_rating = 4.8
+            total_reviews = 0
 
-            try:
-                total_feedbacks = api_models.Feedback.objects.count()
-            except:
-                total_feedbacks = 0
+        # 7. Total discussion Q&A / interactions
+        try:
+            total_discussions = api_models.Question_Answer.objects.count()
+        except Exception:
+            total_discussions = 0
 
-            # 12. Active version info & satisfaction index
-            try:
-                from api.version import get_current_app_version
-                app_version = get_current_app_version()
-            except:
-                app_version = "1.1.0"
-                
-            satisfaction_index = round((platform_rating / 5.0) * 100, 1) if platform_rating else 96.7
+        # 8. Total active course categories
+        try:
+            total_categories = api_models.Category.objects.filter(active=True).count()
+        except Exception:
+            total_categories = 0
 
-            return Response({
-                'total_courses': total_courses,
-                'total_students': total_students,
-                'total_registered_users': total_registered_users,
-                'total_teachers': total_teachers,
-                'total_enrollments': total_enrollments,
-                'completion_rate': completion_rate,
-                'total_certificates': total_certificates,
-                'total_materials': total_materials,
-                'total_games': total_games,
-                'total_quizzes': total_quizzes,
-                'total_notes': total_notes,
-                'total_feedbacks': total_feedbacks,
-                'platform_rating': platform_rating,
-                'satisfaction_index': satisfaction_index,
-                'total_reviews': total_reviews,
-                'total_discussions': total_discussions,
-                'total_categories': total_categories,
-                'app_version': app_version,
-                'timestamp': timezone.now().isoformat()
-            }, status=status.HTTP_200_OK)
-            
+        # 9. Total registered users / aparatur Setjen DPD RI
+        try:
+            total_registered_users = User.objects.count()
+        except Exception:
+            total_registered_users = total_students
+
+        # 10. Gamification and interactive tools count
+        try:
+            total_games = api_models.CourseGame.objects.count()
+        except Exception:
+            total_games = 0
+
+        try:
+            total_quizzes = api_models.Quiz.objects.count()
+        except Exception:
+            total_quizzes = 0
+
+        try:
+            total_notes = api_models.Note.objects.count()
+        except Exception:
+            total_notes = 0
+
+        try:
+            total_feedbacks = api_models.Feedback.objects.count()
+        except Exception:
+            total_feedbacks = 0
+
+        # 11. Active version info & satisfaction index
+        try:
+            from api.version import get_current_app_version
+            app_version = get_current_app_version()
+        except Exception:
+            app_version = "1.1.0"
+
+        satisfaction_index = round((platform_rating / 5.0) * 100, 1) if platform_rating else 96.7
+
+        return {
+            'total_courses': total_courses,
+            'total_students': total_students,
+            'total_registered_users': total_registered_users,
+            'total_teachers': total_teachers,
+            'total_enrollments': total_enrollments,
+            'completion_rate': completion_rate,
+            'total_certificates': total_certificates,
+            'total_materials': total_materials,
+            'total_games': total_games,
+            'total_quizzes': total_quizzes,
+            'total_notes': total_notes,
+            'total_feedbacks': total_feedbacks,
+            'platform_rating': platform_rating,
+            'satisfaction_index': satisfaction_index,
+            'total_reviews': total_reviews,
+            'total_discussions': total_discussions,
+            'total_categories': total_categories,
+            'app_version': app_version,
+            'timestamp': timezone.now().isoformat(),
+        }
+
+    @classmethod
+    def refresh_cache(cls):
+        """Compute fresh public statistics and warm both fresh and stale cache keys."""
+        payload = cls()._compute_public_stats()
+        cache.set(cls.CACHE_KEY_FRESH, payload, timeout=cls.FRESH_TTL_SECONDS)
+        cache.set(cls.CACHE_KEY_STALE, payload, timeout=cls.STALE_TTL_SECONDS)
+        return payload
+
+    def get(self, request):
+        import time
+
+        force_refresh = (
+            request.query_params.get('refresh') == '1'
+            and getattr(request.user, 'is_authenticated', False)
+            and getattr(request.user, 'is_staff', False)
+        )
+
+        if not force_refresh:
+            cached_data = cache.get(self.CACHE_KEY_FRESH)
+            if cached_data is not None:
+                return self._build_response(cached_data, cache_status="HIT")
+
+        # Single-flight lock to prevent cache stampede on expiry
+        lock_acquired = cache.add(self.CACHE_KEY_LOCK, "1", timeout=self.LOCK_TTL_SECONDS)
+        if not lock_acquired and not force_refresh:
+            stale_data = cache.get(self.CACHE_KEY_STALE)
+            if stale_data is not None:
+                return self._build_response(stale_data, cache_status="STALE", max_age=30)
+
+            # Cold-start wait: briefly poll for the lock holder to populate fresh cache
+            for _ in range(10):
+                time.sleep(0.1)
+                cached_data = cache.get(self.CACHE_KEY_FRESH)
+                if cached_data is not None:
+                    return self._build_response(cached_data, cache_status="HIT")
+
+        try:
+            payload = self.refresh_cache()
+            return self._build_response(payload, cache_status="MISS")
+
         except Exception as e:
-            # 🔒 SECURITY: Log error securely, return generic response
-            import logging
-            logger = logging.getLogger('security')
-            logger.error(f"Error in PublicStatsAPIView: {str(e)}", exc_info=True)
+            # 🔒 SECURITY: Log error securely, return stale cache or generic response
+            security_logger.error(f"Error in PublicStatsAPIView: {str(e)}", exc_info=True)
+            stale_data = cache.get(self.CACHE_KEY_STALE)
+            if stale_data is not None:
+                return self._build_response(stale_data, cache_status="STALE-FALLBACK", max_age=15)
             return Response({
                 'error': 'An error occurred while fetching statistics',
                 'total_courses': 0,
@@ -275,6 +316,9 @@ class PublicStatsAPIView(generics.GenericAPIView):
                 'total_categories': 0,
                 'timestamp': timezone.now().isoformat()
             }, status=status.HTTP_200_OK)
+        finally:
+            if lock_acquired:
+                cache.delete(self.CACHE_KEY_LOCK)
 
 
 

@@ -964,6 +964,9 @@ function CourseDetail() {
     // ✨ PHASE 7.7-7.9: Q&A management - Declare early before useEffect that references them
 
     const [questions, setQuestions] = useState([]);
+    const [qaPage, setQaPage] = useState(1);
+    const [qaHasMore, setQaHasMore] = useState(false);
+    const [isLoadingMoreQA, setIsLoadingMoreQA] = useState(false);
 
     const [addQuestionShow, setAddQuestionShow] = useState(false);
 
@@ -2421,7 +2424,7 @@ function CourseDetail() {
                     shouldRestoreFullscreenRef.current = false;
                     if (interval) clearInterval(interval);
                     if (target.requestFullscreen) {
-                        target.requestFullscreen().catch(() => {});
+                        target.requestFullscreen().catch(() => { });
                     } else if (target.webkitRequestFullscreen) {
                         target.webkitRequestFullscreen();
                     }
@@ -2463,12 +2466,12 @@ function CourseDetail() {
                     return true;
                 }
                 const playerEl = videoPlayerContainerRef.current?.querySelector('.video-player-video-container') ||
-                                 videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
-                                 videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
-                                 videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
-                                 videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
-                                 videoPlayerContainerRef.current?.querySelector('.open-assignment-player-box') ||
-                                 videoPlayerContainerRef.current;
+                    videoPlayerContainerRef.current?.querySelector('.non-video-media-viewer') ||
+                    videoPlayerContainerRef.current?.querySelector('.pdf-viewer-player-container') ||
+                    videoPlayerContainerRef.current?.querySelector('.pptx-viewer-player') ||
+                    videoPlayerContainerRef.current?.querySelector('.scorm-player-wrapper') ||
+                    videoPlayerContainerRef.current?.querySelector('.open-assignment-player-box') ||
+                    videoPlayerContainerRef.current;
                 if (playerEl && shouldRestoreFullscreenRef.current) {
                     if (currentFs === playerEl) {
                         shouldRestoreFullscreenRef.current = false;
@@ -2479,7 +2482,7 @@ function CourseDetail() {
                         playerEl.requestFullscreen().then(() => {
                             shouldRestoreFullscreenRef.current = false;
                             if (interval) clearInterval(interval);
-                        }).catch(() => {});
+                        }).catch(() => { });
                     } else if (playerEl.webkitRequestFullscreen) {
                         playerEl.webkitRequestFullscreen();
                         shouldRestoreFullscreenRef.current = false;
@@ -2537,7 +2540,7 @@ function CourseDetail() {
                         gameEl.requestFullscreen().then(() => {
                             shouldRestoreFullscreenRef.current = false;
                             if (interval) clearInterval(interval);
-                        }).catch(() => {});
+                        }).catch(() => { });
                     } else if (gameEl.webkitRequestFullscreen) {
                         gameEl.webkitRequestFullscreen();
                         shouldRestoreFullscreenRef.current = false;
@@ -3449,7 +3452,10 @@ function CourseDetail() {
 
         if (activeTab === 'discussions') {
 
-
+            // Lazy-load paginated Q&A when Diskusi tab is opened
+            if (courseId && fetchForumQuestionsRef.current) {
+                fetchForumQuestionsRef.current(1, false);
+            }
 
             // Start polling for the entire list view, not just individual conversations
 
@@ -3487,7 +3493,7 @@ function CourseDetail() {
 
         };
 
-    }, [activeTab]);  // ✨ Only depend on activeTab (startForumPolling is stable via useCallback)
+    }, [activeTab, courseId]);  // ✨ Re-trigger immediate Q&A load once courseId resolves
 
 
 
@@ -3597,6 +3603,8 @@ function CourseDetail() {
 
     const fetchCourseDetailRef = useRef(null);
 
+    const fetchForumQuestionsRef = useRef(null);
+
     const fetchQAReportsRef = useRef(null);
 
 
@@ -3615,15 +3623,17 @@ function CourseDetail() {
 
 
 
-        // Poll every 5 seconds to refresh course data which includes updated messages and like counts
+        // Poll every 5 seconds using lightweight Q&A endpoint (avoids re-fetching full course payload)
 
         forumPollingIntervalRef.current = setInterval(async () => {
 
             try {
 
-                // ✨ PHASE 7.24: Call functions via refs to avoid closure issues
+                if (fetchForumQuestionsRef.current) {
 
-                if (fetchCourseDetailRef.current) {
+                    await fetchForumQuestionsRef.current();
+
+                } else if (fetchCourseDetailRef.current) {
 
                     await fetchCourseDetailRef.current(true);  // true = prevent loading state to avoid UI flash
 
@@ -3635,15 +3645,9 @@ function CourseDetail() {
 
                 }
 
-
-
-                console.log("[Forum Polling] ✅ Live data refreshed - questions, likes, and reports updated");
-
             } catch (error) {
 
                 // Silently fail - polling is best-effort
-
-                console.log("[Forum Polling] Error fetching updates:", error);
 
             }
 
@@ -3678,6 +3682,8 @@ function CourseDetail() {
     useEffect(() => {
 
         fetchCourseDetailRef.current = fetchCourseDetail;
+
+        fetchForumQuestionsRef.current = fetchForumQuestionsOnly;
 
         fetchQAReportsRef.current = fetchQAReports;
 
@@ -4524,7 +4530,7 @@ function CourseDetail() {
             if (!isAlreadyInQuizFullscreen) {
                 try {
                     if (document.documentElement.requestFullscreen) {
-                        document.documentElement.requestFullscreen().catch(() => {});
+                        document.documentElement.requestFullscreen().catch(() => { });
                     } else if (document.documentElement.webkitRequestFullscreen) {
                         document.documentElement.webkitRequestFullscreen();
                     }
@@ -6645,7 +6651,7 @@ function CourseDetail() {
 
 
 
-        useAxios.get(`student/course-detail/${UserData()?.user_id}/${param.enrollment_id}/`).then((res) => {
+        useAxios.get(`student/course-detail/${UserData()?.user_id}/${param.enrollment_id}/?include_qa=0`).then((res) => {
 
             setCourse(res.data);
 
@@ -6654,7 +6660,9 @@ function CourseDetail() {
                 navigate(`/student/courses/${res.data.enrollment_id}/`, { replace: true });
             }
 
-            setQuestions(res.data.question_answer);
+            if (Array.isArray(res.data.question_answer) && res.data.question_answer.length > 0) {
+                setQuestions(res.data.question_answer);
+            }
 
             setStudentReview(res.data.review);
 
@@ -6787,6 +6795,64 @@ function CourseDetail() {
         });
 
     };  // ✨ PHASE 7.24: Regular function version - refs will hold latest implementation
+
+    const fetchForumQuestionsOnly = async (pageToLoad = 1, append = false) => {
+        const targetCourseId = course?.course?.course_id || course?.course?.id || courseId;
+        if (!targetCourseId) {
+            if (fetchCourseDetailRef.current) {
+                await fetchCourseDetailRef.current(true);
+            }
+            return;
+        }
+        try {
+            if (append) {
+                setIsLoadingMoreQA(true);
+            }
+            const query = append
+                ? `page=${pageToLoad}&page_size=20`
+                : `page=1&page_size=${Math.max(20, qaPage * 20)}`;
+            const res = await useAxios.get(`student/question-answer-list-create/${targetCourseId}/?${query}`);
+            const qaList = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+            setQaHasMore(Boolean(res.data?.next));
+            if (append) {
+                setQaPage(pageToLoad);
+                setQuestions(prev => {
+                    const existingIds = new Set(prev.map(q => q.qa_id));
+                    const nextItems = qaList.filter(q => !existingIds.has(q.qa_id));
+                    return [...prev, ...nextItems];
+                });
+            } else {
+                setQuestions(qaList);
+            }
+
+            if (openedQuestionId) {
+                const updatedQuestion = qaList.find(q => q.qa_id === openedQuestionId);
+                if (updatedQuestion) {
+                    setSelectedConversation(updatedQuestion);
+                    if (updatedQuestion.user_liked) {
+                        setUserLikedQuestions(prev => new Set([...prev, updatedQuestion.qa_id]));
+                    } else {
+                        setUserLikedQuestions(prev => new Set([...prev].filter(id => id !== updatedQuestion.qa_id)));
+                    }
+                    if (Array.isArray(updatedQuestion.messages)) {
+                        const likedMessageIds = new Set();
+                        updatedQuestion.messages.forEach(msg => {
+                            if (msg.user_liked) {
+                                likedMessageIds.add(msg.id);
+                            }
+                        });
+                        setUserLikedMessages(likedMessageIds);
+                    }
+                }
+            }
+        } catch (error) {
+            // Silently fail - polling is best-effort
+        } finally {
+            if (append) {
+                setIsLoadingMoreQA(false);
+            }
+        }
+    };
 
 
 
@@ -7949,7 +8015,8 @@ function CourseDetail() {
 
         await useAxios.post(`student/question-answer-list-create/${course.course?.id}/`, formdata).then((res) => {
 
-            fetchCourseDetail();
+            fetchForumQuestionsOnly(1, false);
+            fetchCourseDetail(true);
 
             setCreateMessage({
 
@@ -10096,10 +10163,10 @@ function CourseDetail() {
 
                                                 {/* Ambient blurred backdrop from course image */}
                                                 {course?.course?.image && (
-                                                    <div 
-                                                        className="course-hero-bg-ambient" 
-                                                        style={{ backgroundImage: `url(${course.course.image})` }} 
-                                                        aria-hidden="true" 
+                                                    <div
+                                                        className="course-hero-bg-ambient"
+                                                        style={{ backgroundImage: `url(${course.course.image})` }}
+                                                        aria-hidden="true"
                                                     />
                                                 )}
 
@@ -10108,9 +10175,9 @@ function CourseDetail() {
                                                     {/* Course Thumbnail Image or Fallback Icon */}
                                                     {course?.course?.image ? (
                                                         <div className="course-hero-thumbnail-wrapper flex-shrink-0 d-none d-sm-block">
-                                                            <img 
-                                                                src={course.course.image} 
-                                                                alt={course?.course?.title || "Sampul Kursus"} 
+                                                            <img
+                                                                src={course.course.image}
+                                                                alt={course?.course?.title || "Sampul Kursus"}
                                                                 className="course-hero-thumbnail-img"
                                                                 onError={(e) => {
                                                                     e.target.style.display = 'none';
@@ -10757,1579 +10824,1579 @@ function CourseDetail() {
                                             <>
                                                 {/* ✨ Petunjuk & Keterangan Kuis (Gaya Keterangan Pelajaran) di Atas Quiz Player Column */}
                                                 {selectedQuiz && (selectedQuiz.description || isPreTest || isPostTest) && (!isQuizActive || showQuizResult) && (
-                                                <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
-                                                    <div
-                                                        className="lesson-brief-header"
-                                                        onClick={toggleBriefDescription}
-                                                        role="button"
-                                                        tabIndex={0}
-                                                        aria-expanded={isQuizDescriptionExpanded}
-                                                    >
-                                                        <div className="lesson-brief-title-area">
-                                                            <div className="lesson-brief-icon-circle">
-                                                                <i className="fas fa-book-reader"></i>
-                                                            </div>
-                                                            <div className="lesson-brief-headings">
-                                                                <div className="d-flex align-items-center gap-2 flex-wrap">
-                                                                    <span className="lesson-brief-badge">
-                                                                        <i className="fas fa-info-circle me-1"></i>
-                                                                        {isPreTest ? "Petunjuk Pre-Test" : isPostTest ? "Petunjuk Post-Test" : "Petunjuk & Keterangan Kuis"}
-                                                                    </span>
-                                                                    {selectedQuiz.title && (
-                                                                        <span className="lesson-brief-item-title text-truncate" title={selectedQuiz.title}>
-                                                                            {selectedQuiz.title}
+                                                    <div className={`lesson-brief-description-card mb-3 ${!isQuizDescriptionExpanded ? "is-collapsed" : ""}`}>
+                                                        <div
+                                                            className="lesson-brief-header"
+                                                            onClick={toggleBriefDescription}
+                                                            role="button"
+                                                            tabIndex={0}
+                                                            aria-expanded={isQuizDescriptionExpanded}
+                                                        >
+                                                            <div className="lesson-brief-title-area">
+                                                                <div className="lesson-brief-icon-circle">
+                                                                    <i className="fas fa-book-reader"></i>
+                                                                </div>
+                                                                <div className="lesson-brief-headings">
+                                                                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                        <span className="lesson-brief-badge">
+                                                                            <i className="fas fa-info-circle me-1"></i>
+                                                                            {isPreTest ? "Petunjuk Pre-Test" : isPostTest ? "Petunjuk Post-Test" : "Petunjuk & Keterangan Kuis"}
                                                                         </span>
+                                                                        {selectedQuiz.title && (
+                                                                            <span className="lesson-brief-item-title text-truncate" title={selectedQuiz.title}>
+                                                                                {selectedQuiz.title}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <span className="lesson-brief-subtext">
+                                                                        {isQuizDescriptionExpanded
+                                                                            ? "Klik untuk menciutkan petunjuk pengerjaan ini"
+                                                                            : "Klik untuk membaca petunjuk dan tata tertib kuis"}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                className="btn-toggle-lesson-brief"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    toggleBriefDescription();
+                                                                }}
+                                                                aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
+                                                            >
+                                                                <span className="toggle-text d-none d-sm-inline">
+                                                                    {isQuizDescriptionExpanded ? "Sembunyikan" : "Tampilkan"}
+                                                                </span>
+                                                                <i className={`fas fa-chevron-${isQuizDescriptionExpanded ? 'up' : 'down'} toggle-icon`}></i>
+                                                            </button>
+                                                        </div>
+                                                        {isQuizDescriptionExpanded && (
+                                                            <div className="lesson-brief-body">
+                                                                <div className="lesson-brief-content">
+                                                                    {renderFormattedQuizDescription(
+                                                                        selectedQuiz.description || (
+                                                                            isPreTest
+                                                                                ? "📌 Petunjuk Pre-test:\n• Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus.\n• Tidak ada batas nilai kelulusan minimal (murni evaluasi awal).\n• Setelah menyelesaikan pre-test, seluruh materi kurikulum akan terbuka otomatis."
+                                                                                : "📌 Petunjuk Post-test:\n• Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum.\n• Skor minimal kelulusan diperlukan untuk menerbitkan sertifikat resmi."
+                                                                        )
                                                                     )}
                                                                 </div>
-                                                                <span className="lesson-brief-subtext">
-                                                                    {isQuizDescriptionExpanded 
-                                                                        ? "Klik untuk menciutkan petunjuk pengerjaan ini" 
-                                                                        : "Klik untuk membaca petunjuk dan tata tertib kuis"}
-                                                                </span>
                                                             </div>
-                                                        </div>
-                                                        <button
-                                                            type="button"
-                                                            className="btn-toggle-lesson-brief"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                toggleBriefDescription();
-                                                            }}
-                                                            aria-label={isQuizDescriptionExpanded ? "Sembunyikan petunjuk" : "Tampilkan petunjuk"}
-                                                        >
-                                                            <span className="toggle-text d-none d-sm-inline">
-                                                                {isQuizDescriptionExpanded ? "Sembunyikan" : "Tampilkan"}
-                                                            </span>
-                                                            <i className={`fas fa-chevron-${isQuizDescriptionExpanded ? 'up' : 'down'} toggle-icon`}></i>
-                                                        </button>
+                                                        )}
                                                     </div>
-                                                    {isQuizDescriptionExpanded && (
-                                                        <div className="lesson-brief-body">
-                                                            <div className="lesson-brief-content">
-                                                                {renderFormattedQuizDescription(
-                                                                    selectedQuiz.description || (
-                                                                        isPreTest
-                                                                            ? "📌 Petunjuk Pre-test:\n• Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus.\n• Tidak ada batas nilai kelulusan minimal (murni evaluasi awal).\n• Setelah menyelesaikan pre-test, seluruh materi kurikulum akan terbuka otomatis."
-                                                                            : "📌 Petunjuk Post-test:\n• Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum.\n• Skor minimal kelulusan diperlukan untuk menerbitkan sertifikat resmi."
-                                                                    )
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-
-                                            <div
-                                                className={`quiz-player-column ${isQuizActive && selectedQuiz && !showQuizResult ? 'has-active-quiz' : ''}`}
-                                            onMouseEnter={() => {
-                                                if (isQuizActive) {
-                                                    setIsMouseInQuizArea(true);
-                                                    setShowLeftQuizNotification(false);
-                                                    quizViolationsRef.current = 0;
-                                                    setQuizViolations(0);
-                                                    isSubmittingQuizRef.current = false;
-                                                }
-                                            }}
-                                            onMouseMove={() => {
-                                                if (isQuizActive && (!isMouseInQuizArea || showLeftQuizNotification)) {
-                                                    setIsMouseInQuizArea(true);
-                                                    setShowLeftQuizNotification(false);
-                                                    quizViolationsRef.current = 0;
-                                                    setQuizViolations(0);
-                                                    isSubmittingQuizRef.current = false;
-                                                }
-                                            }}
-                                        >
-
-                                            {/* Left Quiz Area Notification - Only render when pointer leaves quiz */}
-
-                                            {isQuizActive && !isMouseInQuizArea && showLeftQuizNotification && (
-
-                                                <div className="left-quiz-notification mb-2">
-
-                                                    <i className="fas fa-exclamation-circle notification-icon me-2"></i>
-
-                                                    <span><strong>Peringatan Integritas:</strong> Harap tetap fokus pada area kuis. Selesaikan dengan integritas diri.</span>
-
-                                                </div>
-
-                                            )}
-
-
-
-                                            {selectedQuiz ? (
+                                                )}
 
                                                 <div
-                                                    ref={inlineQuizContainerRef}
-                                                    className={`inline-quiz-fullscreen ${isQuizFullscreen ? 'is-fullscreen' : ''} ${isQuizActive ? 'quiz-active' : ''} ${!isMouseInQuizArea && isQuizActive ? 'quiz-mouse-left' : ''}`}
+                                                    className={`quiz-player-column ${isQuizActive && selectedQuiz && !showQuizResult ? 'has-active-quiz' : ''}`}
                                                     onMouseEnter={() => {
                                                         if (isQuizActive) {
                                                             setIsMouseInQuizArea(true);
                                                             setShowLeftQuizNotification(false);
+                                                            quizViolationsRef.current = 0;
+                                                            setQuizViolations(0);
+                                                            isSubmittingQuizRef.current = false;
                                                         }
                                                     }}
                                                     onMouseMove={() => {
                                                         if (isQuizActive && (!isMouseInQuizArea || showLeftQuizNotification)) {
                                                             setIsMouseInQuizArea(true);
                                                             setShowLeftQuizNotification(false);
-                                                        }
-                                                    }}
-                                                    onMouseLeave={() => {
-                                                        if (isQuizActive) {
-                                                            setIsMouseInQuizArea(false);
-                                                            setShowLeftQuizNotification(true);
-                                                        }
-                                                    }}
-                                                    onTouchStart={() => {
-                                                        if (isQuizActive) {
-                                                            setIsMouseInQuizArea(true);
-                                                            setShowLeftQuizNotification(false);
+                                                            quizViolationsRef.current = 0;
+                                                            setQuizViolations(0);
+                                                            isSubmittingQuizRef.current = false;
                                                         }
                                                     }}
                                                 >
-                                                    {/* Screen cover when pointer leaves quiz during active questions */}
-                                                    {isQuizActive && !isMouseInQuizArea && !showQuizResult && (
-                                                        <div className="quiz-integrity-unreadable-cover" aria-live="assertive">
-                                                            <div className="quiz-integrity-modal-box">
-                                                                <div className="integrity-icon-pulse-wrapper mb-3">
-                                                                    <div className="integrity-pulse-ring"></div>
-                                                                    <div className="integrity-shield-circle">
-                                                                        <i className="fas fa-user-shield"></i>
-                                                                    </div>
-                                                                </div>
-                                                                <h4 className="integrity-headline mb-2">Area Pengerjaan Tidak Aktif</h4>
-                                                                <p className="integrity-subtext mb-3">
-                                                                    Kursor pointer Anda berada di luar area pengerjaan. Untuk menjaga kredibilitas dan integritas evaluasi, soal dan pilihan jawaban disamarkan serta tidak dapat dibaca.
-                                                                </p>
-                                                                <div className="integrity-status-pill">
-                                                                    <i className="fas fa-mouse-pointer me-2"></i>
-                                                                    Arahkan kembali kursor ke dalam area ini untuk melanjutkan
-                                                                </div>
-                                                            </div>
+
+                                                    {/* Left Quiz Area Notification - Only render when pointer leaves quiz */}
+
+                                                    {isQuizActive && !isMouseInQuizArea && showLeftQuizNotification && (
+
+                                                        <div className="left-quiz-notification mb-2">
+
+                                                            <i className="fas fa-exclamation-circle notification-icon me-2"></i>
+
+                                                            <span><strong>Peringatan Integritas:</strong> Harap tetap fokus pada area kuis. Selesaikan dengan integritas diri.</span>
+
                                                         </div>
+
                                                     )}
 
-                                                    {/* Quiz Start Screen */}
-
-                                                    {!isQuizActive && !showQuizResult && selectedQuiz && (() => {
-
-                                                        const isPreTest = selectedQuiz.quiz_type === 'pre_post_test' && (selectedQuiz.current_mode === 'pre_test' || (!selectedQuiz.current_mode && !selectedQuiz.has_pre_test));
-
-                                                        const isPostTest = selectedQuiz.quiz_type === 'pre_post_test' && !isPreTest;
 
 
+                                                    {selectedQuiz ? (
 
-                                                        return (
+                                                        <div
+                                                            ref={inlineQuizContainerRef}
+                                                            className={`inline-quiz-fullscreen ${isQuizFullscreen ? 'is-fullscreen' : ''} ${isQuizActive ? 'quiz-active' : ''} ${!isMouseInQuizArea && isQuizActive ? 'quiz-mouse-left' : ''}`}
+                                                            onMouseEnter={() => {
+                                                                if (isQuizActive) {
+                                                                    setIsMouseInQuizArea(true);
+                                                                    setShowLeftQuizNotification(false);
+                                                                }
+                                                            }}
+                                                            onMouseMove={() => {
+                                                                if (isQuizActive && (!isMouseInQuizArea || showLeftQuizNotification)) {
+                                                                    setIsMouseInQuizArea(true);
+                                                                    setShowLeftQuizNotification(false);
+                                                                }
+                                                            }}
+                                                            onMouseLeave={() => {
+                                                                if (isQuizActive) {
+                                                                    setIsMouseInQuizArea(false);
+                                                                    setShowLeftQuizNotification(true);
+                                                                }
+                                                            }}
+                                                            onTouchStart={() => {
+                                                                if (isQuizActive) {
+                                                                    setIsMouseInQuizArea(true);
+                                                                    setShowLeftQuizNotification(false);
+                                                                }
+                                                            }}
+                                                        >
+                                                            {/* Screen cover when pointer leaves quiz during active questions */}
+                                                            {isQuizActive && !isMouseInQuizArea && !showQuizResult && (
+                                                                <div className="quiz-integrity-unreadable-cover" aria-live="assertive">
+                                                                    <div className="quiz-integrity-modal-box">
+                                                                        <div className="integrity-icon-pulse-wrapper mb-3">
+                                                                            <div className="integrity-pulse-ring"></div>
+                                                                            <div className="integrity-shield-circle">
+                                                                                <i className="fas fa-user-shield"></i>
+                                                                            </div>
+                                                                        </div>
+                                                                        <h4 className="integrity-headline mb-2">Area Pengerjaan Tidak Aktif</h4>
+                                                                        <p className="integrity-subtext mb-3">
+                                                                            Kursor pointer Anda berada di luar area pengerjaan. Untuk menjaga kredibilitas dan integritas evaluasi, soal dan pilihan jawaban disamarkan serta tidak dapat dibaca.
+                                                                        </p>
+                                                                        <div className="integrity-status-pill">
+                                                                            <i className="fas fa-mouse-pointer me-2"></i>
+                                                                            Arahkan kembali kursor ke dalam area ini untuk melanjutkan
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            )}
 
-                                                            <div className="quiz-start-screen-inline">
+                                                            {/* Quiz Start Screen */}
 
-                                                                <div className="quiz-intro-header">
+                                                            {!isQuizActive && !showQuizResult && selectedQuiz && (() => {
 
-                                                                    <div className="quiz-intro-header-content">
+                                                                const isPreTest = selectedQuiz.quiz_type === 'pre_post_test' && (selectedQuiz.current_mode === 'pre_test' || (!selectedQuiz.current_mode && !selectedQuiz.has_pre_test));
 
-                                                                        <div className={`quiz-intro-icon-box ${isPreTest ? 'pretest' : isPostTest ? 'posttest' : ''}`}>
+                                                                const isPostTest = selectedQuiz.quiz_type === 'pre_post_test' && !isPreTest;
 
-                                                                            <i className={`fas ${isPreTest ? 'fa-clipboard-check' : isPostTest ? 'fa-award' : 'fa-brain'}`}></i>
+
+
+                                                                return (
+
+                                                                    <div className="quiz-start-screen-inline">
+
+                                                                        <div className="quiz-intro-header">
+
+                                                                            <div className="quiz-intro-header-content">
+
+                                                                                <div className={`quiz-intro-icon-box ${isPreTest ? 'pretest' : isPostTest ? 'posttest' : ''}`}>
+
+                                                                                    <i className={`fas ${isPreTest ? 'fa-clipboard-check' : isPostTest ? 'fa-award' : 'fa-brain'}`}></i>
+
+                                                                                </div>
+
+                                                                                <div className="quiz-intro-title-wrapper">
+
+                                                                                    <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+
+                                                                                        <h4 className="quiz-intro-title mb-0">{selectedQuiz.title}</h4>
+
+                                                                                        {isPreTest ? (
+
+                                                                                            <span className="badge-quiz-mode pretest"><i className="fas fa-clipboard-check me-1"></i>Pre-test Diagnostik</span>
+
+                                                                                        ) : isPostTest ? (
+
+                                                                                            <span className="badge-quiz-mode posttest"><i className="fas fa-award me-1"></i>Post-test Evaluasi Akhir</span>
+
+                                                                                        ) : (
+
+                                                                                            <span className="badge-quiz-mode regular"><i className="fas fa-question-circle me-1"></i>Kuis Pembelajaran</span>
+
+                                                                                        )}
+
+                                                                                    </div>
+
+                                                                                    <small className="quiz-intro-description">
+                                                                                        {isPreTest
+                                                                                            ? "Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus. Tidak ada syarat nilai kelulusan minimal."
+                                                                                            : isPostTest
+                                                                                                ? "Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum dan kuis kursus."
+                                                                                                : "Uji pemahaman Anda tentang materi kursus"}
+                                                                                    </small>
+
+                                                                                </div>
+
+                                                                            </div>
+
+                                                                            <div className="quiz-header-actions ms-auto ps-2">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
+                                                                                    onClick={toggleQuizFullscreen}
+                                                                                    title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
+                                                                                >
+                                                                                    <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
+                                                                                    <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
+                                                                                </button>
+                                                                            </div>
 
                                                                         </div>
 
-                                                                        <div className="quiz-intro-title-wrapper">
+                                                                        <div className="quiz-intro">
 
-                                                                            <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                                                            <div className="quiz-info-cards">
 
-                                                                                <h4 className="quiz-intro-title mb-0">{selectedQuiz.title}</h4>
+                                                                                <div className="quiz-info-card">
 
-                                                                                {isPreTest ? (
+                                                                                    <i className="fas fa-question-circle"></i>
 
-                                                                                    <span className="badge-quiz-mode pretest"><i className="fas fa-clipboard-check me-1"></i>Pre-test Diagnostik</span>
+                                                                                    <span className="info-number">{getQuizDisplayQuestionCount(selectedQuiz)}</span>
 
-                                                                                ) : isPostTest ? (
+                                                                                    <span className="info-label">Pertanyaan</span>
 
-                                                                                    <span className="badge-quiz-mode posttest"><i className="fas fa-award me-1"></i>Post-test Evaluasi Akhir</span>
+                                                                                </div>
 
+                                                                                <div className="quiz-info-card">
+
+                                                                                    <i className="fas fa-clock"></i>
+
+                                                                                    <span className="info-number">
+                                                                                        {selectedQuiz.duration_minutes === 0 ? "∞" : (selectedQuiz.duration_minutes || selectedQuiz.total_questions || selectedQuiz.questions?.length || 15)}
+                                                                                    </span>
+
+                                                                                    <span className="info-label">{selectedQuiz.duration_minutes === 0 ? "Tanpa Batas" : "Menit"}</span>
+
+                                                                                </div>
+
+                                                                                <div className="quiz-info-card">
+                                                                                    <i className={`fas ${isPreTest ? 'fa-check text-success' : 'fa-trophy text-amber'}`}></i>
+                                                                                    <span className="info-number">
+                                                                                        {isPreTest ? "Bebas" : (() => {
+                                                                                            const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                            const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                            return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100
+                                                                                                ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}`
+                                                                                                : `${formatScoreValue(pScore)}/100`;
+                                                                                        })()}
+                                                                                    </span>
+                                                                                    <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "Skor Minimal Lulus"}</span>
+                                                                                </div>
+
+                                                                                {selectedQuiz.quiz_type === 'pre_post_test' ? (
+                                                                                    <div className="quiz-info-card">
+                                                                                        <i className="fas fa-shield-alt text-teal"></i>
+                                                                                        <span className="info-number">1x</span>
+                                                                                        <span className="info-label">Dikerjakan Sekali</span>
+                                                                                    </div>
                                                                                 ) : (
-
-                                                                                    <span className="badge-quiz-mode regular"><i className="fas fa-question-circle me-1"></i>Kuis Pembelajaran</span>
-
+                                                                                    <div className="quiz-info-card">
+                                                                                        <i className="fas fa-redo"></i>
+                                                                                        <span className={`info-number ${selectedQuiz.today_attempts >= 3 ? "text-danger" : "text-warning"}`}>
+                                                                                            {selectedQuiz.today_attempts || 0}/3
+                                                                                        </span>
+                                                                                        <span className="info-label">Percobaan Hari Ini</span>
+                                                                                    </div>
                                                                                 )}
 
                                                                             </div>
 
-                                                                            <small className="quiz-intro-description">
-                                                                                {isPreTest
-                                                                                    ? "Pre-test diagnostik ini menguji pemahaman awal Anda sebelum memulai materi kursus. Tidak ada syarat nilai kelulusan minimal."
-                                                                                    : isPostTest
-                                                                                        ? "Evaluasi akhir untuk mengukur peningkatan kompetensi Anda setelah menyelesaikan seluruh materi kurikulum dan kuis kursus."
-                                                                                        : "Uji pemahaman Anda tentang materi kursus"}
-                                                                            </small>
-
-                                                                        </div>
-
-                                                                    </div>
-
-                                                                    <div className="quiz-header-actions ms-auto ps-2">
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
-                                                                            onClick={toggleQuizFullscreen}
-                                                                            title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
-                                                                        >
-                                                                            <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
-                                                                            <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
-                                                                        </button>
-                                                                    </div>
-
-                                                                </div>
-
-                                                                <div className="quiz-intro">
-
-                                                                    <div className="quiz-info-cards">
-
-                                                                        <div className="quiz-info-card">
-
-                                                                            <i className="fas fa-question-circle"></i>
-
-                                                                            <span className="info-number">{getQuizDisplayQuestionCount(selectedQuiz)}</span>
-
-                                                                            <span className="info-label">Pertanyaan</span>
-
-                                                                        </div>
-
-                                                                        <div className="quiz-info-card">
-
-                                                                            <i className="fas fa-clock"></i>
-
-                                                                            <span className="info-number">
-                                                                                {selectedQuiz.duration_minutes === 0 ? "∞" : (selectedQuiz.duration_minutes || selectedQuiz.total_questions || selectedQuiz.questions?.length || 15)}
-                                                                            </span>
-
-                                                                            <span className="info-label">{selectedQuiz.duration_minutes === 0 ? "Tanpa Batas" : "Menit"}</span>
-
-                                                                        </div>
-
-                                                                        <div className="quiz-info-card">
-                                                                            <i className={`fas ${isPreTest ? 'fa-check text-success' : 'fa-trophy text-amber'}`}></i>
-                                                                            <span className="info-number">
-                                                                                {isPreTest ? "Bebas" : (() => {
-                                                                                    const qMax = getQuizMaxScore(selectedQuiz);
-                                                                                    const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                    return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100
-                                                                                        ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}`
-                                                                                        : `${formatScoreValue(pScore)}/100`;
-                                                                                })()}
-                                                                            </span>
-                                                                            <span className="info-label">{isPreTest ? "Tanpa Batas Nilai" : "Skor Minimal Lulus"}</span>
-                                                                        </div>
-
-                                                                        {selectedQuiz.quiz_type === 'pre_post_test' ? (
-                                                                            <div className="quiz-info-card">
-                                                                                <i className="fas fa-shield-alt text-teal"></i>
-                                                                                <span className="info-number">1x</span>
-                                                                                <span className="info-label">Dikerjakan Sekali</span>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="quiz-info-card">
-                                                                                <i className="fas fa-redo"></i>
-                                                                                <span className={`info-number ${selectedQuiz.today_attempts >= 3 ? "text-danger" : "text-warning"}`}>
-                                                                                    {selectedQuiz.today_attempts || 0}/3
-                                                                                </span>
-                                                                                <span className="info-label">Percobaan Hari Ini</span>
-                                                                            </div>
-                                                                        )}
-
-                                                                    </div>
-
-                                                                    {(() => {
-                                                                        const qMax = getQuizMaxScore(selectedQuiz);
-                                                                        if (isPreTest && selectedQuiz.has_pre_test) {
-                                                                            const preScoreFormatted = formatQuizScoreWithMax(
-                                                                                selectedQuiz.pre_test_score || 0,
-                                                                                qMax,
-                                                                                selectedQuiz.pre_test_points_earned,
-                                                                                selectedQuiz.scoring_mode
-                                                                            );
-                                                                            return (
-                                                                                <div className="alert alert-success d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm" style={{ background: '#ecfdf5', color: '#065f46', borderLeft: '4px solid #10b981' }}>
-                                                                                    <div className="d-flex align-items-center gap-2">
-                                                                                        <i className="fas fa-check-circle text-success fs-5"></i>
-                                                                                        <div>
-                                                                                            <div className="fw-bold small">Pre-test Telah Diselesaikan</div>
-                                                                                            <div className="text-muted" style={{ fontSize: '12px' }}>Hasil diagnostik awal Anda telah tercatat.</div>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div className="d-flex align-items-center gap-2">
-                                                                                        <span className="badge bg-white text-success border border-success-subtle px-3 py-2 fw-bold" style={{ fontSize: '13px' }}>
-                                                                                            Skor Pre-test: {preScoreFormatted}
-                                                                                        </span>
-                                                                                    </div>
-                                                                                </div>
-                                                                            );
-                                                                        }
-
-                                                                        if (isPostTest && selectedQuiz.has_post_test) {
-                                                                            const postScoreVal = selectedQuiz.post_test_score || 0;
-                                                                            const postScoreFormatted = formatQuizScoreWithMax(
-                                                                                postScoreVal,
-                                                                                qMax,
-                                                                                selectedQuiz.post_test_points_earned,
-                                                                                selectedQuiz.scoring_mode
-                                                                            );
-                                                                            const predicateLabel = selectedQuiz.post_test_predicate || getScorePredicate(postScoreVal, qMax)?.label;
-                                                                            const isPostPassed = Boolean(selectedQuiz.is_passed);
-                                                                            return (
-                                                                                <div className={`alert ${isPostPassed ? 'alert-success' : 'alert-danger'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPostPassed ? '#ecfdf5' : '#fef2f2', color: isPostPassed ? '#065f46' : '#991b1b', borderLeft: `4px solid ${isPostPassed ? '#10b981' : '#ef4444'}` }}>
-                                                                                    <div className="d-flex align-items-center gap-2">
-                                                                                        <i className={`fas ${isPostPassed ? 'fa-award text-success' : 'fa-times-circle text-danger'} fs-5`}></i>
-                                                                                        <div>
-                                                                                            <div className="fw-bold small">
-                                                                                                Post-test Telah Diselesaikan &bull; {isPostPassed ? 'Lulus' : 'Belum Lulus'}
+                                                                            {(() => {
+                                                                                const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                if (isPreTest && selectedQuiz.has_pre_test) {
+                                                                                    const preScoreFormatted = formatQuizScoreWithMax(
+                                                                                        selectedQuiz.pre_test_score || 0,
+                                                                                        qMax,
+                                                                                        selectedQuiz.pre_test_points_earned,
+                                                                                        selectedQuiz.scoring_mode
+                                                                                    );
+                                                                                    return (
+                                                                                        <div className="alert alert-success d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm" style={{ background: '#ecfdf5', color: '#065f46', borderLeft: '4px solid #10b981' }}>
+                                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                                <i className="fas fa-check-circle text-success fs-5"></i>
+                                                                                                <div>
+                                                                                                    <div className="fw-bold small">Pre-test Telah Diselesaikan</div>
+                                                                                                    <div className="text-muted" style={{ fontSize: '12px' }}>Hasil diagnostik awal Anda telah tercatat.</div>
+                                                                                                </div>
                                                                                             </div>
-                                                                                            {predicateLabel && (
-                                                                                                <div className="text-muted" style={{ fontSize: '12px' }}>Predikat: <strong>{predicateLabel}</strong></div>
-                                                                                            )}
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div className="d-flex align-items-center gap-2">
-                                                                                        <span className={`badge bg-white ${isPostPassed ? 'text-success border-success-subtle' : 'text-danger border-danger-subtle'} border px-3 py-2 fw-bold`} style={{ fontSize: '13px' }}>
-                                                                                            Skor Post-test: {postScoreFormatted}
-                                                                                        </span>
-                                                                                    </div>
-                                                                                </div>
-                                                                            );
-                                                                        }
-
-                                                                        const hasRegularAttempt = selectedQuiz.quiz_type !== 'pre_post_test' && (
-                                                                            (selectedQuiz.attempts_count || 0) > 0 ||
-                                                                            (selectedQuiz.today_attempts || 0) > 0 ||
-                                                                            (selectedQuiz.best_score || 0) > 0 ||
-                                                                            (selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined) ||
-                                                                            Boolean(selectedQuiz.is_passed)
-                                                                        );
-
-                                                                        if (hasRegularAttempt) {
-                                                                            const bestScoreFormatted = formatQuizScoreWithMax(
-                                                                                selectedQuiz.best_score || 0,
-                                                                                qMax,
-                                                                                selectedQuiz.best_points_earned !== undefined ? selectedQuiz.best_points_earned : selectedQuiz.points_earned,
-                                                                                selectedQuiz.scoring_mode
-                                                                            );
-                                                                            const lastScoreVal = selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined
-                                                                                ? selectedQuiz.last_score
-                                                                                : (selectedQuiz.best_score || 0);
-                                                                            const lastScoreFormatted = formatQuizScoreWithMax(
-                                                                                lastScoreVal,
-                                                                                qMax,
-                                                                                selectedQuiz.last_points_earned !== undefined ? selectedQuiz.last_points_earned : selectedQuiz.points_earned,
-                                                                                selectedQuiz.scoring_mode
-                                                                            );
-                                                                            const isPassed = Boolean(selectedQuiz.is_passed);
-                                                                            return (
-                                                                                <div className={`alert ${isPassed ? 'alert-success' : 'alert-warning'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPassed ? '#ecfdf5' : '#fffbeb', color: isPassed ? '#065f46' : '#92400e', borderLeft: `4px solid ${isPassed ? '#10b981' : '#f59e0b'}` }}>
-                                                                                    <div className="d-flex align-items-center gap-2">
-                                                                                        <i className={`fas ${isPassed ? 'fa-check-circle text-success' : 'fa-history text-warning'} fs-5`}></i>
-                                                                                        <div>
-                                                                                            <div className="fw-bold small">
-                                                                                                Riwayat Skor Kuis &bull; {isPassed ? 'Lulus' : 'Belum Lulus'}
-                                                                                            </div>
-                                                                                            <div className="text-muted" style={{ fontSize: '12px' }}>
-                                                                                                {isPassed ? 'Nilai kelulusan telah terpenuhi.' : 'Anda dapat mencoba kembali untuk meningkatkan skor.'}
+                                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                                <span className="badge bg-white text-success border border-success-subtle px-3 py-2 fw-bold" style={{ fontSize: '13px' }}>
+                                                                                                    Skor Pre-test: {preScoreFormatted}
+                                                                                                </span>
                                                                                             </div>
                                                                                         </div>
-                                                                                    </div>
-                                                                                    <div className="d-flex align-items-center gap-2 flex-wrap">
-                                                                                        <span className={`badge bg-white ${isPassed ? 'text-success border-success-subtle' : 'text-dark border-warning-subtle'} border px-2 py-2 fw-bold`} style={{ fontSize: '12.5px' }}>
-                                                                                            <i className="fas fa-trophy me-1 text-warning"></i>Skor Terbaik: {bestScoreFormatted}
-                                                                                        </span>
-                                                                                        <span className="badge bg-white text-secondary border px-2 py-2 fw-semibold" style={{ fontSize: '12.5px' }}>
-                                                                                            <i className="fas fa-clock me-1 text-teal"></i>Skor Terakhir: {lastScoreFormatted}
-                                                                                        </span>
-                                                                                    </div>
-                                                                                </div>
-                                                                            );
-                                                                        }
-
-                                                                        return null;
-                                                                    })()}
-
-                                                                    {selectedQuiz.quiz_type !== 'pre_post_test' && selectedQuiz.today_attempts > 0 && (
-
-                                                                        <div className={`quiz-attempt-warning ${selectedQuiz.can_attempt ? "warning" : "danger"}`}>
-
-                                                                            <i className={`fas ${selectedQuiz.can_attempt ? "fa-exclamation-triangle" : "fa-ban"} me-2`}></i>
-
-                                                                            {selectedQuiz.can_attempt
-
-                                                                                ? `Anda telah menggunakan ${selectedQuiz.today_attempts} dari 3 percobaan harian. ${3 - selectedQuiz.today_attempts} percobaan tersisa.`
-
-                                                                                : "Anda telah mencapai batas harian 3 percobaan. Silakan coba lagi besok."
-
-                                                                            }
-
-                                                                        </div>
-
-                                                                    )}
-
-
-
-                                                                    <div className="quiz-rules">
-
-                                                                        <h6>Aturan {isPreTest ? "Pre-test" : isPostTest ? "Post-test" : "Kuis"}:</h6>
-
-                                                                        <ul>
-
-                                                                            <li>
-                                                                                {selectedQuiz.duration_minutes === 0
-                                                                                    ? <span>Waktu pengerjaan: <strong>Tanpa batas waktu</strong></span>
-                                                                                    : <span>Durasi pengerjaan: <strong>{selectedQuiz.duration_minutes || selectedQuiz.total_questions || 15} menit</strong></span>
+                                                                                    );
                                                                                 }
-                                                                            </li>
 
-                                                                            {selectedQuiz.scoring_mode === 'weighted' && (
-                                                                                <li><strong>Mode Penilaian:</strong> Berbobot (tiap pilihan jawaban memiliki bobot poin tertentu, total skor maksimal: <strong>{formatScoreValue(getQuizMaxScore(selectedQuiz))}</strong>)</li>
-                                                                            )}
-
-                                                                            {isPreTest ? (
-
-                                                                                <>
-
-                                                                                    <li><strong>Dikerjakan sekali saja.</strong> Skor dan hasil baru akan terhitung dan dikunci setelah Anda mengklik tombol <strong>Kirim Kuis</strong>.</li>
-
-                                                                                    <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Pre-test.</li>
-
-                                                                                    <li>Tidak ada batas nilai kelulusan minimal (murni diagnostik). Setelah Anda mengklik Kirim Kuis, seluruh materi kurikulum kursus akan langsung terbuka.</li>
-
-                                                                                </>
-
-                                                                            ) : isPostTest ? (
-
-                                                                                <>
-
-                                                                                    <li><strong>Dikerjakan sekali saja.</strong> Skor dan hasil baru akan terhitung dan dikunci setelah Anda mengklik tombol <strong>Kirim Kuis</strong>.</li>
-
-                                                                                    <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Post-test.</li>
-
-                                                                                    <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{(() => {
-                                                                                        const qMax = getQuizMaxScore(selectedQuiz);
-                                                                                        const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                        return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
-                                                                                    })()}</strong>).</li>
-                                                                                </>
-                                                                            ) : (
-                                                                                <>
-                                                                                    <li>Anda memerlukan skor minimal <strong>{(() => {
-                                                                                        const qMax = getQuizMaxScore(selectedQuiz);
-                                                                                        const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                        return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
-                                                                                    })()}</strong> untuk lulus kuis ini</li>
-
-                                                                                    <li>Anda dapat mencoba kuis ini maksimal 3 kali per hari</li>
-
-                                                                                </>
-
-                                                                            )}
-
-                                                                            <li>Setelah dimulai, Anda tidak dapat menjeda tes</li>
-
-                                                                        </ul>
-
-                                                                    </div>
-
-
-
-                                                                    <div className="quiz-start-actions flex-wrap align-items-center justify-content-end">
-
-                                                                        <LessonNavigationButtons
-                                                                            curriculumNav={quizCurriculumNav}
-                                                                            isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
-                                                                            compact={false}
-                                                                            renderMiddle={
-                                                                                <>
-                                                                                    {selectedQuiz.quiz_type === 'pre_post_test' ? (
-                                                                                        (isPreTest && selectedQuiz.has_pre_test) ? (
-                                                                                            <button className="btn btn-secondary btn-sm" disabled>
-                                                                                                <i className="fas fa-lock me-1"></i>
-                                                                                                Pre-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.pre_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.pre_test_points_earned, selectedQuiz.scoring_mode)})
-                                                                                            </button>
-                                                                                        ) : (isPostTest && selectedQuiz.has_post_test) ? (
-                                                                                            <button className="btn btn-secondary btn-sm" disabled>
-                                                                                                <i className="fas fa-lock me-1"></i>
-                                                                                                Post-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.post_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.post_test_points_earned, selectedQuiz.scoring_mode)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score, getQuizMaxScore(selectedQuiz))?.label}` : '')})
-                                                                                            </button>
-                                                                                        ) : (isPostTest && !canTakePostTest) ? (
-                                                                                            <div className="d-flex flex-column align-items-end gap-1">
-                                                                                                <div className="d-flex gap-2 flex-wrap justify-content-end">
-                                                                                                    {!allGamesCompleted && hasCourseGames && (
-                                                                                                        <button
-                                                                                                            type="button"
-                                                                                                            className="btn btn-primary btn-sm fw-bold"
-                                                                                                            onClick={() => {
-                                                                                                                setActiveTab('gamification');
-                                                                                                                const gamificationTabBtn = document.querySelector('#gamification-tab');
-                                                                                                                if (gamificationTabBtn && window.bootstrap?.Tab) {
-                                                                                                                    window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
-                                                                                                                }
-                                                                                                            }}
-                                                                                                        >
-                                                                                                            <i className="fas fa-gamepad me-1"></i>
-                                                                                                            Kerjakan Gamifikasi
-                                                                                                        </button>
+                                                                                if (isPostTest && selectedQuiz.has_post_test) {
+                                                                                    const postScoreVal = selectedQuiz.post_test_score || 0;
+                                                                                    const postScoreFormatted = formatQuizScoreWithMax(
+                                                                                        postScoreVal,
+                                                                                        qMax,
+                                                                                        selectedQuiz.post_test_points_earned,
+                                                                                        selectedQuiz.scoring_mode
+                                                                                    );
+                                                                                    const predicateLabel = selectedQuiz.post_test_predicate || getScorePredicate(postScoreVal, qMax)?.label;
+                                                                                    const isPostPassed = Boolean(selectedQuiz.is_passed);
+                                                                                    return (
+                                                                                        <div className={`alert ${isPostPassed ? 'alert-success' : 'alert-danger'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPostPassed ? '#ecfdf5' : '#fef2f2', color: isPostPassed ? '#065f46' : '#991b1b', borderLeft: `4px solid ${isPostPassed ? '#10b981' : '#ef4444'}` }}>
+                                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                                <i className={`fas ${isPostPassed ? 'fa-award text-success' : 'fa-times-circle text-danger'} fs-5`}></i>
+                                                                                                <div>
+                                                                                                    <div className="fw-bold small">
+                                                                                                        Post-test Telah Diselesaikan &bull; {isPostPassed ? 'Lulus' : 'Belum Lulus'}
+                                                                                                    </div>
+                                                                                                    {predicateLabel && (
+                                                                                                        <div className="text-muted" style={{ fontSize: '12px' }}>Predikat: <strong>{predicateLabel}</strong></div>
                                                                                                     )}
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                                <span className={`badge bg-white ${isPostPassed ? 'text-success border-success-subtle' : 'text-danger border-danger-subtle'} border px-3 py-2 fw-bold`} style={{ fontSize: '13px' }}>
+                                                                                                    Skor Post-test: {postScoreFormatted}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    );
+                                                                                }
+
+                                                                                const hasRegularAttempt = selectedQuiz.quiz_type !== 'pre_post_test' && (
+                                                                                    (selectedQuiz.attempts_count || 0) > 0 ||
+                                                                                    (selectedQuiz.today_attempts || 0) > 0 ||
+                                                                                    (selectedQuiz.best_score || 0) > 0 ||
+                                                                                    (selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined) ||
+                                                                                    Boolean(selectedQuiz.is_passed)
+                                                                                );
+
+                                                                                if (hasRegularAttempt) {
+                                                                                    const bestScoreFormatted = formatQuizScoreWithMax(
+                                                                                        selectedQuiz.best_score || 0,
+                                                                                        qMax,
+                                                                                        selectedQuiz.best_points_earned !== undefined ? selectedQuiz.best_points_earned : selectedQuiz.points_earned,
+                                                                                        selectedQuiz.scoring_mode
+                                                                                    );
+                                                                                    const lastScoreVal = selectedQuiz.last_score !== null && selectedQuiz.last_score !== undefined
+                                                                                        ? selectedQuiz.last_score
+                                                                                        : (selectedQuiz.best_score || 0);
+                                                                                    const lastScoreFormatted = formatQuizScoreWithMax(
+                                                                                        lastScoreVal,
+                                                                                        qMax,
+                                                                                        selectedQuiz.last_points_earned !== undefined ? selectedQuiz.last_points_earned : selectedQuiz.points_earned,
+                                                                                        selectedQuiz.scoring_mode
+                                                                                    );
+                                                                                    const isPassed = Boolean(selectedQuiz.is_passed);
+                                                                                    return (
+                                                                                        <div className={`alert ${isPassed ? 'alert-success' : 'alert-warning'} d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 mb-3 border-0 shadow-sm`} style={{ background: isPassed ? '#ecfdf5' : '#fffbeb', color: isPassed ? '#065f46' : '#92400e', borderLeft: `4px solid ${isPassed ? '#10b981' : '#f59e0b'}` }}>
+                                                                                            <div className="d-flex align-items-center gap-2">
+                                                                                                <i className={`fas ${isPassed ? 'fa-check-circle text-success' : 'fa-history text-warning'} fs-5`}></i>
+                                                                                                <div>
+                                                                                                    <div className="fw-bold small">
+                                                                                                        Riwayat Skor Kuis &bull; {isPassed ? 'Lulus' : 'Belum Lulus'}
+                                                                                                    </div>
+                                                                                                    <div className="text-muted" style={{ fontSize: '12px' }}>
+                                                                                                        {isPassed ? 'Nilai kelulusan telah terpenuhi.' : 'Anda dapat mencoba kembali untuk meningkatkan skor.'}
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                                                                                                <span className={`badge bg-white ${isPassed ? 'text-success border-success-subtle' : 'text-dark border-warning-subtle'} border px-2 py-2 fw-bold`} style={{ fontSize: '12.5px' }}>
+                                                                                                    <i className="fas fa-trophy me-1 text-warning"></i>Skor Terbaik: {bestScoreFormatted}
+                                                                                                </span>
+                                                                                                <span className="badge bg-white text-secondary border px-2 py-2 fw-semibold" style={{ fontSize: '12.5px' }}>
+                                                                                                    <i className="fas fa-clock me-1 text-teal"></i>Skor Terakhir: {lastScoreFormatted}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    );
+                                                                                }
+
+                                                                                return null;
+                                                                            })()}
+
+                                                                            {selectedQuiz.quiz_type !== 'pre_post_test' && selectedQuiz.today_attempts > 0 && (
+
+                                                                                <div className={`quiz-attempt-warning ${selectedQuiz.can_attempt ? "warning" : "danger"}`}>
+
+                                                                                    <i className={`fas ${selectedQuiz.can_attempt ? "fa-exclamation-triangle" : "fa-ban"} me-2`}></i>
+
+                                                                                    {selectedQuiz.can_attempt
+
+                                                                                        ? `Anda telah menggunakan ${selectedQuiz.today_attempts} dari 3 percobaan harian. ${3 - selectedQuiz.today_attempts} percobaan tersisa.`
+
+                                                                                        : "Anda telah mencapai batas harian 3 percobaan. Silakan coba lagi besok."
+
+                                                                                    }
+
+                                                                                </div>
+
+                                                                            )}
+
+
+
+                                                                            <div className="quiz-rules">
+
+                                                                                <h6>Aturan {isPreTest ? "Pre-test" : isPostTest ? "Post-test" : "Kuis"}:</h6>
+
+                                                                                <ul>
+
+                                                                                    <li>
+                                                                                        {selectedQuiz.duration_minutes === 0
+                                                                                            ? <span>Waktu pengerjaan: <strong>Tanpa batas waktu</strong></span>
+                                                                                            : <span>Durasi pengerjaan: <strong>{selectedQuiz.duration_minutes || selectedQuiz.total_questions || 15} menit</strong></span>
+                                                                                        }
+                                                                                    </li>
+
+                                                                                    {selectedQuiz.scoring_mode === 'weighted' && (
+                                                                                        <li><strong>Mode Penilaian:</strong> Berbobot (tiap pilihan jawaban memiliki bobot poin tertentu, total skor maksimal: <strong>{formatScoreValue(getQuizMaxScore(selectedQuiz))}</strong>)</li>
+                                                                                    )}
+
+                                                                                    {isPreTest ? (
+
+                                                                                        <>
+
+                                                                                            <li><strong>Dikerjakan sekali saja.</strong> Skor dan hasil baru akan terhitung dan dikunci setelah Anda mengklik tombol <strong>Kirim Kuis</strong>.</li>
+
+                                                                                            <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Pre-test.</li>
+
+                                                                                            <li>Tidak ada batas nilai kelulusan minimal (murni diagnostik). Setelah Anda mengklik Kirim Kuis, seluruh materi kurikulum kursus akan langsung terbuka.</li>
+
+                                                                                        </>
+
+                                                                                    ) : isPostTest ? (
+
+                                                                                        <>
+
+                                                                                            <li><strong>Dikerjakan sekali saja.</strong> Skor dan hasil baru akan terhitung dan dikunci setelah Anda mengklik tombol <strong>Kirim Kuis</strong>.</li>
+
+                                                                                            <li>Jika Anda belum mengklik Kirim Kuis, Anda masih dapat mengulang atau melanjutkan pengerjaan Post-test.</li>
+
+                                                                                            <li>Penyelesaian Post-test merupakan syarat wajib untuk menerbitkan sertifikat resmi (Skor minimal kelulusan: <strong>{(() => {
+                                                                                                const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                                const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                                return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
+                                                                                            })()}</strong>).</li>
+                                                                                        </>
+                                                                                    ) : (
+                                                                                        <>
+                                                                                            <li>Anda memerlukan skor minimal <strong>{(() => {
+                                                                                                const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                                const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                                return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
+                                                                                            })()}</strong> untuk lulus kuis ini</li>
+
+                                                                                            <li>Anda dapat mencoba kuis ini maksimal 3 kali per hari</li>
+
+                                                                                        </>
+
+                                                                                    )}
+
+                                                                                    <li>Setelah dimulai, Anda tidak dapat menjeda tes</li>
+
+                                                                                </ul>
+
+                                                                            </div>
+
+
+
+                                                                            <div className="quiz-start-actions flex-wrap align-items-center justify-content-end">
+
+                                                                                <LessonNavigationButtons
+                                                                                    curriculumNav={quizCurriculumNav}
+                                                                                    isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
+                                                                                    compact={false}
+                                                                                    renderMiddle={
+                                                                                        <>
+                                                                                            {selectedQuiz.quiz_type === 'pre_post_test' ? (
+                                                                                                (isPreTest && selectedQuiz.has_pre_test) ? (
                                                                                                     <button className="btn btn-secondary btn-sm" disabled>
                                                                                                         <i className="fas fa-lock me-1"></i>
-                                                                                                        Post-test Terkunci
+                                                                                                        Pre-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.pre_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.pre_test_points_earned, selectedQuiz.scoring_mode)})
                                                                                                     </button>
-                                                                                                </div>
-                                                                                                {postTestLockReason && (
-                                                                                                    <small className="text-danger fw-semibold text-end mt-1" style={{ maxWidth: '360px', fontSize: '11px' }}>
-                                                                                                        <i className="fas fa-exclamation-circle me-1"></i>
-                                                                                                        {postTestLockReason}
-                                                                                                    </small>
-                                                                                                )}
-                                                                                            </div>
-                                                                                        ) : (
-                                                                                            <button className="btn btn-teal btn-sm" onClick={startQuiz}>
-                                                                                                <i className="fas fa-play me-1"></i>
-                                                                                                {isPreTest ? "Mulai Pre-test Sekarang" : "Mulai Post-test Sekarang"}
+                                                                                                ) : (isPostTest && selectedQuiz.has_post_test) ? (
+                                                                                                    <button className="btn btn-secondary btn-sm" disabled>
+                                                                                                        <i className="fas fa-lock me-1"></i>
+                                                                                                        Post-test Sudah Selesai (Nilai: {formatQuizScoreWithMax(selectedQuiz.post_test_score || 0, getQuizMaxScore(selectedQuiz), selectedQuiz.post_test_points_earned, selectedQuiz.scoring_mode)}{selectedQuiz.post_test_predicate ? ` - ${selectedQuiz.post_test_predicate}` : (selectedQuiz.post_test_score ? ` - ${getScorePredicate(selectedQuiz.post_test_score, getQuizMaxScore(selectedQuiz))?.label}` : '')})
+                                                                                                    </button>
+                                                                                                ) : (isPostTest && !canTakePostTest) ? (
+                                                                                                    <div className="d-flex flex-column align-items-end gap-1">
+                                                                                                        <div className="d-flex gap-2 flex-wrap justify-content-end">
+                                                                                                            {!allGamesCompleted && hasCourseGames && (
+                                                                                                                <button
+                                                                                                                    type="button"
+                                                                                                                    className="btn btn-primary btn-sm fw-bold"
+                                                                                                                    onClick={() => {
+                                                                                                                        setActiveTab('gamification');
+                                                                                                                        const gamificationTabBtn = document.querySelector('#gamification-tab');
+                                                                                                                        if (gamificationTabBtn && window.bootstrap?.Tab) {
+                                                                                                                            window.bootstrap.Tab.getOrCreateInstance(gamificationTabBtn).show();
+                                                                                                                        }
+                                                                                                                    }}
+                                                                                                                >
+                                                                                                                    <i className="fas fa-gamepad me-1"></i>
+                                                                                                                    Kerjakan Gamifikasi
+                                                                                                                </button>
+                                                                                                            )}
+                                                                                                            <button className="btn btn-secondary btn-sm" disabled>
+                                                                                                                <i className="fas fa-lock me-1"></i>
+                                                                                                                Post-test Terkunci
+                                                                                                            </button>
+                                                                                                        </div>
+                                                                                                        {postTestLockReason && (
+                                                                                                            <small className="text-danger fw-semibold text-end mt-1" style={{ maxWidth: '360px', fontSize: '11px' }}>
+                                                                                                                <i className="fas fa-exclamation-circle me-1"></i>
+                                                                                                                {postTestLockReason}
+                                                                                                            </small>
+                                                                                                        )}
+                                                                                                    </div>
+                                                                                                ) : (
+                                                                                                    <button className="btn btn-teal btn-sm" onClick={startQuiz}>
+                                                                                                        <i className="fas fa-play me-1"></i>
+                                                                                                        {isPreTest ? "Mulai Pre-test Sekarang" : "Mulai Post-test Sekarang"}
+                                                                                                    </button>
+                                                                                                )
+                                                                                            ) : selectedQuiz.can_attempt ? (
+
+                                                                                                <button className="btn btn-teal btn-sm" onClick={startQuiz}>
+
+                                                                                                    <i className="fas fa-play me-1"></i>
+
+                                                                                                    Mulai Kuis
+
+                                                                                                </button>
+
+                                                                                            ) : (
+
+                                                                                                <button className="btn btn-secondary btn-sm" disabled>
+
+                                                                                                    <i className="fas fa-ban me-1"></i>
+
+                                                                                                    Batas Harian Tercapai
+
+                                                                                                </button>
+
+                                                                                            )}
+                                                                                        </>
+                                                                                    }
+                                                                                />
+
+                                                                            </div>
+
+                                                                        </div>
+
+                                                                    </div>
+
+                                                                );
+
+                                                            })()}
+
+
+
+                                                            {/* Active Quiz Screen */}
+
+                                                            {isQuizActive && selectedQuiz && (
+
+                                                                <div className="quiz-active-screen-inline">
+
+                                                                    {/* ✨ Progress Bar Waktu Pengerjaan (Merah Tipis) di Atas Progress Bar Soal */}
+                                                                    {selectedQuiz.duration_minutes > 0 && (
+                                                                        <div
+                                                                            className="quiz-time-progress-bar"
+                                                                            title={`Sisa Waktu: ${Math.floor(timeRemaining / 60)}:${(timeRemaining % 60).toString().padStart(2, "0")}`}
+                                                                        >
+                                                                            <div
+                                                                                className="quiz-time-progress-fill"
+                                                                                style={{
+                                                                                    width: `${Math.max(0, Math.min(100, (timeRemaining / ((Number(selectedQuiz.duration_minutes) || 15) * 60)) * 100))}%`
+                                                                                }}
+                                                                            ></div>
+                                                                        </div>
+                                                                    )}
+
+                                                                    <div className="quiz-question-progress-bar">
+
+                                                                        <div
+
+                                                                            className="quiz-question-progress-fill"
+
+                                                                            style={{ width: `${((currentQuestionIndex + 1) / (selectedQuiz.questions?.length || 1)) * 100}%` }}
+
+                                                                        ></div>
+
+                                                                    </div>
+
+                                                                    <div className="quiz-question-header">
+
+                                                                        <div className="quiz-progress-info">
+
+                                                                            <div className="question-counter">
+
+                                                                                Pertanyaan {currentQuestionIndex + 1} dari {selectedQuiz.questions?.length || 0}
+
+                                                                            </div>
+
+                                                                            {selectedQuiz.scoring_mode === 'weighted' && (() => {
+                                                                                const currentQ = selectedQuiz.questions?.[currentQuestionIndex];
+                                                                                const choices = currentQ?.choices || [];
+                                                                                const weights = choices.map(c => Number(c.point_weight || 0));
+                                                                                const maxQWeight = weights.length > 0 ? Math.max(...weights) : 0;
+                                                                                return maxQWeight > 0 ? (
+                                                                                    <span className="badge bg-amber-subtle text-amber border border-amber-subtle px-2 py-0.5 rounded-pill small" style={{ fontSize: '11px' }}>
+                                                                                        <i className="fas fa-star me-1"></i>Maks. {formatScoreValue(maxQWeight)} Poin
+                                                                                    </span>
+                                                                                ) : null;
+                                                                            })()}
+
+                                                                            <div className="quiz-timer">
+
+                                                                                <i className={`fas ${selectedQuiz.duration_minutes === 0 ? "fa-infinity" : "fa-clock"} me-2`}></i>
+
+                                                                                {selectedQuiz.duration_minutes === 0 ? "Tanpa Batas" : `${Math.floor(timeRemaining / 60)}:${(timeRemaining % 60).toString().padStart(2, "0")}`}
+
+                                                                            </div>
+
+                                                                        </div>
+
+                                                                        <div className="quiz-header-actions ms-auto ps-2 d-flex align-items-center gap-2">
+                                                                            <button
+                                                                                type="button"
+                                                                                className={`btn btn-sm ${showQuestionPalette ? 'btn-primary text-white' : 'btn-outline-primary'} d-flex align-items-center gap-1 shadow-sm quiz-palette-toggle-btn`}
+                                                                                onClick={() => setShowQuestionPalette(prev => !prev)}
+                                                                                title={showQuestionPalette ? "Sembunyikan Nomor Soal" : "Tampilkan Nomor Soal"}
+                                                                            >
+                                                                                <i className="fas fa-th-large"></i>
+                                                                                <span className="d-none d-sm-inline">{showQuestionPalette ? "Tutup Nomor" : "Nomor Soal"}</span>
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
+                                                                                onClick={toggleQuizFullscreen}
+                                                                                title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
+                                                                            >
+                                                                                <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
+                                                                                <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
+                                                                            </button>
+                                                                        </div>
+
+                                                                    </div>
+
+
+
+                                                                    {selectedQuiz.questions && selectedQuiz.questions[currentQuestionIndex] && (
+
+                                                                        <div className="quiz-active-body">
+
+                                                                            <div className="quiz-question-section">
+
+                                                                                <div className="question-text">
+
+                                                                                    {selectedQuiz.questions[currentQuestionIndex].question_text}
+
+                                                                                </div>
+
+
+
+                                                                                <div className="quiz-choices">
+
+                                                                                    {selectedQuiz.questions[currentQuestionIndex].choices?.map((choice) => (
+
+                                                                                        <div key={choice.choice_id} className="quiz-choice">
+
+                                                                                            <label className="quiz-choice-label">
+
+                                                                                                <input
+
+                                                                                                    type="radio"
+
+                                                                                                    name={`question_${selectedQuiz.questions[currentQuestionIndex].question_id}`}
+
+                                                                                                    value={choice.choice_id}
+
+                                                                                                    checked={quizAnswers[selectedQuiz.questions[currentQuestionIndex].question_id] == choice.choice_id}
+
+                                                                                                    onChange={(e) => {
+
+                                                                                                        const newAnswers = {
+
+                                                                                                            ...quizAnswers,
+
+                                                                                                            [selectedQuiz.questions[currentQuestionIndex].question_id]: choice.choice_id
+
+                                                                                                        };
+
+                                                                                                        setQuizAnswers(newAnswers);
+
+                                                                                                        currentQuizStateRef.current.answers = newAnswers;
+
+                                                                                                        if (isQuizActive && selectedQuiz) {
+
+                                                                                                            saveQuizProgress(selectedQuiz, newAnswers, currentQuestionIndex, timeRemaining, quizStartTime);
+
+                                                                                                        }
+
+                                                                                                    }}
+
+                                                                                                />
+
+                                                                                                <span className="quiz-choice-text">{choice.choice_text}</span>
+
+                                                                                                <span className="quiz-choice-indicator"></span>
+
+                                                                                            </label>
+
+                                                                                        </div>
+
+                                                                                    ))}
+
+                                                                                </div>
+
+
+
+                                                                                <div className="quiz-navigation">
+
+                                                                                    <button
+
+                                                                                        className="btn btn-sm btn-outline-primary"
+
+                                                                                        onClick={() => {
+
+                                                                                            const newIndex = Math.max(0, currentQuestionIndex - 1);
+
+                                                                                            setCurrentQuestionIndex(newIndex);
+
+                                                                                            currentQuizStateRef.current.questionIndex = newIndex;
+
+                                                                                            if (isQuizActive && selectedQuiz) {
+
+                                                                                                saveQuizProgress(selectedQuiz, quizAnswers, newIndex, timeRemaining, quizStartTime);
+
+                                                                                            }
+
+                                                                                        }}
+
+                                                                                        disabled={currentQuestionIndex === 0}
+
+                                                                                    >
+
+                                                                                        <i className="fas fa-arrow-left me-1"></i>
+
+                                                                                        Sebelumnya
+
+                                                                                    </button>
+
+
+
+                                                                                    {/* Ragu-ragu / Tandai Soal Button */}
+
+                                                                                    {(() => {
+
+                                                                                        const currentQId = selectedQuiz.questions[currentQuestionIndex]?.question_id;
+
+                                                                                        const isCurrentMarked = currentQId && markedQuestions.includes(currentQId);
+
+                                                                                        return (
+
+                                                                                            <button
+
+                                                                                                type="button"
+
+                                                                                                className={`btn btn-sm quiz-nav-btn quiz-mark-btn ${isCurrentMarked ? 'marked-active' : ''}`}
+
+                                                                                                onClick={() => currentQId && toggleMarkQuestion(currentQId)}
+
+                                                                                                title={isCurrentMarked ? "Hapus tanda ragu-ragu" : "Tandai soal ini sebagai ragu-ragu"}
+
+                                                                                            >
+
+                                                                                                <i className={`fas fa-flag ${isCurrentMarked ? 'text-white' : 'text-warning'} me-1`}></i>
+
+                                                                                                <span>{isCurrentMarked ? "Ragu-ragu (Ditandai)" : "Ragu-ragu"}</span>
+
                                                                                             </button>
-                                                                                        )
-                                                                                    ) : selectedQuiz.can_attempt ? (
 
-                                                                                        <button className="btn btn-teal btn-sm" onClick={startQuiz}>
+                                                                                        );
 
-                                                                                            <i className="fas fa-play me-1"></i>
+                                                                                    })()}
 
-                                                                                            Mulai Kuis
+
+
+                                                                                    {currentQuestionIndex < (selectedQuiz.questions?.length || 0) - 1 ? (
+
+                                                                                        <button
+
+                                                                                            type="button"
+
+                                                                                            className="btn btn-sm btn-primary quiz-nav-btn next-btn"
+
+                                                                                            onClick={() => {
+
+                                                                                                const newIndex = currentQuestionIndex + 1;
+
+                                                                                                setCurrentQuestionIndex(newIndex);
+
+                                                                                                currentQuizStateRef.current.questionIndex = newIndex;
+
+                                                                                                if (isQuizActive && selectedQuiz) {
+
+                                                                                                    saveQuizProgress(selectedQuiz, quizAnswers, newIndex, timeRemaining, quizStartTime);
+
+                                                                                                }
+
+                                                                                            }}
+
+                                                                                        >
+
+                                                                                            Berikutnya
+
+                                                                                            <i className="fas fa-arrow-right ms-1"></i>
 
                                                                                         </button>
 
                                                                                     ) : (
 
-                                                                                        <button className="btn btn-secondary btn-sm" disabled>
+                                                                                        <button
 
-                                                                                            <i className="fas fa-ban me-1"></i>
+                                                                                            type="button"
 
-                                                                                            Batas Harian Tercapai
+                                                                                            className="btn btn-sm btn-success quiz-nav-btn submit-btn"
+
+                                                                                            onClick={() => submitQuiz()}
+
+                                                                                        >
+
+                                                                                            <i className="fas fa-check me-1"></i>
+
+                                                                                            Kirim Kuis
 
                                                                                         </button>
 
                                                                                     )}
-                                                                                </>
-                                                                            }
-                                                                        />
 
-                                                                    </div>
+                                                                                </div>
+
+                                                                            </div>
+
+
+
+                                                                            {/* Question Status Palette / Sidebar */}
+
+                                                                            {showQuestionPalette && (
+
+                                                                                <aside className="quiz-question-palette" aria-label="Navigasi Nomor Soal">
+
+                                                                                    <div className="quiz-palette-header">
+
+                                                                                        <h6 className="quiz-palette-title">
+
+                                                                                            <i className="fas fa-th-large text-primary"></i>
+
+                                                                                            <span>Nomor Soal</span>
+
+                                                                                        </h6>
+
+                                                                                        <span className="badge bg-light text-dark border">
+
+                                                                                            {selectedQuiz.questions?.filter(q => quizAnswers[q.question_id] !== undefined && quizAnswers[q.question_id] !== null && quizAnswers[q.question_id] !== "").length} / {selectedQuiz.questions?.length || 0} Terjawab
+
+                                                                                        </span>
+
+                                                                                    </div>
+
+
+
+                                                                                    <div className="quiz-palette-legend">
+
+                                                                                        <div className="quiz-legend-item" title="Sudah dijawab">
+
+                                                                                            <span className="quiz-legend-box answered"><i className="fas fa-check"></i></span>
+
+                                                                                            <span>Sudah</span>
+
+                                                                                        </div>
+
+                                                                                        <div className="quiz-legend-item" title="Ragu-ragu">
+
+                                                                                            <span className="quiz-legend-box marked"><i className="fas fa-flag"></i></span>
+
+                                                                                            <span>Ragu</span>
+
+                                                                                        </div>
+
+                                                                                        <div className="quiz-legend-item" title="Belum dijawab">
+
+                                                                                            <span className="quiz-legend-box unanswered"></span>
+
+                                                                                            <span>Belum</span>
+
+                                                                                        </div>
+
+                                                                                    </div>
+
+
+
+                                                                                    <div className="quiz-palette-grid">
+
+                                                                                        {selectedQuiz.questions?.map((q, idx) => {
+
+                                                                                            const isAnswered = quizAnswers[q.question_id] !== undefined && quizAnswers[q.question_id] !== null && quizAnswers[q.question_id] !== "";
+
+                                                                                            const isMarked = markedQuestions.includes(q.question_id);
+
+                                                                                            const isCurrent = currentQuestionIndex === idx;
+
+
+
+                                                                                            let statusClass = "unanswered";
+
+                                                                                            if (isMarked) {
+
+                                                                                                statusClass = "marked";
+
+                                                                                            } else if (isAnswered) {
+
+                                                                                                statusClass = "answered";
+
+                                                                                            }
+
+
+
+                                                                                            return (
+
+                                                                                                <button
+
+                                                                                                    key={q.question_id || idx}
+
+                                                                                                    type="button"
+
+                                                                                                    className={`quiz-palette-box ${statusClass} ${isCurrent ? 'current' : ''}`}
+
+                                                                                                    onClick={() => {
+
+                                                                                                        setCurrentQuestionIndex(idx);
+
+                                                                                                        currentQuizStateRef.current.questionIndex = idx;
+
+                                                                                                        if (isQuizActive && selectedQuiz) {
+
+                                                                                                            saveQuizProgress(selectedQuiz, quizAnswers, idx, timeRemaining, quizStartTime);
+
+                                                                                                        }
+
+                                                                                                    }}
+
+                                                                                                    title={`Soal ${idx + 1}: ${isMarked ? 'Ragu-ragu' : isAnswered ? 'Sudah Dijawab' : 'Belum Dijawab'}${isCurrent ? ' (Sedang Dikerjakan)' : ''}`}
+
+                                                                                                    aria-label={`Pindah ke soal ${idx + 1}`}
+
+                                                                                                >
+
+                                                                                                    <span className="quiz-palette-box-num">{idx + 1}</span>
+
+                                                                                                    {isMarked ? (
+
+                                                                                                        <i className="fas fa-flag quiz-palette-box-icon"></i>
+
+                                                                                                    ) : isAnswered ? (
+
+                                                                                                        <i className="fas fa-check quiz-palette-box-icon"></i>
+
+                                                                                                    ) : null}
+
+                                                                                                </button>
+
+                                                                                            );
+
+                                                                                        })}
+
+                                                                                    </div>
+
+
+
+                                                                                    <div className="quiz-palette-footer text-center">
+
+                                                                                        <small className="text-muted">
+
+                                                                                            Klik nomor untuk berpindah soal
+
+                                                                                        </small>
+
+                                                                                    </div>
+
+                                                                                </aside>
+
+                                                                            )}
+
+                                                                        </div>
+
+                                                                    )}
 
                                                                 </div>
 
-                                                            </div>
-
-                                                        );
-
-                                                    })()}
-
-
-
-                                                    {/* Active Quiz Screen */}
-
-                                                    {isQuizActive && selectedQuiz && (
-
-                                                        <div className="quiz-active-screen-inline">
-
-                                                            {/* ✨ Progress Bar Waktu Pengerjaan (Merah Tipis) di Atas Progress Bar Soal */}
-                                                            {selectedQuiz.duration_minutes > 0 && (
-                                                                <div
-                                                                    className="quiz-time-progress-bar"
-                                                                    title={`Sisa Waktu: ${Math.floor(timeRemaining / 60)}:${(timeRemaining % 60).toString().padStart(2, "0")}`}
-                                                                >
-                                                                    <div
-                                                                        className="quiz-time-progress-fill"
-                                                                        style={{
-                                                                            width: `${Math.max(0, Math.min(100, (timeRemaining / ((Number(selectedQuiz.duration_minutes) || 15) * 60)) * 100))}%`
-                                                                        }}
-                                                                    ></div>
-                                                                </div>
                                                             )}
 
-                                                            <div className="quiz-question-progress-bar">
 
-                                                                <div
 
-                                                                    className="quiz-question-progress-fill"
+                                                            {/* Quiz Result Screen */}
 
-                                                                    style={{ width: `${((currentQuestionIndex + 1) / (selectedQuiz.questions?.length || 1)) * 100}%` }}
+                                                            {showQuizResult && quizResult && (() => {
 
-                                                                ></div>
+                                                                const isPreTest = selectedQuiz?.quiz_type === 'pre_post_test' && (!selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'pre_test' || quizResult?.is_pre_test);
 
-                                                            </div>
-
-                                                            <div className="quiz-question-header">
-
-                                                                <div className="quiz-progress-info">
-
-                                                                    <div className="question-counter">
-
-                                                                        Pertanyaan {currentQuestionIndex + 1} dari {selectedQuiz.questions?.length || 0}
-
-                                                                    </div>
-
-                                                                    {selectedQuiz.scoring_mode === 'weighted' && (() => {
-                                                                        const currentQ = selectedQuiz.questions?.[currentQuestionIndex];
-                                                                        const choices = currentQ?.choices || [];
-                                                                        const weights = choices.map(c => Number(c.point_weight || 0));
-                                                                        const maxQWeight = weights.length > 0 ? Math.max(...weights) : 0;
-                                                                        return maxQWeight > 0 ? (
-                                                                            <span className="badge bg-amber-subtle text-amber border border-amber-subtle px-2 py-0.5 rounded-pill small" style={{ fontSize: '11px' }}>
-                                                                                <i className="fas fa-star me-1"></i>Maks. {formatScoreValue(maxQWeight)} Poin
-                                                                            </span>
-                                                                        ) : null;
-                                                                    })()}
-
-                                                                    <div className="quiz-timer">
-
-                                                                        <i className={`fas ${selectedQuiz.duration_minutes === 0 ? "fa-infinity" : "fa-clock"} me-2`}></i>
-
-                                                                        {selectedQuiz.duration_minutes === 0 ? "Tanpa Batas" : `${Math.floor(timeRemaining / 60)}:${(timeRemaining % 60).toString().padStart(2, "0")}`}
-
-                                                                    </div>
-
-                                                                </div>
-
-                                                                <div className="quiz-header-actions ms-auto ps-2 d-flex align-items-center gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        className={`btn btn-sm ${showQuestionPalette ? 'btn-primary text-white' : 'btn-outline-primary'} d-flex align-items-center gap-1 shadow-sm quiz-palette-toggle-btn`}
-                                                                        onClick={() => setShowQuestionPalette(prev => !prev)}
-                                                                        title={showQuestionPalette ? "Sembunyikan Nomor Soal" : "Tampilkan Nomor Soal"}
-                                                                    >
-                                                                        <i className="fas fa-th-large"></i>
-                                                                        <span className="d-none d-sm-inline">{showQuestionPalette ? "Tutup Nomor" : "Nomor Soal"}</span>
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
-                                                                        onClick={toggleQuizFullscreen}
-                                                                        title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
-                                                                    >
-                                                                        <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
-                                                                        <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
-                                                                    </button>
-                                                                </div>
-
-                                                            </div>
+                                                                const isPostTest = selectedQuiz?.quiz_type === 'pre_post_test' && (selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test' || quizResult?.is_post_test);
 
 
 
-                                                            {selectedQuiz.questions && selectedQuiz.questions[currentQuestionIndex] && (
+                                                                return (
 
-                                                                <div className="quiz-active-body">
+                                                                    <div className="quiz-result-screen-inline">
 
-                                                                    <div className="quiz-question-section">
+                                                                        <div className="quiz-result-header-top d-flex align-items-center justify-content-between flex-wrap gap-2">
 
-                                                                    <div className="question-text">
+                                                                            <div className="quiz-result-header-content d-flex align-items-center gap-2">
 
-                                                                        {selectedQuiz.questions[currentQuestionIndex].question_text}
+                                                                                <div className={`quiz-result-icon-box ${isPreTest || quizResult.passed ? "success" : "failure"}`}>
 
-                                                                    </div>
+                                                                                    <i className={`fas ${isPreTest ? "fa-clipboard-check" : quizResult.passed ? "fa-trophy" : "fa-times-circle"}`}></i>
 
+                                                                                </div>
 
+                                                                                <div className="quiz-result-title-wrapper">
 
-                                                                    <div className="quiz-choices">
+                                                                                    <h4 className="quiz-result-title">{selectedQuiz?.title}</h4>
 
-                                                                        {selectedQuiz.questions[currentQuestionIndex].choices?.map((choice) => (
+                                                                                    <small className="quiz-result-description">
 
-                                                                            <div key={choice.choice_id} className="quiz-choice">
+                                                                                        {isPreTest
 
-                                                                                <label className="quiz-choice-label">
+                                                                                            ? "Pre-test selesai! Pemahaman awal Anda telah tercatat dan kurikulum kursus kini telah terbuka."
 
-                                                                                    <input
+                                                                                            : isPostTest
 
-                                                                                        type="radio"
+                                                                                                ? "Post-test selesai! Evaluasi akhir Anda telah tercatat dan syarat sertifikat telah terpenuhi."
 
-                                                                                        name={`question_${selectedQuiz.questions[currentQuestionIndex].question_id}`}
+                                                                                                : (quizResult.passed ? "Selamat! Anda telah berhasil lulus kuis ini!" : "Teruslah berlatih untuk hasil yang lebih baik")}
 
-                                                                                        value={choice.choice_id}
+                                                                                    </small>
 
-                                                                                        checked={quizAnswers[selectedQuiz.questions[currentQuestionIndex].question_id] == choice.choice_id}
-
-                                                                                        onChange={(e) => {
-
-                                                                                            const newAnswers = {
-
-                                                                                                ...quizAnswers,
-
-                                                                                                [selectedQuiz.questions[currentQuestionIndex].question_id]: choice.choice_id
-
-                                                                                            };
-
-                                                                                            setQuizAnswers(newAnswers);
-
-                                                                                            currentQuizStateRef.current.answers = newAnswers;
-
-                                                                                            if (isQuizActive && selectedQuiz) {
-
-                                                                                                saveQuizProgress(selectedQuiz, newAnswers, currentQuestionIndex, timeRemaining, quizStartTime);
-
-                                                                                            }
-
-                                                                                        }}
-
-                                                                                    />
-
-                                                                                    <span className="quiz-choice-text">{choice.choice_text}</span>
-
-                                                                                    <span className="quiz-choice-indicator"></span>
-
-                                                                                </label>
+                                                                                </div>
 
                                                                             </div>
 
-                                                                        ))}
-
-                                                                    </div>
-
-
-
-                                                                    <div className="quiz-navigation">
-
-                                                                        <button
-
-                                                                            className="btn btn-sm btn-outline-primary"
-
-                                                                            onClick={() => {
-
-                                                                                const newIndex = Math.max(0, currentQuestionIndex - 1);
-
-                                                                                setCurrentQuestionIndex(newIndex);
-
-                                                                                currentQuizStateRef.current.questionIndex = newIndex;
-
-                                                                                if (isQuizActive && selectedQuiz) {
-
-                                                                                    saveQuizProgress(selectedQuiz, quizAnswers, newIndex, timeRemaining, quizStartTime);
-
-                                                                                }
-
-                                                                            }}
-
-                                                                            disabled={currentQuestionIndex === 0}
-
-                                                                        >
-
-                                                                            <i className="fas fa-arrow-left me-1"></i>
-
-                                                                            Sebelumnya
-
-                                                                        </button>
-
-
-
-                                                                        {/* Ragu-ragu / Tandai Soal Button */}
-
-                                                                        {(() => {
-
-                                                                            const currentQId = selectedQuiz.questions[currentQuestionIndex]?.question_id;
-
-                                                                            const isCurrentMarked = currentQId && markedQuestions.includes(currentQId);
-
-                                                                            return (
-
+                                                                            <div className="quiz-header-actions ms-auto ps-2">
                                                                                 <button
-
                                                                                     type="button"
-
-                                                                                    className={`btn btn-sm quiz-nav-btn quiz-mark-btn ${isCurrentMarked ? 'marked-active' : ''}`}
-
-                                                                                    onClick={() => currentQId && toggleMarkQuestion(currentQId)}
-
-                                                                                    title={isCurrentMarked ? "Hapus tanda ragu-ragu" : "Tandai soal ini sebagai ragu-ragu"}
-
+                                                                                    className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
+                                                                                    onClick={toggleQuizFullscreen}
+                                                                                    title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
                                                                                 >
-
-                                                                                    <i className={`fas fa-flag ${isCurrentMarked ? 'text-white' : 'text-warning'} me-1`}></i>
-
-                                                                                    <span>{isCurrentMarked ? "Ragu-ragu (Ditandai)" : "Ragu-ragu"}</span>
-
+                                                                                    <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
+                                                                                    <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
                                                                                 </button>
-
-                                                                            );
-
-                                                                        })()}
-
-
-
-                                                                        {currentQuestionIndex < (selectedQuiz.questions?.length || 0) - 1 ? (
-
-                                                                            <button
-
-                                                                                type="button"
-
-                                                                                className="btn btn-sm btn-primary quiz-nav-btn next-btn"
-
-                                                                                onClick={() => {
-
-                                                                                    const newIndex = currentQuestionIndex + 1;
-
-                                                                                    setCurrentQuestionIndex(newIndex);
-
-                                                                                    currentQuizStateRef.current.questionIndex = newIndex;
-
-                                                                                    if (isQuizActive && selectedQuiz) {
-
-                                                                                        saveQuizProgress(selectedQuiz, quizAnswers, newIndex, timeRemaining, quizStartTime);
-
-                                                                                    }
-
-                                                                                }}
-
-                                                                            >
-
-                                                                                Berikutnya
-
-                                                                                <i className="fas fa-arrow-right ms-1"></i>
-
-                                                                            </button>
-
-                                                                        ) : (
-
-                                                                            <button
-
-                                                                                type="button"
-
-                                                                                className="btn btn-sm btn-success quiz-nav-btn submit-btn"
-
-                                                                                onClick={() => submitQuiz()}
-
-                                                                            >
-
-                                                                                <i className="fas fa-check me-1"></i>
-
-                                                                                Kirim Kuis
-
-                                                                            </button>
-
-                                                                        )}
-
-                                                                    </div>
-
-                                                                </div>
-
-
-
-                                                                {/* Question Status Palette / Sidebar */}
-
-                                                                {showQuestionPalette && (
-
-                                                                    <aside className="quiz-question-palette" aria-label="Navigasi Nomor Soal">
-
-                                                                        <div className="quiz-palette-header">
-
-                                                                            <h6 className="quiz-palette-title">
-
-                                                                                <i className="fas fa-th-large text-primary"></i>
-
-                                                                                <span>Nomor Soal</span>
-
-                                                                            </h6>
-
-                                                                            <span className="badge bg-light text-dark border">
-
-                                                                                {selectedQuiz.questions?.filter(q => quizAnswers[q.question_id] !== undefined && quizAnswers[q.question_id] !== null && quizAnswers[q.question_id] !== "").length} / {selectedQuiz.questions?.length || 0} Terjawab
-
-                                                                            </span>
-
-                                                                        </div>
-
-
-
-                                                                        <div className="quiz-palette-legend">
-
-                                                                            <div className="quiz-legend-item" title="Sudah dijawab">
-
-                                                                                <span className="quiz-legend-box answered"><i className="fas fa-check"></i></span>
-
-                                                                                <span>Sudah</span>
-
-                                                                            </div>
-
-                                                                            <div className="quiz-legend-item" title="Ragu-ragu">
-
-                                                                                <span className="quiz-legend-box marked"><i className="fas fa-flag"></i></span>
-
-                                                                                <span>Ragu</span>
-
-                                                                            </div>
-
-                                                                            <div className="quiz-legend-item" title="Belum dijawab">
-
-                                                                                <span className="quiz-legend-box unanswered"></span>
-
-                                                                                <span>Belum</span>
-
                                                                             </div>
 
                                                                         </div>
 
 
 
-                                                                        <div className="quiz-palette-grid">
+                                                                        <div className="quiz-result">
 
-                                                                            {selectedQuiz.questions?.map((q, idx) => {
+                                                                            <div className="quiz-result-status">
 
-                                                                                const isAnswered = quizAnswers[q.question_id] !== undefined && quizAnswers[q.question_id] !== null && quizAnswers[q.question_id] !== "";
+                                                                                <h5 className={`quiz-result-status-title ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
 
-                                                                                const isMarked = markedQuestions.includes(q.question_id);
+                                                                                    {isPreTest ? "✅ Pre-test Berhasil Diselesaikan!" : isPostTest ? "🎉 Post-test Berhasil Diselesaikan!" : quizResult.passed ? "🎉 Selamat! Kuis Lulus" : "❌ Kuis Belum Lulus"}
 
-                                                                                const isCurrent = currentQuestionIndex === idx;
+                                                                                </h5>
 
+                                                                                <p className="quiz-result-status-message">
 
+                                                                                    {isPreTest
 
-                                                                                let statusClass = "unanswered";
+                                                                                        ? "Hasil diagnostik pemahaman awal Anda berhasil disimpan. Anda kini dapat mulai mempelajari materi pada kurikulum."
 
-                                                                                if (isMarked) {
+                                                                                        : isPostTest
 
-                                                                                    statusClass = "marked";
+                                                                                            ? "Rangkaian evaluasi akhir Anda telah tuntas. Anda kini dapat menerbitkan sertifikat resmi kursus ini."
 
-                                                                                } else if (isAnswered) {
+                                                                                            : quizResult.passed
 
-                                                                                    statusClass = "answered";
+                                                                                                ? "Anda telah berhasil lulus kuis ini dengan baik!"
 
-                                                                                }
-
-
-
-                                                                                return (
-
-                                                                                    <button
-
-                                                                                        key={q.question_id || idx}
-
-                                                                                        type="button"
-
-                                                                                        className={`quiz-palette-box ${statusClass} ${isCurrent ? 'current' : ''}`}
-
-                                                                                        onClick={() => {
-
-                                                                                            setCurrentQuestionIndex(idx);
-
-                                                                                            currentQuizStateRef.current.questionIndex = idx;
-
-                                                                                            if (isQuizActive && selectedQuiz) {
-
-                                                                                                saveQuizProgress(selectedQuiz, quizAnswers, idx, timeRemaining, quizStartTime);
-
-                                                                                            }
-
-                                                                                        }}
-
-                                                                                        title={`Soal ${idx + 1}: ${isMarked ? 'Ragu-ragu' : isAnswered ? 'Sudah Dijawab' : 'Belum Dijawab'}${isCurrent ? ' (Sedang Dikerjakan)' : ''}`}
-
-                                                                                        aria-label={`Pindah ke soal ${idx + 1}`}
-
-                                                                                    >
-
-                                                                                        <span className="quiz-palette-box-num">{idx + 1}</span>
-
-                                                                                        {isMarked ? (
-
-                                                                                            <i className="fas fa-flag quiz-palette-box-icon"></i>
-
-                                                                                        ) : isAnswered ? (
-
-                                                                                            <i className="fas fa-check quiz-palette-box-icon"></i>
-
-                                                                                        ) : null}
-
-                                                                                    </button>
-
-                                                                                );
-
-                                                                            })}
-
-                                                                        </div>
-
-
-
-                                                                        <div className="quiz-palette-footer text-center">
-
-                                                                            <small className="text-muted">
-
-                                                                                Klik nomor untuk berpindah soal
-
-                                                                            </small>
-
-                                                                        </div>
-
-                                                                    </aside>
-
-                                                                )}
-
-                                                            </div>
-
-                                                        )}
-
-                                                        </div>
-
-                                                    )}
-
-
-
-                                                    {/* Quiz Result Screen */}
-
-                                                    {showQuizResult && quizResult && (() => {
-
-                                                        const isPreTest = selectedQuiz?.quiz_type === 'pre_post_test' && (!selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'pre_test' || quizResult?.is_pre_test);
-
-                                                        const isPostTest = selectedQuiz?.quiz_type === 'pre_post_test' && (selectedQuiz?.has_pre_test || selectedQuiz?.current_mode === 'post_test' || quizResult?.is_post_test);
-
-
-
-                                                        return (
-
-                                                            <div className="quiz-result-screen-inline">
-
-                                                                <div className="quiz-result-header-top d-flex align-items-center justify-content-between flex-wrap gap-2">
-
-                                                                    <div className="quiz-result-header-content d-flex align-items-center gap-2">
-
-                                                                        <div className={`quiz-result-icon-box ${isPreTest || quizResult.passed ? "success" : "failure"}`}>
-
-                                                                            <i className={`fas ${isPreTest ? "fa-clipboard-check" : quizResult.passed ? "fa-trophy" : "fa-times-circle"}`}></i>
-
-                                                                        </div>
-
-                                                                        <div className="quiz-result-title-wrapper">
-
-                                                                            <h4 className="quiz-result-title">{selectedQuiz?.title}</h4>
-
-                                                                            <small className="quiz-result-description">
-
-                                                                                {isPreTest
-
-                                                                                    ? "Pre-test selesai! Pemahaman awal Anda telah tercatat dan kurikulum kursus kini telah terbuka."
-
-                                                                                    : isPostTest
-
-                                                                                        ? "Post-test selesai! Evaluasi akhir Anda telah tercatat dan syarat sertifikat telah terpenuhi."
-
-                                                                                        : (quizResult.passed ? "Selamat! Anda telah berhasil lulus kuis ini!" : "Teruslah berlatih untuk hasil yang lebih baik")}
-
-                                                                            </small>
-
-                                                                        </div>
-
-                                                                    </div>
-
-                                                                    <div className="quiz-header-actions ms-auto ps-2">
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1 quiz-fullscreen-toggle-btn shadow-sm"
-                                                                            onClick={toggleQuizFullscreen}
-                                                                            title={isQuizFullscreen ? "Keluar Layar Penuh (ESC)" : "Layar Penuh"}
-                                                                        >
-                                                                            <i className={`fas ${isQuizFullscreen ? "fa-compress" : "fa-expand"}`}></i>
-                                                                            <span className="d-none d-sm-inline">{isQuizFullscreen ? "Keluar Layar Penuh" : "Layar Penuh"}</span>
-                                                                        </button>
-                                                                    </div>
-
-                                                                </div>
-
-
-
-                                                                <div className="quiz-result">
-
-                                                                    <div className="quiz-result-status">
-
-                                                                        <h5 className={`quiz-result-status-title ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
-
-                                                                            {isPreTest ? "✅ Pre-test Berhasil Diselesaikan!" : isPostTest ? "🎉 Post-test Berhasil Diselesaikan!" : quizResult.passed ? "🎉 Selamat! Kuis Lulus" : "❌ Kuis Belum Lulus"}
-
-                                                                        </h5>
-
-                                                                        <p className="quiz-result-status-message">
-
-                                                                            {isPreTest
-
-                                                                                ? "Hasil diagnostik pemahaman awal Anda berhasil disimpan. Anda kini dapat mulai mempelajari materi pada kurikulum."
-
-                                                                                : isPostTest
-
-                                                                                    ? "Rangkaian evaluasi akhir Anda telah tuntas. Anda kini dapat menerbitkan sertifikat resmi kursus ini."
-
-                                                                                    : quizResult.passed
-
-                                                                                        ? "Anda telah berhasil lulus kuis ini dengan baik!"
-
-                                                                                        : `Anda membutuhkan skor minimal ${(() => {
-                                                                                            const qMax = getQuizMaxScore(selectedQuiz);
-                                                                                            const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                            return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
-                                                                                        })()} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
-                                                                        </p>
-                                                                    </div>
-
-                                                                    <div className="quiz-result-stats-cards">
-                                                                        <div className="result-stat-card">
-                                                                            <i className="fas fa-award text-amber"></i>
-                                                                            <span className="stat-label">Skor Akhir</span>
-                                                                            <span className={`stat-number ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
-                                                                                {formatQuizScoreWithMax(
-                                                                                    quizResult.score,
-                                                                                    quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
-                                                                                    quizResult.points_earned,
-                                                                                    selectedQuiz.scoring_mode
-                                                                                )}
-                                                                            </span>
-                                                                        </div>
-
-                                                                        {selectedQuiz.scoring_mode === 'weighted' && (quizResult.points_earned !== undefined || quizResult.score !== undefined) ? (
-                                                                            <div className="result-stat-card">
-                                                                                <i className="fas fa-star text-amber"></i>
-                                                                                <span className="stat-label">Total Poin</span>
-                                                                                <span className="stat-number">
-                                                                                    {formatQuizScoreWithMax(
-                                                                                        quizResult.score,
-                                                                                        quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
-                                                                                        quizResult.points_earned,
-                                                                                        selectedQuiz.scoring_mode
-                                                                                    )}
-                                                                                </span>
+                                                                                                : `Anda membutuhkan skor minimal ${(() => {
+                                                                                                    const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                                    const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                                    return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
+                                                                                                })()} atau lebih untuk lulus kuis ini. Silakan review materi dan coba lagi!`}
+                                                                                </p>
                                                                             </div>
-                                                                        ) : (
-                                                                            <div className="result-stat-card">
-                                                                                <i className="fas fa-check-circle"></i>
-                                                                                <span className="stat-label">Benar</span>
-                                                                                <span className="stat-number">
-                                                                                    {quizResult.correct_answers}/{quizResult.total_questions}
-                                                                                </span>
-                                                                            </div>
-                                                                        )}
 
-                                                                        <div className="result-stat-card">
+                                                                            <div className="quiz-result-stats-cards">
+                                                                                <div className="result-stat-card">
+                                                                                    <i className="fas fa-award text-amber"></i>
+                                                                                    <span className="stat-label">Skor Akhir</span>
+                                                                                    <span className={`stat-number ${isPreTest || quizResult.passed ? "text-success" : "text-danger"}`}>
+                                                                                        {formatQuizScoreWithMax(
+                                                                                            quizResult.score,
+                                                                                            quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                            quizResult.points_earned,
+                                                                                            selectedQuiz.scoring_mode
+                                                                                        )}
+                                                                                    </span>
+                                                                                </div>
 
-                                                                            <i className="fas fa-hourglass-end"></i>
-
-                                                                            <span className="stat-label">Waktu</span>
-
-                                                                            <span className="stat-number">
-
-                                                                                {(() => {
-
-                                                                                    const timeTaken = quizResult.time_taken || 0;
-
-                                                                                    const minutes = Math.floor(timeTaken / 60);
-
-                                                                                    const seconds = timeTaken % 60;
-
-                                                                                    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-
-                                                                                })()}
-
-                                                                            </span>
-
-                                                                        </div>
-
-                                                                        <div className="result-stat-card">
-
-                                                                            <i className="fas fa-redo"></i>
-
-                                                                            <span className="stat-label">Sisa</span>
-
-                                                                            <span className={`stat-number ${quizResult.attempts_left === 0 ? "text-danger" : "text-warning"}`}>
-
-                                                                                {quizResult.attempts_left || 0}
-
-                                                                            </span>
-
-                                                                        </div>
-
-                                                                    </div>
-
-                                                                    {/* Lencana Predikat Kelulusan (Post-Test / Evaluasi Kuis) */}
-                                                                    {!isPreTest && (() => {
-                                                                        const pred = getScorePredicate(quizResult.score, quizResult.max_possible_points || getQuizMaxScore(selectedQuiz));
-                                                                        if (!pred) return null;
-                                                                        return (
-                                                                            <div className={`quiz-predicate-feedback-card p-3 my-2 rounded-3 border ${pred.badgeClass} shadow-xs`}>
-                                                                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                                                                                    <div className="d-flex align-items-center gap-2.5">
-                                                                                        <div className="predicate-avatar-icon">
-                                                                                            <i className={`fas ${pred.icon}`}></i>
-                                                                                        </div>
-                                                                                        <div>
-                                                                                            <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
-                                                                                                <span className="text-uppercase fw-bold text-muted small" style={{ letterSpacing: '0.5px', fontSize: '11px' }}>
-                                                                                                    Umpan Balik Predikat
-                                                                                                </span>
-                                                                                                <span className={`badge rounded-pill fw-bold px-2.5 py-1 ${pred.pillClass}`} style={{ fontSize: '11px' }}>
-                                                                                                    Predikat {pred.label}
-                                                                                                </span>
-                                                                                            </div>
-                                                                                            <p className="predicate-desc mb-0 small text-slate-700" style={{ lineHeight: '1.4' }}>
-                                                                                                {pred.desc}
-                                                                                            </p>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div className="predicate-score-pill text-center px-3 py-1.5 rounded-2 border bg-white shadow-2xs">
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '10px', fontWeight: 600 }}>SKOR AKHIR</small>
-                                                                                        <strong className="fs-6 fw-bold text-slate-800">
+                                                                                {selectedQuiz.scoring_mode === 'weighted' && (quizResult.points_earned !== undefined || quizResult.score !== undefined) ? (
+                                                                                    <div className="result-stat-card">
+                                                                                        <i className="fas fa-star text-amber"></i>
+                                                                                        <span className="stat-label">Total Poin</span>
+                                                                                        <span className="stat-number">
                                                                                             {formatQuizScoreWithMax(
                                                                                                 quizResult.score,
                                                                                                 quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
                                                                                                 quizResult.points_earned,
                                                                                                 selectedQuiz.scoring_mode
                                                                                             )}
-                                                                                        </strong>
+                                                                                        </span>
                                                                                     </div>
-                                                                                </div>
-                                                                            </div>
-                                                                        );
-                                                                    })()}
+                                                                                ) : (
+                                                                                    <div className="result-stat-card">
+                                                                                        <i className="fas fa-check-circle"></i>
+                                                                                        <span className="stat-label">Benar</span>
+                                                                                        <span className="stat-number">
+                                                                                            {quizResult.correct_answers}/{quizResult.total_questions}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                )}
 
-                                                                    {/* Transparansi Evaluasi Pre-Test vs Post-Test (Learning Gain) */}
-                                                                    {quizResult.learning_comparison && (
-                                                                        <div className="quiz-learning-gain-card p-3 my-2 rounded-3 border bg-white shadow-xs">
-                                                                            <div className="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-                                                                                <span className="fw-bold text-slate-800 small text-uppercase">
-                                                                                    <i className="fas fa-chart-line text-teal me-1"></i> Evaluasi Efektivitas Pembelajaran
-                                                                                </span>
-                                                                                <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fw-semibold">
-                                                                                    {quizResult.learning_comparison.normalized_gain > 0
-                                                                                        ? `Kompetensi Meningkat (+${quizResult.learning_comparison.normalized_gain}% Normalized Gain)`
-                                                                                        : 'Hasil Evaluasi Tercatat'}
-                                                                                </span>
-                                                                            </div>
-                                                                            <div className="row g-2 align-items-center text-center">
-                                                                                <div className="col-4">
-                                                                                    <div className="p-2 rounded bg-light border">
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Pre-Test</small>
-                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.pre_score}</strong>
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div className="col-4">
-                                                                                    <div className="p-2 rounded bg-teal-subtle border border-teal-subtle">
-                                                                                        <small className="text-teal d-block fw-semibold" style={{ fontSize: '11px' }}>Lonjakan Nilai</small>
-                                                                                        <strong className="fs-6 text-teal">
-                                                                                            {quizResult.learning_comparison.improvement >= 0 ? '+' : ''}{quizResult.learning_comparison.improvement} Poin
-                                                                                        </strong>
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div className="col-4">
-                                                                                    <div className="p-2 rounded bg-light border">
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Post-Test</small>
-                                                                                        <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.post_score}</strong>
-                                                                                    </div>
-                                                                                </div>
-                                                                            </div>
-                                                                        </div>
-                                                                    )}
+                                                                                <div className="result-stat-card">
 
-                                                                    {/* Lencana Transparansi Integritas Anti-Cheat */}
-                                                                    {quizResult.integrity && (
-                                                                        quizResult.integrity.is_valid ? (
-                                                                            <div className="quiz-integrity-transparency-card valid p-2 my-2 rounded-3 border border-success-subtle bg-success-subtle text-dark">
-                                                                                <div className="d-flex align-items-center gap-2">
-                                                                                    <div className="p-1 rounded-circle bg-success text-white d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '28px', height: '28px' }}>
-                                                                                        <i className="fas fa-shield-halved" style={{ fontSize: '13px' }}></i>
-                                                                                    </div>
-                                                                                    <div className="flex-grow-1 min-w-0">
-                                                                                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-1">
-                                                                                            <span className="fw-bold text-success small">Ujian Terverifikasi Bebas Kecurangan (Valid)</span>
-                                                                                            <span className="badge bg-success text-white" style={{ fontSize: '10px' }}>Integritas Sah</span>
+                                                                                    <i className="fas fa-hourglass-end"></i>
+
+                                                                                    <span className="stat-label">Waktu</span>
+
+                                                                                    <span className="stat-number">
+
+                                                                                        {(() => {
+
+                                                                                            const timeTaken = quizResult.time_taken || 0;
+
+                                                                                            const minutes = Math.floor(timeTaken / 60);
+
+                                                                                            const seconds = timeTaken % 60;
+
+                                                                                            return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+
+                                                                                        })()}
+
+                                                                                    </span>
+
+                                                                                </div>
+
+                                                                                <div className="result-stat-card">
+
+                                                                                    <i className="fas fa-redo"></i>
+
+                                                                                    <span className="stat-label">Sisa</span>
+
+                                                                                    <span className={`stat-number ${quizResult.attempts_left === 0 ? "text-danger" : "text-warning"}`}>
+
+                                                                                        {quizResult.attempts_left || 0}
+
+                                                                                    </span>
+
+                                                                                </div>
+
+                                                                            </div>
+
+                                                                            {/* Lencana Predikat Kelulusan (Post-Test / Evaluasi Kuis) */}
+                                                                            {!isPreTest && (() => {
+                                                                                const pred = getScorePredicate(quizResult.score, quizResult.max_possible_points || getQuizMaxScore(selectedQuiz));
+                                                                                if (!pred) return null;
+                                                                                return (
+                                                                                    <div className={`quiz-predicate-feedback-card p-3 my-2 rounded-3 border ${pred.badgeClass} shadow-xs`}>
+                                                                                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                                                                            <div className="d-flex align-items-center gap-2.5">
+                                                                                                <div className="predicate-avatar-icon">
+                                                                                                    <i className={`fas ${pred.icon}`}></i>
+                                                                                                </div>
+                                                                                                <div>
+                                                                                                    <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                                                                                        <span className="text-uppercase fw-bold text-muted small" style={{ letterSpacing: '0.5px', fontSize: '11px' }}>
+                                                                                                            Umpan Balik Predikat
+                                                                                                        </span>
+                                                                                                        <span className={`badge rounded-pill fw-bold px-2.5 py-1 ${pred.pillClass}`} style={{ fontSize: '11px' }}>
+                                                                                                            Predikat {pred.label}
+                                                                                                        </span>
+                                                                                                    </div>
+                                                                                                    <p className="predicate-desc mb-0 small text-slate-700" style={{ lineHeight: '1.4' }}>
+                                                                                                        {pred.desc}
+                                                                                                    </p>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div className="predicate-score-pill text-center px-3 py-1.5 rounded-2 border bg-white shadow-2xs">
+                                                                                                <small className="text-muted d-block" style={{ fontSize: '10px', fontWeight: 600 }}>SKOR AKHIR</small>
+                                                                                                <strong className="fs-6 fw-bold text-slate-800">
+                                                                                                    {formatQuizScoreWithMax(
+                                                                                                        quizResult.score,
+                                                                                                        quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                                        quizResult.points_earned,
+                                                                                                        selectedQuiz.scoring_mode
+                                                                                                    )}
+                                                                                                </strong>
+                                                                                            </div>
                                                                                         </div>
-                                                                                        <small className="text-muted d-block" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-                                                                                            Dikerjakan secara tertib dengan durasi waktu wajar dan tanpa anomali perpindahan layar ({quizResult.integrity.tab_switch_violations || 0} pelanggaran tab).
-                                                                                        </small>
                                                                                     </div>
-                                                                                </div>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="quiz-integrity-transparency-card pending p-2 my-2 rounded-3 border border-warning-subtle bg-warning-subtle text-dark">
-                                                                                <div className="d-flex align-items-start gap-2">
-                                                                                    <div className="p-1 rounded-circle bg-warning text-dark d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '28px', height: '28px' }}>
-                                                                                        <i className="fas fa-triangle-exclamation" style={{ fontSize: '13px' }}></i>
+                                                                                );
+                                                                            })()}
+
+                                                                            {/* Transparansi Evaluasi Pre-Test vs Post-Test (Learning Gain) */}
+                                                                            {quizResult.learning_comparison && (
+                                                                                <div className="quiz-learning-gain-card p-3 my-2 rounded-3 border bg-white shadow-xs">
+                                                                                    <div className="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+                                                                                        <span className="fw-bold text-slate-800 small text-uppercase">
+                                                                                            <i className="fas fa-chart-line text-teal me-1"></i> Evaluasi Efektivitas Pembelajaran
+                                                                                        </span>
+                                                                                        <span className="badge bg-teal-subtle text-teal border border-teal-subtle px-2 py-1 fw-semibold">
+                                                                                            {quizResult.learning_comparison.normalized_gain > 0
+                                                                                                ? `Kompetensi Meningkat (+${quizResult.learning_comparison.normalized_gain}% Normalized Gain)`
+                                                                                                : 'Hasil Evaluasi Tercatat'}
+                                                                                        </span>
                                                                                     </div>
-                                                                                    <div className="flex-grow-1 min-w-0">
-                                                                                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-1">
-                                                                                            <span className="fw-bold text-warning-emphasis small">Menunggu Peninjauan Instruktur</span>
-                                                                                            <span className="badge bg-warning text-dark border border-warning" style={{ fontSize: '10px' }}>Pace Cepat</span>
+                                                                                    <div className="row g-2 align-items-center text-center">
+                                                                                        <div className="col-4">
+                                                                                            <div className="p-2 rounded bg-light border">
+                                                                                                <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Pre-Test</small>
+                                                                                                <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.pre_score}</strong>
+                                                                                            </div>
                                                                                         </div>
-                                                                                        <small className="text-secondary d-block mt-0" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-                                                                                            Durasi pengerjaan Anda terdeteksi sangat singkat. Nilai berhasil disimpan, namun penerbitan sertifikat digital ditahan sementara menunggu pengesahan instruktur.
-                                                                                        </small>
+                                                                                        <div className="col-4">
+                                                                                            <div className="p-2 rounded bg-teal-subtle border border-teal-subtle">
+                                                                                                <small className="text-teal d-block fw-semibold" style={{ fontSize: '11px' }}>Lonjakan Nilai</small>
+                                                                                                <strong className="fs-6 text-teal">
+                                                                                                    {quizResult.learning_comparison.improvement >= 0 ? '+' : ''}{quizResult.learning_comparison.improvement} Poin
+                                                                                                </strong>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                        <div className="col-4">
+                                                                                            <div className="p-2 rounded bg-light border">
+                                                                                                <small className="text-muted d-block" style={{ fontSize: '11px' }}>Skor Post-Test</small>
+                                                                                                <strong className="fs-6 text-slate-700">{quizResult.learning_comparison.post_score}</strong>
+                                                                                            </div>
+                                                                                        </div>
                                                                                     </div>
                                                                                 </div>
+                                                                            )}
+
+                                                                            {/* Lencana Transparansi Integritas Anti-Cheat */}
+                                                                            {quizResult.integrity && (
+                                                                                quizResult.integrity.is_valid ? (
+                                                                                    <div className="quiz-integrity-transparency-card valid p-2 my-2 rounded-3 border border-success-subtle bg-success-subtle text-dark">
+                                                                                        <div className="d-flex align-items-center gap-2">
+                                                                                            <div className="p-1 rounded-circle bg-success text-white d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '28px', height: '28px' }}>
+                                                                                                <i className="fas fa-shield-halved" style={{ fontSize: '13px' }}></i>
+                                                                                            </div>
+                                                                                            <div className="flex-grow-1 min-w-0">
+                                                                                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-1">
+                                                                                                    <span className="fw-bold text-success small">Ujian Terverifikasi Bebas Kecurangan (Valid)</span>
+                                                                                                    <span className="badge bg-success text-white" style={{ fontSize: '10px' }}>Integritas Sah</span>
+                                                                                                </div>
+                                                                                                <small className="text-muted d-block" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                                                                                                    Dikerjakan secara tertib dengan durasi waktu wajar dan tanpa anomali perpindahan layar ({quizResult.integrity.tab_switch_violations || 0} pelanggaran tab).
+                                                                                                </small>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                ) : (
+                                                                                    <div className="quiz-integrity-transparency-card pending p-2 my-2 rounded-3 border border-warning-subtle bg-warning-subtle text-dark">
+                                                                                        <div className="d-flex align-items-start gap-2">
+                                                                                            <div className="p-1 rounded-circle bg-warning text-dark d-flex align-items-center justify-content-center flex-shrink-0" style={{ width: '28px', height: '28px' }}>
+                                                                                                <i className="fas fa-triangle-exclamation" style={{ fontSize: '13px' }}></i>
+                                                                                            </div>
+                                                                                            <div className="flex-grow-1 min-w-0">
+                                                                                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-1">
+                                                                                                    <span className="fw-bold text-warning-emphasis small">Menunggu Peninjauan Instruktur</span>
+                                                                                                    <span className="badge bg-warning text-dark border border-warning" style={{ fontSize: '10px' }}>Pace Cepat</span>
+                                                                                                </div>
+                                                                                                <small className="text-secondary d-block mt-0" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                                                                                                    Durasi pengerjaan Anda terdeteksi sangat singkat. Nilai berhasil disimpan, namun penerbitan sertifikat digital ditahan sementara menunggu pengesahan instruktur.
+                                                                                                </small>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                )
+                                                                            )}
+
+                                                                            <div className="quiz-result-summary">
+
+                                                                                <i className={`fas ${isPreTest || quizResult.passed ? "fa-lightbulb text-amber" : "fa-info-circle text-teal-accent"} me-2`}></i>
+
+                                                                                <p className="summary-text">
+
+                                                                                    {isPreTest
+
+                                                                                        ? "Akses materi pembelajaran telah dibuka. Silakan lanjutkan ke Kurikulum Kursus untuk mulai belajar."
+
+                                                                                        : isPostTest
+
+                                                                                            ? "Evaluasi pembelajaran lengkap! Silakan buka Tab Sertifikat untuk memeriksa status penerbitan sertifikat resmi."
+
+                                                                                            : quizResult.passed
+
+                                                                                                ? "Nilai sempurna! Lanjutkan dengan kuis berikutnya atau review materi."
+
+                                                                                                : `Anda mendapat skor ${formatQuizScoreWithMax(
+                                                                                                    quizResult.score,
+                                                                                                    quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
+                                                                                                    quizResult.points_earned,
+                                                                                                    selectedQuiz.scoring_mode
+                                                                                                )}. Coba lagi untuk mencapai skor lulus minimal ${(() => {
+                                                                                                    const qMax = getQuizMaxScore(selectedQuiz);
+                                                                                                    const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
+                                                                                                    return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
+                                                                                                })()}.`}
+
+                                                                                </p>
+
                                                                             </div>
-                                                                        )
-                                                                    )}
-
-                                                                    <div className="quiz-result-summary">
-
-                                                                        <i className={`fas ${isPreTest || quizResult.passed ? "fa-lightbulb text-amber" : "fa-info-circle text-teal-accent"} me-2`}></i>
-
-                                                                        <p className="summary-text">
-
-                                                                            {isPreTest
-
-                                                                                ? "Akses materi pembelajaran telah dibuka. Silakan lanjutkan ke Kurikulum Kursus untuk mulai belajar."
-
-                                                                                : isPostTest
-
-                                                                                    ? "Evaluasi pembelajaran lengkap! Silakan buka Tab Sertifikat untuk memeriksa status penerbitan sertifikat resmi."
-
-                                                                                    : quizResult.passed
-
-                                                                                        ? "Nilai sempurna! Lanjutkan dengan kuis berikutnya atau review materi."
-
-                                                                                        : `Anda mendapat skor ${formatQuizScoreWithMax(
-                                                                                            quizResult.score,
-                                                                                            quizResult.max_possible_points || getQuizMaxScore(selectedQuiz),
-                                                                                            quizResult.points_earned,
-                                                                                            selectedQuiz.scoring_mode
-                                                                                        )}. Coba lagi untuk mencapai skor lulus minimal ${(() => {
-                                                                                            const qMax = getQuizMaxScore(selectedQuiz);
-                                                                                            const pScore = selectedQuiz.passing_score !== undefined ? selectedQuiz.passing_score : 70;
-                                                                                            return selectedQuiz?.scoring_mode === 'weighted' && qMax !== 100 ? `${formatScoreValue(pScore)}/${formatScoreValue(qMax)}` : `${formatScoreValue(pScore)}/100`;
-                                                                                        })()}.`}
-
-                                                                        </p>
-
-                                                                    </div>
 
 
 
-                                                                    <div className="quiz-result-actions flex-wrap align-items-center justify-content-end">
+                                                                            <div className="quiz-result-actions flex-wrap align-items-center justify-content-end">
 
-                                                                        <LessonNavigationButtons
-                                                                            curriculumNav={quizCurriculumNav}
-                                                                            isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
-                                                                            compact={false}
-                                                                            renderMiddle={
-                                                                                <>
-                                                                                    {isPreTest ? (
-
-                                                                                        <button
-
-                                                                                            className="btn btn-sm btn-teal"
-
-                                                                                            onClick={() => {
-
-                                                                                                handleQuizClose();
-
-                                                                                                setActiveTab('lectures');
-
-                                                                                            }}
-
-                                                                                        >
-
-                                                                                            <i className="fas fa-play me-1"></i>
-
-                                                                                            Mulai Pelajari Materi Kursus
-
-                                                                                        </button>
-
-                                                                                    ) : isPostTest ? (
-                                                                                        quizCurriculumNav?.hasNext && quizCurriculumNav?.nextItem && !quizCurriculumNav.nextItem.isCertificate && !quizCurriculumNav.nextItem.isKirkpatrickEvaluation ? (
-                                                                                            <button
-                                                                                                className="btn btn-sm btn-teal"
-                                                                                                onClick={() => {
-                                                                                                    handleQuizClose();
-                                                                                                    if (quizCurriculumNav.onNext) {
-                                                                                                        quizCurriculumNav.onNext();
-                                                                                                    } else {
-                                                                                                        handleNavigateCurriculumItem(quizCurriculumNav.nextItem);
-                                                                                                    }
-                                                                                                }}
-                                                                                            >
-                                                                                                <i className="fas fa-play me-1"></i>
-                                                                                                Lanjutkan ke Materi Berikutnya
-                                                                                            </button>
-                                                                                        ) : !hasCompletedEvaluation ? (
-                                                                                            <button
-                                                                                                className="btn btn-sm btn-primary"
-                                                                                                onClick={() => {
-                                                                                                    handleQuizClose();
-                                                                                                    setActiveTab('certificate');
-                                                                                                    setAutoOpenEvaluationModal(true);
-                                                                                                }}
-                                                                                            >
-                                                                                                <i className="fas fa-clipboard-list me-1"></i>
-                                                                                                Isi Evaluasi Pelatihan (Kirkpatrick Level 1)
-                                                                                            </button>
-                                                                                        ) : (
-                                                                                            <button
-                                                                                                className="btn btn-sm btn-teal"
-                                                                                                onClick={() => {
-                                                                                                    handleQuizClose();
-                                                                                                    setActiveTab('certificate');
-                                                                                                }}
-                                                                                            >
-                                                                                                <i className="fas fa-award me-1"></i>
-                                                                                                Lihat & Terbitkan Sertifikat
-                                                                                            </button>
-                                                                                        )
-                                                                                    ) : (
-
+                                                                                <LessonNavigationButtons
+                                                                                    curriculumNav={quizCurriculumNav}
+                                                                                    isCurrentCompleted={Boolean(quizCurriculumNav?.isCurrentCompleted)}
+                                                                                    compact={false}
+                                                                                    renderMiddle={
                                                                                         <>
-
-                                                                                            <button
-
-                                                                                                className="btn btn-sm btn-secondary"
-
-                                                                                                onClick={handleQuizClose}
-
-                                                                                            >
-
-                                                                                                <i className="fas fa-arrow-left me-1"></i>
-
-                                                                                                Tutup
-
-                                                                                            </button>
-
-                                                                                            {quizResult.attempts_left !== undefined && quizResult.attempts_left > 0 && !quizResult.passed && (
+                                                                                            {isPreTest ? (
 
                                                                                                 <button
 
-                                                                                                    className="btn btn-sm btn-primary"
+                                                                                                    className="btn btn-sm btn-teal"
 
                                                                                                     onClick={() => {
 
-                                                                                                        handleQuizShow(selectedQuiz);
+                                                                                                        handleQuizClose();
+
+                                                                                                        setActiveTab('lectures');
 
                                                                                                     }}
 
                                                                                                 >
 
-                                                                                                    <i className="fas fa-redo me-1"></i>
+                                                                                                    <i className="fas fa-play me-1"></i>
 
-                                                                                                    Coba Lagi
+                                                                                                    Mulai Pelajari Materi Kursus
 
                                                                                                 </button>
 
+                                                                                            ) : isPostTest ? (
+                                                                                                quizCurriculumNav?.hasNext && quizCurriculumNav?.nextItem && !quizCurriculumNav.nextItem.isCertificate && !quizCurriculumNav.nextItem.isKirkpatrickEvaluation ? (
+                                                                                                    <button
+                                                                                                        className="btn btn-sm btn-teal"
+                                                                                                        onClick={() => {
+                                                                                                            handleQuizClose();
+                                                                                                            if (quizCurriculumNav.onNext) {
+                                                                                                                quizCurriculumNav.onNext();
+                                                                                                            } else {
+                                                                                                                handleNavigateCurriculumItem(quizCurriculumNav.nextItem);
+                                                                                                            }
+                                                                                                        }}
+                                                                                                    >
+                                                                                                        <i className="fas fa-play me-1"></i>
+                                                                                                        Lanjutkan ke Materi Berikutnya
+                                                                                                    </button>
+                                                                                                ) : !hasCompletedEvaluation ? (
+                                                                                                    <button
+                                                                                                        className="btn btn-sm btn-primary"
+                                                                                                        onClick={() => {
+                                                                                                            handleQuizClose();
+                                                                                                            setActiveTab('certificate');
+                                                                                                            setAutoOpenEvaluationModal(true);
+                                                                                                        }}
+                                                                                                    >
+                                                                                                        <i className="fas fa-clipboard-list me-1"></i>
+                                                                                                        Isi Evaluasi Pelatihan (Kirkpatrick Level 1)
+                                                                                                    </button>
+                                                                                                ) : (
+                                                                                                    <button
+                                                                                                        className="btn btn-sm btn-teal"
+                                                                                                        onClick={() => {
+                                                                                                            handleQuizClose();
+                                                                                                            setActiveTab('certificate');
+                                                                                                        }}
+                                                                                                    >
+                                                                                                        <i className="fas fa-award me-1"></i>
+                                                                                                        Lihat & Terbitkan Sertifikat
+                                                                                                    </button>
+                                                                                                )
+                                                                                            ) : (
+
+                                                                                                <>
+
+                                                                                                    <button
+
+                                                                                                        className="btn btn-sm btn-secondary"
+
+                                                                                                        onClick={handleQuizClose}
+
+                                                                                                    >
+
+                                                                                                        <i className="fas fa-arrow-left me-1"></i>
+
+                                                                                                        Tutup
+
+                                                                                                    </button>
+
+                                                                                                    {quizResult.attempts_left !== undefined && quizResult.attempts_left > 0 && !quizResult.passed && (
+
+                                                                                                        <button
+
+                                                                                                            className="btn btn-sm btn-primary"
+
+                                                                                                            onClick={() => {
+
+                                                                                                                handleQuizShow(selectedQuiz);
+
+                                                                                                            }}
+
+                                                                                                        >
+
+                                                                                                            <i className="fas fa-redo me-1"></i>
+
+                                                                                                            Coba Lagi
+
+                                                                                                        </button>
+
+                                                                                                    )}
+
+                                                                                                </>
+
                                                                                             )}
-
                                                                                         </>
+                                                                                    }
+                                                                                />
 
-                                                                                    )}
-                                                                                </>
-                                                                            }
-                                                                        />
+                                                                            </div>
+
+                                                                        </div>
 
                                                                     </div>
+
+                                                                );
+
+                                                            })()}
+
+                                                        </div>
+
+                                                    ) : (
+
+                                                        <div className="quiz-player-standby">
+
+                                                            <div className="quiz-standby-content">
+
+                                                                <div className="quiz-standby-icon">
+
+                                                                    <i className="fas fa-brain"></i>
+
+                                                                </div>
+
+                                                                <h5 className="quiz-standby-title">Evaluasi & Kuis Kursus</h5>
+
+                                                                <p className="quiz-standby-subtitle">
+
+                                                                    Pilih kuis dari daftar di sebelah kanan untuk menguji pemahaman materi kursus Anda.
+
+                                                                    Setiap kuis memerlukan skor kelulusan minimal 70 untuk memenuhi syarat penerbitan sertifikat resmi.
+
+                                                                </p>
+
+                                                                <div className="quiz-standby-stats-strip">
+
+                                                                    <span className="quiz-standby-chip">
+
+                                                                        <i className="fas fa-check-circle text-teal-accent me-1"></i>
+
+                                                                        {completionStats.passedQuizzes} dari {quizzes?.length || 0} Kuis Lulus
+
+                                                                    </span>
+
+                                                                    <span className="quiz-standby-chip">
+
+                                                                        <i className="fas fa-redo text-amber me-1"></i>
+
+                                                                        Maks. 3x Percobaan / Hari
+
+                                                                    </span>
+
+                                                                    <span className="quiz-standby-chip">
+
+                                                                        <i className="fas fa-trophy text-amber me-1"></i>
+
+                                                                        Passing Grade: 70
+
+                                                                    </span>
+
+                                                                </div>
+
+                                                                <div className="d-flex align-items-center justify-content-center gap-2 mt-2 flex-wrap">
+
+                                                                    {quizzes && quizzes.length > 0 && (
+
+                                                                        <button
+
+                                                                            type="button"
+
+                                                                            className="btn btn-sm btn-teal"
+
+                                                                            onClick={() => {
+
+                                                                                const nextQuiz = quizzes.find(q => !q.is_passed) || quizzes[0];
+
+                                                                                if (nextQuiz) handleQuizShow(nextQuiz);
+
+                                                                            }}
+
+                                                                        >
+
+                                                                            <i className="fas fa-play me-1"></i>
+
+                                                                            {quizzes.some(q => !q.is_passed) ? "Mulai Kuis Berikutnya" : "Buka Kuis"}
+
+                                                                        </button>
+
+                                                                    )}
+
+                                                                    <button
+
+                                                                        type="button"
+
+                                                                        className="btn btn-sm btn-outline-secondary"
+
+                                                                        onClick={handleReturnToLessons}
+
+                                                                    >
+
+                                                                        <i className="fas fa-arrow-left me-1"></i>Kembali ke Materi Pelajaran
+
+                                                                    </button>
 
                                                                 </div>
 
                                                             </div>
 
-                                                        );
+                                                        </div>
 
-                                                    })()}
+                                                    )}
 
                                                 </div>
-
-                                            ) : (
-
-                                                <div className="quiz-player-standby">
-
-                                                    <div className="quiz-standby-content">
-
-                                                        <div className="quiz-standby-icon">
-
-                                                            <i className="fas fa-brain"></i>
-
-                                                        </div>
-
-                                                        <h5 className="quiz-standby-title">Evaluasi & Kuis Kursus</h5>
-
-                                                        <p className="quiz-standby-subtitle">
-
-                                                            Pilih kuis dari daftar di sebelah kanan untuk menguji pemahaman materi kursus Anda.
-
-                                                            Setiap kuis memerlukan skor kelulusan minimal 70 untuk memenuhi syarat penerbitan sertifikat resmi.
-
-                                                        </p>
-
-                                                        <div className="quiz-standby-stats-strip">
-
-                                                            <span className="quiz-standby-chip">
-
-                                                                <i className="fas fa-check-circle text-teal-accent me-1"></i>
-
-                                                                {completionStats.passedQuizzes} dari {quizzes?.length || 0} Kuis Lulus
-
-                                                            </span>
-
-                                                            <span className="quiz-standby-chip">
-
-                                                                <i className="fas fa-redo text-amber me-1"></i>
-
-                                                                Maks. 3x Percobaan / Hari
-
-                                                            </span>
-
-                                                            <span className="quiz-standby-chip">
-
-                                                                <i className="fas fa-trophy text-amber me-1"></i>
-
-                                                                Passing Grade: 70
-
-                                                            </span>
-
-                                                        </div>
-
-                                                        <div className="d-flex align-items-center justify-content-center gap-2 mt-2 flex-wrap">
-
-                                                            {quizzes && quizzes.length > 0 && (
-
-                                                                <button
-
-                                                                    type="button"
-
-                                                                    className="btn btn-sm btn-teal"
-
-                                                                    onClick={() => {
-
-                                                                        const nextQuiz = quizzes.find(q => !q.is_passed) || quizzes[0];
-
-                                                                        if (nextQuiz) handleQuizShow(nextQuiz);
-
-                                                                    }}
-
-                                                                >
-
-                                                                    <i className="fas fa-play me-1"></i>
-
-                                                                    {quizzes.some(q => !q.is_passed) ? "Mulai Kuis Berikutnya" : "Buka Kuis"}
-
-                                                                </button>
-
-                                                            )}
-
-                                                            <button
-
-                                                                type="button"
-
-                                                                className="btn btn-sm btn-outline-secondary"
-
-                                                                onClick={handleReturnToLessons}
-
-                                                            >
-
-                                                                <i className="fas fa-arrow-left me-1"></i>Kembali ke Materi Pelajaran
-
-                                                            </button>
-
-                                                        </div>
-
-                                                    </div>
-
-                                                </div>
-
-                                            )}
-
-                                        </div>
-                                    </>
-                                );
-                            })()}
+                                            </>
+                                        );
+                                    })()}
 
                                     {activeTab === 'gamification' && (
                                         <div className="game-player-column">
@@ -12351,11 +12418,11 @@ function CourseDetail() {
                                         <>
                                             {/* ✨ Deskripsi Ringkas Materi Pelajaran (Collapsible / Default Expanded) */}
                                             {variantItem && variantItem.description && variantItem.description.trim() !== '' && (
-                                                <div 
+                                                <div
                                                     ref={lessonDescriptionRef}
                                                     className={`lesson-brief-description-card ${isLessonDescriptionExpanded ? 'is-expanded' : 'is-collapsed'}`}
                                                 >
-                                                    <div 
+                                                    <div
                                                         className="lesson-brief-header"
                                                         onClick={toggleBriefDescription}
                                                         onKeyDown={(e) => {
@@ -12384,14 +12451,14 @@ function CourseDetail() {
                                                                     )}
                                                                 </div>
                                                                 <span className="lesson-brief-subtext">
-                                                                    {isLessonDescriptionExpanded 
-                                                                        ? "Klik untuk menciutkan keterangan materi ini" 
+                                                                    {isLessonDescriptionExpanded
+                                                                        ? "Klik untuk menciutkan keterangan materi ini"
                                                                         : "Klik untuk membaca keterangan ringkas materi pelajaran ini"}
                                                                 </span>
                                                             </div>
                                                         </div>
-                                                        <button 
-                                                            type="button" 
+                                                        <button
+                                                            type="button"
                                                             className="btn-toggle-lesson-brief"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
@@ -12423,102 +12490,102 @@ function CourseDetail() {
 
                                             >
 
-                                            {/* ✨ Player Utama: Menampilkan Materi Aktif Sesuai Alur Sekuensial Pembelajaran */}
-                                            <div style={{ display: variantItem ? 'block' : 'none', width: '100%', height: '100%' }}>
+                                                {/* ✨ Player Utama: Menampilkan Materi Aktif Sesuai Alur Sekuensial Pembelajaran */}
+                                                <div style={{ display: variantItem ? 'block' : 'none', width: '100%', height: '100%' }}>
 
-                                                {variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment' ? (
-                                                    <OpenAssignmentPlayer
-                                                        key={variantItem?.variant_item_id || variantItem?.id}
-                                                        variantItem={variantItem}
-                                                        courseTitle={course?.course?.title}
-                                                        onSubmitted={fetchCourseDetail}
-                                                        curriculumNav={currentCurriculumNav}
-                                                    />
-                                                ) : variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
+                                                    {variantItem?.item_type === 'open_assignment' || variantItem?.file_type === 'open_assignment' ? (
+                                                        <OpenAssignmentPlayer
+                                                            key={variantItem?.variant_item_id || variantItem?.id}
+                                                            variantItem={variantItem}
+                                                            courseTitle={course?.course?.title}
+                                                            onSubmitted={fetchCourseDetail}
+                                                            curriculumNav={currentCurriculumNav}
+                                                        />
+                                                    ) : variantItem?.file_type === 'scorm' || variantItem?.file_type === 'h5p' || variantItem?.learning_module_info ? (
 
-                                                    <ScormPlayer
+                                                        <ScormPlayer
 
-                                                        key={variantItem?.variant_item_id || variantItem?.id}
+                                                            key={variantItem?.variant_item_id || variantItem?.id}
 
-                                                        variantItem={variantItem}
+                                                            variantItem={variantItem}
 
-                                                        variantContext={currentVariantContext}
+                                                            variantContext={currentVariantContext}
 
-                                                        courseId={course?.course?.id}
+                                                            courseId={course?.course?.id}
 
-                                                        course={course}
+                                                            course={course}
 
-                                                        onClose={handleVideoPlayerClose}
+                                                            onClose={handleVideoPlayerClose}
 
-                                                        handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
+                                                            handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
 
-                                                        onScoreUpdate={handleScormScoreUpdate}
+                                                            onScoreUpdate={handleScormScoreUpdate}
 
-                                                        fetchCourseDetail={fetchCourseDetail}
+                                                            fetchCourseDetail={fetchCourseDetail}
 
-                                                        curriculumNav={currentCurriculumNav}
+                                                            curriculumNav={currentCurriculumNav}
 
-                                                    />
+                                                        />
 
-                                                ) : (
+                                                    ) : (
 
-                                                    <VideoPlayer
+                                                        <VideoPlayer
 
-                                                        key={variantItem?.variant_item_id || variantItem?.id}
+                                                            key={variantItem?.variant_item_id || variantItem?.id}
 
-                                                        ref={videoPlayerRef}
+                                                            ref={videoPlayerRef}
 
-                                                        variantItem={variantItem}
+                                                            variantItem={variantItem}
 
-                                                        courseId={course?.course?.id}
+                                                            courseId={course?.course?.id}
 
-                                                        course={course}
+                                                            course={course}
 
-                                                        onClose={handleVideoPlayerClose}
+                                                            onClose={handleVideoPlayerClose}
 
-                                                        handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
+                                                            handleMarkLessonAsCompleted={handleMarkLessonAsCompletedCallback}
 
-                                                        autoplay={autoplayVideo}
+                                                            autoplay={autoplayVideo}
 
-                                                        onPlayingChange={setIsVideoPlaying}
+                                                            onPlayingChange={setIsVideoPlaying}
 
-                                                        onProgress={handleVideoProgress}
+                                                            onProgress={handleVideoProgress}
 
-                                                        seekPosition={seekPosition}
+                                                            seekPosition={seekPosition}
 
-                                                        curriculumNav={currentCurriculumNav}
+                                                            curriculumNav={currentCurriculumNav}
 
-                                                    />
+                                                        />
 
-                                                )}
-
-                                            </div>
-
-                                            {!variantItem && (
-
-                                                <div className="course-player-standby">
-
-                                                    <div className="standby-content">
-
-                                                        <div className="standby-icon-circle">
-
-                                                            <i className="fas fa-play"></i>
-
-                                                        </div>
-
-                                                        <h5 className="standby-title">Pilih Materi Pembelajaran</h5>
-
-                                                        <p className="standby-subtitle">
-
-                                                            Silakan pilih salah satu materi pada Kurikulum Kursus di sebelah kanan untuk memulai pemutaran.
-
-                                                        </p>
-
-                                                    </div>
+                                                    )}
 
                                                 </div>
 
-                                            )}
+                                                {!variantItem && (
+
+                                                    <div className="course-player-standby">
+
+                                                        <div className="standby-content">
+
+                                                            <div className="standby-icon-circle">
+
+                                                                <i className="fas fa-play"></i>
+
+                                                            </div>
+
+                                                            <h5 className="standby-title">Pilih Materi Pembelajaran</h5>
+
+                                                            <p className="standby-subtitle">
+
+                                                                Silakan pilih salah satu materi pada Kurikulum Kursus di sebelah kanan untuk memulai pemutaran.
+
+                                                            </p>
+
+                                                        </div>
+
+                                                    </div>
+
+                                                )}
 
                                             </div>
                                         </>
@@ -12740,6 +12807,18 @@ function CourseDetail() {
                                                 isCourseInstructorOrStaff={isCourseInstructorOrStaff}
 
                                             />
+                                            {activeTab === 'discussions' && !openedQuestionId && qaHasMore && (
+                                                <div className="text-center my-3">
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-outline-primary btn-sm px-4"
+                                                        disabled={isLoadingMoreQA}
+                                                        onClick={() => fetchForumQuestionsOnly(qaPage + 1, true)}
+                                                    >
+                                                        {isLoadingMoreQA ? 'Memuat...' : 'Muat Lebih Banyak Diskusi'}
+                                                    </button>
+                                                </div>
+                                            )}
 
 
 

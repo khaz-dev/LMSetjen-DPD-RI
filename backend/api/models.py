@@ -3141,6 +3141,24 @@ class EnrolledCourse(models.Model):
     integrity_status = models.CharField(max_length=30, choices=INTEGRITY_CHOICES, default='verified')
     manual_integrity_approved = models.BooleanField(default=False, help_text="Verifikasi manual oleh instruktur untuk mengizinkan penerbitan sertifikat")
     integrity_notes = models.TextField(blank=True, null=True, help_text="Catatan atau alasan anomali integritas")
+    cached_completion_percentage = models.FloatField(
+        default=0.0,
+        db_index=True,
+        help_text="Pre-computed completion percentage for O(1) platform statistics aggregation",
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['user', 'course'], name='idx_enrolled_user_course'),
+            models.Index(fields=['course', 'user'], name='idx_enrolled_course_user'),
+        ]
+
+    def refresh_cached_completion_percentage(self):
+        """Recompute and persist cached_completion_percentage without firing save signals."""
+        pct = float(self.completion_percentage())
+        EnrolledCourse.objects.filter(pk=self.pk).update(cached_completion_percentage=pct)
+        self.cached_completion_percentage = pct
+        return pct
 
     def __str__(self):
         return self.course.title
@@ -3228,17 +3246,28 @@ class EnrolledCourse(models.Model):
         return self.completion_percentage() == 100
     
     def quiz_results(self):
-        """Get all quiz results for this course"""
-        quizzes = Quiz.objects.filter(course=self.course)
+        """Get all quiz results for this course using bulk queries (zero N+1)."""
+        from django.db.models import Count
+
+        quizzes = list(
+            Quiz.objects.filter(course=self.course).annotate(q_count=Count('questions'))
+        )
+        if not quizzes:
+            return []
+
+        best_attempts = {}
+        if self.user_id:
+            attempts = (
+                QuizAttempt.objects.filter(user_id=self.user_id, quiz__in=quizzes)
+                .order_by('quiz_id', '-score', '-date_attempted')
+            )
+            for attempt in attempts:
+                if attempt.quiz_id not in best_attempts:
+                    best_attempts[attempt.quiz_id] = attempt
+
         results = []
-        
         for quiz in quizzes:
-            # Get the best attempt for each quiz
-            best_attempt = QuizAttempt.objects.filter(
-                user=self.user, 
-                quiz=quiz
-            ).order_by('-score').first()
-            
+            best_attempt = best_attempts.get(quiz.id)
             if best_attempt:
                 results.append({
                     'quiz_id': quiz.id,
@@ -3246,10 +3275,10 @@ class EnrolledCourse(models.Model):
                     'quiz_type': quiz.quiz_type,
                     'attempted': True,
                     'score': best_attempt.score,
-                    'total_questions': quiz.questions.count(),
+                    'total_questions': quiz.q_count,
                     'percentage': best_attempt.score,
                     'passed': best_attempt.is_passed,
-                    'date_attempted': best_attempt.date_attempted
+                    'date_attempted': best_attempt.date_attempted,
                 })
             else:
                 results.append({
@@ -3258,12 +3287,12 @@ class EnrolledCourse(models.Model):
                     'quiz_type': quiz.quiz_type,
                     'attempted': False,
                     'score': 0,
-                    'total_questions': quiz.questions.count(),
+                    'total_questions': quiz.q_count,
                     'percentage': 0,
                     'passed': False,
-                    'date_attempted': None
+                    'date_attempted': None,
                 })
-        
+
         return results
     
     def are_all_lessons_completed(self):
@@ -3726,6 +3755,10 @@ class QuizAttempt(models.Model):
 
     class Meta:
         ordering = ['-date_attempted']
+        indexes = [
+            models.Index(fields=['user', 'quiz', 'is_passed'], name='idx_qa_user_quiz_passed'),
+            models.Index(fields=['user', 'quiz', 'attempt_type'], name='idx_qa_user_quiz_type'),
+        ]
 
     def __str__(self):
         return f"{self.user.full_name} - {self.quiz.title} - {self.score}%"
@@ -6805,6 +6838,9 @@ class CourseGameAttempt(models.Model):
         verbose_name = "Course Game Attempt"
         verbose_name_plural = "Course Game Attempts"
         ordering = ['-date_attempted']
+        indexes = [
+            models.Index(fields=['user', 'game'], name='idx_game_att_user_game'),
+        ]
 
     def __str__(self):
         return f"{self.user.username} - {self.game.title} - Attempt #{self.attempt_number} ({self.score}%)"

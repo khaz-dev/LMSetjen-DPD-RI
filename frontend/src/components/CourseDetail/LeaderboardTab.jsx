@@ -17,6 +17,8 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
     const userData = UserData();
     const currentUserId = userData?.user_id;
 
+    const [loadedCourseKey, setLoadedCourseKey] = useState(null);
+
     const fetchLeaderboard = async (isManualRefresh = false) => {
         if (!courseId) return;
 
@@ -27,6 +29,7 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
             const url = `student/course-leaderboard/${courseId}/?user_id=${currentUserId || ""}`;
             const res = await apiInstance.get(url);
             setLeaderboardData(res.data);
+            setLoadedCourseKey(`${courseId}:${currentUserId || ""}`);
             if (isManualRefresh) {
                 Toast().fire({
                     icon: "success",
@@ -42,18 +45,13 @@ function LeaderboardTab({ courseId, enrollmentId, activeTab }) {
         }
     };
 
+    // Lazy-load leaderboard only when Peringkat tab is opened (prevents eager + double fetch)
     useEffect(() => {
-        if (courseId) {
+        const expectedKey = `${courseId || ""}:${currentUserId || ""}`;
+        if (activeTab === "leaderboard" && courseId && loadedCourseKey !== expectedKey) {
             fetchLeaderboard();
         }
-    }, [courseId, currentUserId]);
-
-    // Refresh if tab becomes active
-    useEffect(() => {
-        if (activeTab === "leaderboard") {
-            fetchLeaderboard();
-        }
-    }, [activeTab]);
+    }, [activeTab, courseId, currentUserId, loadedCourseKey]);
 
     // Sorting and filtering based on category
     const processedLeaderboard = useMemo(() => {

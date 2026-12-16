@@ -1419,6 +1419,17 @@ def log_question_answered(sender, instance, created, **kwargs):
 # ✨ PHASE 4.212: SECOND-LEVEL (L2) CACHE AUTO-INVALIDATION SIGNALS
 # ==============================================================================
 
+def _invalidate_student_course_static_cache(course_id):
+    """Invalidate Redis static course payload cache used by EnrolledCourseSerializer."""
+    if not course_id:
+        return
+    try:
+        from django.core.cache import cache
+        cache.delete(f"student_course_static:v1:{course_id}")
+    except Exception:
+        pass
+
+
 @receiver(post_save, sender=api_models.Course)
 @receiver(post_delete, sender=api_models.Course)
 def invalidate_course_l2_cache(sender, instance, **kwargs):
@@ -1431,6 +1442,7 @@ def invalidate_course_l2_cache(sender, instance, **kwargs):
             L2CacheService.invalidate_course(instance.course_id)
         if hasattr(instance, 'id') and instance.id:
             L2CacheService.invalidate_course(instance.id)
+            _invalidate_student_course_static_cache(instance.id)
     except Exception:
         pass
 
@@ -1449,8 +1461,190 @@ def invalidate_curriculum_l2_cache(sender, instance, **kwargs):
                 L2CacheService.invalidate_course(course.slug)
             if hasattr(course, 'id') and course.id:
                 L2CacheService.invalidate_course(course.id)
+                _invalidate_student_course_static_cache(course.id)
     except Exception:
         pass
+
+
+def _sync_enrollment_completion_cache(user_id, course_id):
+    """Keep EnrolledCourse.cached_completion_percentage in sync for O(1) platform stats."""
+    if not user_id or not course_id:
+        return
+    try:
+        enrollments = api_models.EnrolledCourse.objects.filter(
+            user_id=user_id,
+            course_id=course_id,
+        ).select_related('course', 'user')
+        for enrollment in enrollments:
+            enrollment.refresh_cached_completion_percentage()
+    except Exception:
+        pass
+
+
+def _sync_course_enrollments_completion_cache(course_id):
+    """
+    Recompute cached_completion_percentage for all enrollments of a single course
+    using constant-count bulk SQL queries + bulk_update (zero N+1 queries).
+    """
+    if not course_id:
+        return
+    try:
+        from django.db.models import Count
+
+        enrollments = list(
+            api_models.EnrolledCourse.objects.filter(course_id=course_id).only(
+                'id', 'user_id', 'cached_completion_percentage'
+            )
+        )
+        if not enrollments:
+            return
+
+        total_lessons = api_models.VariantItem.objects.filter(
+            variant__course_id=course_id, item_type='lesson'
+        ).count()
+        total_reg_quizzes = api_models.Quiz.objects.filter(
+            course_id=course_id, is_active=True, quiz_type='quiz'
+        ).count()
+        has_pre_post = 1 if api_models.Quiz.objects.filter(
+            course_id=course_id, is_active=True, quiz_type='pre_post_test'
+        ).exists() else 0
+        total_games = api_models.CourseGame.objects.filter(
+            course_id=course_id, is_active=True
+        ).count()
+
+        total_items = total_lessons + total_reg_quizzes + (2 * has_pre_post) + total_games
+        if total_items == 0:
+            api_models.EnrolledCourse.objects.filter(course_id=course_id).update(
+                cached_completion_percentage=100.0
+            )
+            return
+
+        completed_lessons_map = dict(
+            api_models.CompletedLesson.objects.filter(course_id=course_id)
+            .values('user_id')
+            .annotate(c=Count('variant_item_id', distinct=True))
+            .values_list('user_id', 'c')
+        )
+        passed_reg_quizzes_map = dict(
+            api_models.QuizAttempt.objects.filter(
+                quiz__course_id=course_id,
+                quiz__is_active=True,
+                quiz__quiz_type='quiz',
+                is_passed=True,
+            )
+            .values('user_id')
+            .annotate(c=Count('quiz_id', distinct=True))
+            .values_list('user_id', 'c')
+        )
+        pre_done_users = set()
+        post_done_users = set()
+        if has_pre_post:
+            for uid, atype in (
+                api_models.QuizAttempt.objects.filter(
+                    quiz__course_id=course_id,
+                    quiz__is_active=True,
+                    quiz__quiz_type='pre_post_test',
+                    attempt_type__in=['pre_test', 'post_test'],
+                )
+                .values_list('user_id', 'attempt_type')
+                .distinct()
+            ):
+                if atype == 'pre_test':
+                    pre_done_users.add(uid)
+                elif atype == 'post_test':
+                    post_done_users.add(uid)
+        completed_games_map = dict(
+            api_models.CourseGameAttempt.objects.filter(
+                game__course_id=course_id, game__is_active=True
+            )
+            .values('user_id')
+            .annotate(c=Count('game_id', distinct=True))
+            .values_list('user_id', 'c')
+        )
+
+        to_update = []
+        for enrollment in enrollments:
+            uid = enrollment.user_id
+            completed_items = min(
+                total_items,
+                completed_lessons_map.get(uid, 0)
+                + passed_reg_quizzes_map.get(uid, 0)
+                + (1 if uid in pre_done_users else 0)
+                + (1 if uid in post_done_users else 0)
+                + completed_games_map.get(uid, 0),
+            )
+            new_pct = float(min(100, round((completed_items / total_items) * 100)))
+            if enrollment.cached_completion_percentage != new_pct:
+                enrollment.cached_completion_percentage = new_pct
+                to_update.append(enrollment)
+
+        if to_update:
+            api_models.EnrolledCourse.objects.bulk_update(
+                to_update, ['cached_completion_percentage'], batch_size=1000
+            )
+    except Exception:
+        pass
+
+
+@receiver(post_save, sender=api_models.EnrolledCourse)
+def sync_enrollment_completion_on_create(sender, instance, created, **kwargs):
+    if created:
+        try:
+            instance.refresh_cached_completion_percentage()
+        except Exception:
+            pass
+
+
+@receiver(post_save, sender=api_models.CompletedLesson)
+@receiver(post_delete, sender=api_models.CompletedLesson)
+def sync_enrollment_completion_on_lesson(sender, instance, **kwargs):
+    _sync_enrollment_completion_cache(
+        getattr(instance, 'user_id', None),
+        getattr(instance, 'course_id', None),
+    )
+
+
+@receiver(post_save, sender=api_models.QuizAttempt)
+@receiver(post_delete, sender=api_models.QuizAttempt)
+def sync_enrollment_completion_on_quiz(sender, instance, **kwargs):
+    course_id = getattr(getattr(instance, 'quiz', None), 'course_id', None)
+    _sync_enrollment_completion_cache(getattr(instance, 'user_id', None), course_id)
+
+
+@receiver(post_save, sender=api_models.CourseGameAttempt)
+@receiver(post_delete, sender=api_models.CourseGameAttempt)
+def sync_enrollment_completion_on_game(sender, instance, **kwargs):
+    course_id = getattr(getattr(instance, 'game', None), 'course_id', None)
+    _sync_enrollment_completion_cache(getattr(instance, 'user_id', None), course_id)
+
+
+@receiver(post_save, sender=api_models.VariantItem)
+@receiver(post_delete, sender=api_models.VariantItem)
+def sync_course_completion_on_variant_item(sender, instance, **kwargs):
+    course_id = getattr(getattr(instance, 'variant', None), 'course_id', None)
+    _sync_course_enrollments_completion_cache(course_id)
+
+
+@receiver(post_save, sender=api_models.Quiz)
+@receiver(post_delete, sender=api_models.Quiz)
+def sync_course_completion_on_quiz_change(sender, instance, **kwargs):
+    course_id = getattr(instance, 'course_id', None)
+    _invalidate_student_course_static_cache(course_id)
+    _sync_course_enrollments_completion_cache(course_id)
+
+
+@receiver(post_save, sender=api_models.QuizQuestion)
+@receiver(post_delete, sender=api_models.QuizQuestion)
+def invalidate_course_static_on_quiz_question(sender, instance, **kwargs):
+    course_id = getattr(getattr(instance, 'quiz', None), 'course_id', None)
+    _invalidate_student_course_static_cache(course_id)
+
+
+@receiver(post_save, sender=api_models.CourseGame)
+@receiver(post_delete, sender=api_models.CourseGame)
+def sync_course_completion_on_game_change(sender, instance, **kwargs):
+    _sync_course_enrollments_completion_cache(getattr(instance, 'course_id', None))
+
 
 
 
