@@ -797,12 +797,12 @@ class SyncExternalUsersAPIView(APIView):
         }
 
     def _fetch_peta_penempatan_map(self):
-        """Fetch Peta Jabatan penempatan list and return a dict keyed by employee NIP."""
+        """Fetch Peta Jabatan penempatan list and return (dict_by_nip, warning_message_or_None)."""
         import requests
 
         token = str(getattr(settings, 'PETA_API_TOKEN', '') or '').strip()
         if not token:
-            return {}
+            return {}, "PETA_API_TOKEN is empty; supervisor/gender data was not synced."
 
         urls = [
             str(getattr(settings, 'PETA_API_URL', '') or '').strip(),
@@ -810,7 +810,7 @@ class SyncExternalUsersAPIView(APIView):
         ]
         urls = [u for u in urls if u]
         if not urls:
-            return {}
+            return {}, "PETA_API_URL is empty; supervisor/gender data was not synced."
 
         header_name = str(getattr(settings, 'PETA_API_TOKEN_HEADER', 'x-api-token') or 'x-api-token').strip()
         timeout = int(getattr(settings, 'PETA_API_TIMEOUT', 30) or 30)
@@ -818,6 +818,7 @@ class SyncExternalUsersAPIView(APIView):
         headers = {header_name: token, 'Accept': 'application/json'}
 
         payload = None
+        last_error = None
         import time as _time
         for url in urls:
             for attempt in range(1, 4):
@@ -826,10 +827,12 @@ class SyncExternalUsersAPIView(APIView):
                     if resp.status_code == 200:
                         payload = resp.json()
                         break
+                    last_error = f"HTTP {resp.status_code} from {url}"
                     print(f"Peta Jabatan API {url} returned HTTP {resp.status_code} (attempt {attempt}/3)")
                     if resp.status_code not in (502, 503, 504):
                         break
                 except Exception as exc:
+                    last_error = f"{type(exc).__name__} from {url}: {exc}"
                     print(f"Peta Jabatan API error ({url}, attempt {attempt}/3): {exc}")
                 if attempt < 3:
                     _time.sleep(1.5 * attempt)
@@ -837,7 +840,7 @@ class SyncExternalUsersAPIView(APIView):
                 break
 
         if payload is None:
-            return {}
+            return {}, f"Peta Jabatan API unreachable ({last_error or 'unknown error'}); supervisor/gender data was not updated."
 
         if isinstance(payload, list):
             items = payload
@@ -925,7 +928,9 @@ class SyncExternalUsersAPIView(APIView):
             }
 
         print(f"Loaded {len(peta_map)} HR/supervisor mappings from Peta Jabatan API")
-        return peta_map
+        if not peta_map:
+            return peta_map, "Peta Jabatan API returned 0 valid NIP mappings."
+        return peta_map, None
 
     def _extract_users_payload(self, external_data):
         """Extract success flag, message, and user list from multiple API response formats."""
@@ -1095,6 +1100,11 @@ class SyncExternalUsersAPIView(APIView):
             if not success:
                 error_msg = f"External API returned error: {upstream_message or 'Unknown error'}"
                 sync_record.fail_sync(error_msg)
+                update_sync_state(
+                    is_syncing=False,
+                    status='error',
+                    completion_timestamp=datetime.now().isoformat()
+                )
                 return Response({'error': error_msg}, status=status.HTTP_400_BAD_REQUEST)
 
             if pagination_errors:
@@ -1110,6 +1120,22 @@ class SyncExternalUsersAPIView(APIView):
                     })
                     continue
                 users_data.append(self._normalize_external_user(item, idx))
+
+            if len(users_data) == 0:
+                payload_keys = list(external_data.keys()) if isinstance(external_data, dict) else type(external_data).__name__
+                empty_msg = (
+                    f"External API returned 0 users from {external_api_url} "
+                    f"(payload keys: {payload_keys}). Verify EXTERNAL_API_BASE_URL, "
+                    f"EXTERNAL_API_USERS_ENDPOINT, EXTERNAL_API_TOKEN, and pagination settings."
+                )
+                print(f"⚠️ EMPTY EXTERNAL USERS PAYLOAD: {empty_msg}")
+                sync_record.fail_sync(empty_msg)
+                update_sync_state(
+                    is_syncing=False,
+                    status='error',
+                    completion_timestamp=datetime.now().isoformat()
+                )
+                return Response({'error': empty_msg}, status=status.HTTP_502_BAD_GATEWAY)
 
             print(f"Processing {len(users_data)} users from external API")
             if users_data:
@@ -1152,7 +1178,18 @@ class SyncExternalUsersAPIView(APIView):
                 f"{len(categorized_users['unchanged'])} unchanged"
             )
 
-            peta_map = self._fetch_peta_penempatan_map()
+            peta_map, peta_warning = self._fetch_peta_penempatan_map()
+            if peta_warning:
+                print(f"⚠️ Peta Jabatan sync warning: {peta_warning}")
+                sync_results['errors'].append({
+                    'external_id': 'peta_jabatan',
+                    'error': peta_warning
+                })
+                sync_results['failed'] = len(sync_results['errors'])
+                update_sync_state(
+                    failed=sync_results['failed'],
+                    errors=sync_results['errors']
+                )
             atasan_sync_now = timezone.now() if peta_map else None
 
             users_to_process = categorized_users['new'] + categorized_users['changed']
@@ -1375,6 +1412,8 @@ class SyncExternalUsersAPIView(APIView):
                             'bawahan_langsung',
                             'atasan_synced_at',
                         ])
+                        sync_results['updated'] += 1
+                        update_sync_state(updated=sync_results['updated'])
 
             print(
                 f"Sync completed: {sync_results['created']} created, "

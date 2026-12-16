@@ -70,10 +70,13 @@ from drf_yasg import openapi
 
 
 # ============================================================
-# SYNC STATE MANAGEMENT - In-memory tracking for real-time progress
+# SYNC STATE MANAGEMENT - Cross-worker Redis cache + in-memory fallback
 # ============================================================
 
-_SYNC_STATE = {
+SYNC_STATE_CACHE_KEY = 'lms:external_users:sync_state'
+SYNC_STATE_CACHE_TTL = 3600  # 1 hour
+
+_DEFAULT_SYNC_STATE = {
     'is_syncing': False,
     'created': 0,
     'updated': 0,
@@ -91,39 +94,48 @@ _SYNC_STATE = {
     'total_pages': 0  # Total pages to fetch
 }
 
+_SYNC_STATE = {**_DEFAULT_SYNC_STATE, 'errors': []}
+
+
+def _write_sync_state_cache(state):
+    """Persist sync state into Django cache (Redis in production) so all Gunicorn workers see it."""
+    try:
+        cache.set(SYNC_STATE_CACHE_KEY, state, timeout=SYNC_STATE_CACHE_TTL)
+    except Exception as exc:
+        logger.debug(f"Failed to write sync state to cache (falling back to process memory): {exc}")
 
 
 def reset_sync_state():
     """Reset sync state to initial values"""
     global _SYNC_STATE
-    _SYNC_STATE = {
-        'is_syncing': False,
-        'created': 0,
-        'updated': 0,
-        'failed': 0,
-        'total': 0,
-        'errors': [],
-        'completion_timestamp': None,
-        'last_successful_sync_timestamp': None,
-        'status': 'idle',
-        'new': 0,
-        'changed': 0,
-        'unchanged': 0,
-        'comparison_complete': False,
-        'current_page': 0,
-        'total_pages': 0
-    }
+    _SYNC_STATE = {**_DEFAULT_SYNC_STATE, 'errors': []}
+    _write_sync_state_cache(_SYNC_STATE.copy())
+
 
 def update_sync_state(**kwargs):
-    """Update specific sync state fields"""
+    """Update specific sync state fields across shared cache and local fallback"""
     global _SYNC_STATE
+    state = get_sync_state()
     for key, value in kwargs.items():
-        if key in _SYNC_STATE:
-            _SYNC_STATE[key] = value
+        if key in _DEFAULT_SYNC_STATE:
+            state[key] = value
+    _SYNC_STATE = state.copy()
+    _write_sync_state_cache(state)
+
 
 def get_sync_state():
-    """Get current sync state"""
+    """Get current sync state from shared cache (or local fallback if cache unavailable)"""
     global _SYNC_STATE
+    try:
+        cached = cache.get(SYNC_STATE_CACHE_KEY)
+        if isinstance(cached, dict):
+            merged = {**_DEFAULT_SYNC_STATE, **cached}
+            if not isinstance(merged.get('errors'), list):
+                merged['errors'] = []
+            _SYNC_STATE = merged.copy()
+            return merged
+    except Exception as exc:
+        logger.debug(f"Failed to read sync state from cache (using process memory): {exc}")
     return _SYNC_STATE.copy()
 
 
