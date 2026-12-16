@@ -281,7 +281,7 @@ function SertifikatKursus() {
             const userId = UserData()?.user_id;
             await promptCertificateDownload({
                 imageUrl: page1Url,
-                page2Url,
+                imageUrls: page2Url ? [page1Url, page2Url] : (page1Url ? [page1Url] : null),
                 pageCount,
                 courseId: targetCourseId,
                 userId,
@@ -1105,9 +1105,8 @@ function SertifikatKursus() {
                         left: "-9999px",
                         top: 0,
                         width: "1414px",
-                        height: "1000px",
+                        minHeight: "1000px",
                         zIndex: -9999,
-                        overflow: "hidden",
                         pointerEvents: "none",
                         background: "#ffffff"
                     }}

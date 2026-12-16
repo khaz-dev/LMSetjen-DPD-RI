@@ -1,7 +1,150 @@
 import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 import Swal from 'sweetalert2';
 import Toast from '../views/plugin/Toast';
 import apiInstance from './axios';
+
+/**
+ * Compute IEEE 802.3 CRC-32 checksum for ZIP entries.
+ * @param {Uint8Array} bytes
+ * @returns {number}
+ */
+const crc32 = (bytes) => {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let j = 0; j < 8; j++) {
+            crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+};
+
+/**
+ * Build an uncompressed (STORE) .zip Blob from an array of { name, data: Uint8Array }.
+ * PNG images are already compressed, so STORE is fast and produces optimal size.
+ * @param {Array<{name: string, data: Uint8Array}>} files
+ * @returns {Blob}
+ */
+export const createZipBlob = (files) => {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const file of files) {
+        const nameBytes = encoder.encode(file.name);
+        const data = file.data;
+        const checksum = crc32(data);
+        const size = data.length;
+
+        // Local file header (30 bytes + filename)
+        const localHeader = new ArrayBuffer(30);
+        const lv = new DataView(localHeader);
+        lv.setUint32(0, 0x04034b50, true); // Local file header signature
+        lv.setUint16(4, 20, true);         // Version needed to extract (2.0)
+        lv.setUint16(6, 0x0800, true);     // UTF-8 filename flag
+        lv.setUint16(8, 0, true);          // Compression method: 0 (STORE)
+        lv.setUint16(10, 0, true);         // Last mod file time
+        lv.setUint16(12, 0x5421, true);    // Last mod file date
+        lv.setUint32(14, checksum, true);  // CRC-32
+        lv.setUint32(18, size, true);      // Compressed size
+        lv.setUint32(22, size, true);      // Uncompressed size
+        lv.setUint16(26, nameBytes.length, true); // File name length
+        lv.setUint16(28, 0, true);         // Extra field length
+
+        localParts.push(new Uint8Array(localHeader), nameBytes, data);
+
+        // Central directory file header (46 bytes + filename)
+        const centralHeader = new ArrayBuffer(46);
+        const cv = new DataView(centralHeader);
+        cv.setUint32(0, 0x02014b50, true); // Central file header signature
+        cv.setUint16(4, 20, true);         // Version made by
+        cv.setUint16(6, 20, true);         // Version needed
+        cv.setUint16(8, 0x0800, true);     // UTF-8 filename flag
+        cv.setUint16(10, 0, true);         // Compression method: 0 (STORE)
+        cv.setUint16(12, 0, true);         // Last mod time
+        cv.setUint16(14, 0x5421, true);    // Last mod date
+        cv.setUint32(16, checksum, true);  // CRC-32
+        cv.setUint32(20, size, true);      // Compressed size
+        cv.setUint32(24, size, true);      // Uncompressed size
+        cv.setUint16(28, nameBytes.length, true); // File name length
+        cv.setUint16(30, 0, true);         // Extra field length
+        cv.setUint16(32, 0, true);         // File comment length
+        cv.setUint16(34, 0, true);         // Disk number start
+        cv.setUint16(36, 0, true);         // Internal file attributes
+        cv.setUint32(38, 0, true);         // External file attributes
+        cv.setUint32(42, offset, true);    // Relative offset of local header
+
+        centralParts.push(new Uint8Array(centralHeader), nameBytes);
+        offset += 30 + nameBytes.length + size;
+    }
+
+    const centralSize = centralParts.reduce((acc, part) => acc + part.length, 0);
+    const endRecord = new ArrayBuffer(22);
+    const ev = new DataView(endRecord);
+    ev.setUint32(0, 0x06054b50, true);     // End of central dir signature
+    ev.setUint16(4, 0, true);              // Number of this disk
+    ev.setUint16(6, 0, true);              // Disk where central dir starts
+    ev.setUint16(8, files.length, true);   // Entries on this disk
+    ev.setUint16(10, files.length, true);  // Total entries
+    ev.setUint32(12, centralSize, true);   // Size of central directory
+    ev.setUint32(16, offset, true);        // Offset of start of central directory
+    ev.setUint16(20, 0, true);             // Comment length
+
+    return new Blob([...localParts, ...centralParts, new Uint8Array(endRecord)], {
+        type: 'application/zip'
+    });
+};
+
+/**
+ * Convert a data URI, blob URL, or HTTP URL into a Uint8Array.
+ * @param {string} src
+ * @returns {Promise<Uint8Array>}
+ */
+const imageSrcToUint8Array = async (src) => {
+    if (src.startsWith('data:')) {
+        const base64 = src.split(',')[1] || '';
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+    }
+    const res = await fetch(src);
+    if (!res.ok) {
+        throw new Error(`Failed to fetch image: ${res.status}`);
+    }
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+};
+
+/**
+ * Capture 1 or 2 certificate DOM elements into PNG data URLs via html2canvas.
+ * @param {HTMLElement|null} page1El
+ * @param {HTMLElement|null} page2El
+ * @param {boolean} isMultiPage
+ * @returns {Promise<Array<string>>}
+ */
+export const captureCertificatePages = async (page1El, page2El = null, isMultiPage = false) => {
+    const captureOpts = {
+        scale: 1,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff'
+    };
+    const urls = [];
+    if (page1El) {
+        const canvas1 = await html2canvas(page1El, captureOpts);
+        urls.push(canvas1.toDataURL('image/png'));
+    }
+    if (isMultiPage && page2El) {
+        const canvas2 = await html2canvas(page2El, captureOpts);
+        urls.push(canvas2.toDataURL('image/png'));
+    }
+    return urls;
+};
 
 /**
  * Download certificate as a standard A4 Landscape PDF (297mm x 210mm)
@@ -97,30 +240,42 @@ export const downloadMultiPageCertificateAsPDF = async (imageSrcs, fileName = 'S
 };
 
 /**
+ * Trigger a browser download for a Blob or URL with the exact given fileName.
+ * @param {Blob|string} blobOrUrl
+ * @param {string} fileName
+ */
+const triggerFileDownload = (blobOrUrl, fileName) => {
+    if (typeof blobOrUrl === 'string') {
+        const link = document.createElement('a');
+        link.href = blobOrUrl;
+        link.setAttribute('download', fileName);
+        document.body.appendChild(link);
+        link.click();
+        if (link.parentNode) {
+            link.parentNode.removeChild(link);
+        }
+    } else if (blobOrUrl instanceof Blob) {
+        const blobUrl = window.URL.createObjectURL(blobOrUrl);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.setAttribute('download', fileName);
+        document.body.appendChild(link);
+        link.click();
+        if (link.parentNode) {
+            link.parentNode.removeChild(link);
+        }
+        window.URL.revokeObjectURL(blobUrl);
+    }
+};
+
+/**
  * Download certificate as PNG image
  * @param {Blob|string} blobOrUrl - Image blob or URL
  * @param {string} fileName - Destination file name (.png)
  */
 export const downloadCertificateAsPNG = (blobOrUrl, fileName = 'Sertifikat.png') => {
     const cleanFileName = fileName.toLowerCase().endsWith('.png') ? fileName : `${fileName}.png`;
-    
-    if (typeof blobOrUrl === 'string') {
-        const link = document.createElement('a');
-        link.href = blobOrUrl;
-        link.setAttribute('download', cleanFileName);
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode.removeChild(link);
-    } else if (blobOrUrl instanceof Blob) {
-        const blobUrl = window.URL.createObjectURL(blobOrUrl);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.setAttribute('download', cleanFileName);
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode.removeChild(link);
-        window.URL.revokeObjectURL(blobUrl);
-    }
+    triggerFileDownload(blobOrUrl, cleanFileName);
 };
 
 /**
@@ -138,6 +293,7 @@ export const downloadCertificateAsPNG = (blobOrUrl, fileName = 'Sertifikat.png')
  */
 export const promptCertificateDownload = async ({
     imageUrl = null,
+    page2Url = null,
     imageUrls = null,
     pageCount = 1,
     courseId = null,
@@ -146,12 +302,18 @@ export const promptCertificateDownload = async ({
     courseTitle = 'Kursus',
     targetElement = null
 }) => {
-    const isMultiPage = (Array.isArray(imageUrls) && imageUrls.length > 1) || pageCount > 1;
+    const resolvedImageUrls = Array.isArray(imageUrls) && imageUrls.length > 0
+        ? imageUrls.filter(Boolean)
+        : [imageUrl, page2Url].filter(Boolean);
+    const isMultiPage = resolvedImageUrls.length > 1 || pageCount > 1;
     const safeTitle = (courseTitle || 'Kursus')
         .replace(/[^\w\s-]/gi, '')
         .trim()
         .replace(/\s+/g, '_');
-    const baseName = `Sertifikat_${safeTitle}_${certificateId || courseId || 'DPDRI'}`;
+    const safeCertId = String(certificateId || courseId || 'DPDRI')
+        .replace(/[^\w.-]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'DPDRI';
+    const baseName = `Sertifikat_${safeTitle}_${safeCertId}`;
 
     const portalTarget = targetElement || document.fullscreenElement || document.body;
 
@@ -191,11 +353,11 @@ export const promptCertificateDownload = async ({
                             </div>
                             <div>
                                 <div class="fw-bold text-dark" style="font-size: 0.95rem;">
-                                    Gambar PNG (Ultra-HD) ${isMultiPage ? '— Semua Halaman' : ''}
+                                    Gambar PNG (Ultra-HD) ${isMultiPage ? '— Berkas .ZIP (2 Halaman)' : ''}
                                 </div>
                                 <div class="text-muted small" style="font-size: 0.78rem;">
                                     ${isMultiPage 
-                                        ? 'Berkas gambar resolusi tinggi tajam untuk tiap halaman (1414 &times; 1000 px)' 
+                                        ? 'Paket .ZIP berisi 2 gambar PNG resolusi tinggi: Hal 1 & Hal 2 (1414 &times; 1000 px)' 
                                         : 'Format gambar beresolusi tinggi (asli 1414 &times; 1000 px)'}
                                 </div>
                             </div>
@@ -239,53 +401,52 @@ export const promptCertificateDownload = async ({
 
     Toast().fire({
         icon: 'info',
-        title: selectedFormat === 'pdf' ? 'Menyiapkan PDF...' : 'Menyiapkan PNG...',
+        title: selectedFormat === 'pdf' ? 'Menyiapkan PDF...' : (isMultiPage ? 'Menyiapkan ZIP PNG...' : 'Menyiapkan PNG...'),
         text: selectedFormat === 'pdf' 
             ? (isMultiPage ? 'Membuat dokumen PDF 2 Halaman A4 Landscape...' : 'Membuat dokumen PDF A4 Landscape...') 
-            : 'Mengunduh berkas gambar...'
+            : (isMultiPage ? 'Mengemas 2 halaman PNG ke dalam berkas .ZIP...' : 'Mengunduh berkas gambar...')
     });
 
     try {
         // Multi-page handling
-        if (Array.isArray(imageUrls) && imageUrls.length > 1) {
+        if (resolvedImageUrls.length > 1) {
             if (selectedFormat === 'pdf') {
-                await downloadMultiPageCertificateAsPDF(imageUrls, `${baseName}.pdf`);
+                await downloadMultiPageCertificateAsPDF(resolvedImageUrls, `${baseName}.pdf`);
             } else {
-                // Download each page as PNG
-                for (let i = 0; i < imageUrls.length; i++) {
-                    const pageSuffix = i === 0 ? '_Hal1_Sertifikat' : '_Hal2_Transkrip';
-                    const src = imageUrls[i];
-                    if (src.startsWith('data:')) {
-                        downloadCertificateAsPNG(src, `${baseName}${pageSuffix}.png`);
-                    } else {
-                        const res = await fetch(src);
-                        const blob = await res.blob();
-                        downloadCertificateAsPNG(blob, `${baseName}${pageSuffix}.png`);
-                    }
+                // Bundle all PNG pages into a single .zip archive
+                const zipEntries = [];
+                for (let i = 0; i < resolvedImageUrls.length; i++) {
+                    const pageSuffix = i === 0 ? '_Hal1_Sertifikat' : (i === 1 ? '_Hal2_Transkrip' : `_Hal${i + 1}`);
+                    const data = await imageSrcToUint8Array(resolvedImageUrls[i]);
+                    zipEntries.push({
+                        name: `${baseName}${pageSuffix}.png`,
+                        data
+                    });
                 }
+                const zipBlob = createZipBlob(zipEntries);
+                triggerFileDownload(zipBlob, `${baseName}_PNG.zip`);
             }
 
             Toast().fire({
                 icon: 'success',
                 title: 'Unduhan Berhasil!',
-                text: `Sertifikat ${selectedFormat.toUpperCase()} (2 Halaman) berhasil disimpan.`
+                text: selectedFormat === 'pdf'
+                    ? `Sertifikat PDF (${resolvedImageUrls.length} Halaman) berhasil disimpan.`
+                    : `Sertifikat PNG (${resolvedImageUrls.length} Halaman) berhasil disimpan dalam berkas .ZIP.`
             });
             return;
         }
 
         // Single-page handling
-        let validImageSrc = imageUrl || (Array.isArray(imageUrls) && imageUrls[0]);
+        let validImageSrc = resolvedImageUrls[0] || imageUrl;
 
         // If direct image URL not provided, fetch from backend API
         if (!validImageSrc && courseId && userId) {
             const endpoint = `student/certificate-download/${courseId}/${userId}/?format=${selectedFormat}`;
             const response = await apiInstance.get(endpoint, { responseType: 'blob' });
             
-            if (selectedFormat === 'pdf') {
-                downloadCertificateAsPNG(response.data, `${baseName}.pdf`);
-            } else {
-                downloadCertificateAsPNG(response.data, `${baseName}.png`);
-            }
+            const ext = selectedFormat === 'pdf' ? 'pdf' : 'png';
+            triggerFileDownload(response.data, `${baseName}.${ext}`);
 
             Toast().fire({
                 icon: 'success',
@@ -320,7 +481,7 @@ export const promptCertificateDownload = async ({
                 const endpoint = `student/certificate-download/${courseId}/${userId}/?format=${selectedFormat}`;
                 const response = await apiInstance.get(endpoint, { responseType: 'blob' });
                 const ext = selectedFormat === 'pdf' ? 'pdf' : 'png';
-                downloadCertificateAsPNG(response.data, `${baseName}.${ext}`);
+                triggerFileDownload(response.data, `${baseName}.${ext}`);
                 Toast().fire({
                     icon: 'success',
                     title: 'Unduhan Berhasil!',

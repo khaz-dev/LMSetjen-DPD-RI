@@ -10679,9 +10679,8 @@ function CourseDetail() {
                                                             left: '-9999px',
                                                             top: 0,
                                                             width: '1414px',
-                                                            height: '1000px',
+                                                            minHeight: '1000px',
                                                             zIndex: -9999,
-                                                            overflow: 'hidden',
                                                             pointerEvents: 'none',
                                                             background: '#ffffff'
                                                         }}

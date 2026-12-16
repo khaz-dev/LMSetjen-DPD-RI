@@ -116,7 +116,7 @@ function CertificateVerify() {
 
             await promptCertificateDownload({
                 imageUrl: page1Url,
-                page2Url,
+                imageUrls: page2Url ? [page1Url, page2Url] : (page1Url ? [page1Url] : null),
                 pageCount,
                 certificateId: singleResult.formatted_certificate_id || singleResult.certificate_id,
                 courseTitle: singleResult.course_title || 'Sertifikat',
@@ -1024,9 +1024,8 @@ function CertificateVerify() {
                                 left: '-9999px',
                                 top: 0,
                                 width: '1414px',
-                                height: '1000px',
+                                minHeight: '1000px',
                                 zIndex: -9999,
-                                overflow: 'hidden',
                                 pointerEvents: 'none',
                                 background: '#ffffff'
                             }}

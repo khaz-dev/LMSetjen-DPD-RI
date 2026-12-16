@@ -11,7 +11,7 @@ import jsPDF from 'jspdf';
 import ModernCertificateDocument from './ModernCertificateDocument';
 import KirkpatrickEvaluationModal from './KirkpatrickEvaluationModal';
 import StudentLearningReportModal from './StudentLearningReportModal';
-import { promptCertificateDownload } from '../../utils/certificateDownloadHelper';
+import { promptCertificateDownload, captureCertificatePages } from '../../utils/certificateDownloadHelper';
 import './CertificateTab.css';
 
 function CertificateTab({
@@ -41,6 +41,7 @@ function CertificateTab({
     const [showEvaluationModal, setShowEvaluationModal] = useState(false);
     const [showLearningReportModal, setShowLearningReportModal] = useState(false);
     const certificateRef = useRef();
+    const certificatePage2Ref = useRef();
 
     const targetCourseId = course?.course?.course_id || course?.course_id;
     const onTemplateConfigLoadedRef = useRef(onTemplateConfigLoaded);
@@ -260,10 +261,34 @@ function CertificateTab({
 
         const courseId = course?.course?.course_id;
         const userId = UserData()?.user_id;
+        const pageCount = templateConfig?.page_count || 1;
+        const isMultiPage = pageCount === 2;
+
+        let page1Url = certificate.image_file_url;
+        let imageUrls = page1Url ? [page1Url] : null;
+
+        if (isMultiPage && certificateRef.current && certificatePage2Ref.current) {
+            try {
+                const latestCfg = await fetchTemplateConfig();
+                await new Promise(resolve => setTimeout(resolve, 300));
+                const captured = await captureCertificatePages(
+                    certificateRef.current,
+                    certificatePage2Ref.current,
+                    (latestCfg?.page_count || pageCount) === 2
+                );
+                if (captured.length > 0) {
+                    page1Url = captured[0];
+                    imageUrls = captured;
+                }
+            } catch (err) {
+                console.error('Error capturing multi-page certificate:', err);
+            }
+        }
 
         await promptCertificateDownload({
-            imageUrl: certificate.image_file_url,
-            pageCount: templateConfig?.page_count || 1,
+            imageUrl: page1Url,
+            imageUrls,
+            pageCount,
             courseId,
             userId,
             certificateId: certificate.formatted_certificate_id || certificate.certificate_id,
@@ -350,9 +375,8 @@ function CertificateTab({
                             left: '-9999px',
                             top: 0,
                             width: '1414px',
-                            height: '1000px',
+                            minHeight: '1000px',
                             zIndex: -9999,
-                            overflow: 'hidden',
                             pointerEvents: 'none',
                             background: '#ffffff'
                         }}
@@ -364,7 +388,18 @@ function CertificateTab({
                             course={course}
                             userData={UserData()}
                             templateConfig={templateConfig}
+                            activePage={1}
                         />
+                        {templateConfig?.page_count === 2 && (
+                            <ModernCertificateDocument
+                                ref={certificatePage2Ref}
+                                certificate={certificate}
+                                course={course}
+                                userData={UserData()}
+                                templateConfig={templateConfig}
+                                activePage={2}
+                            />
+                        )}
                     </div>
                 )}
 
