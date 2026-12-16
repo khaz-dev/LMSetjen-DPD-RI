@@ -1,12 +1,22 @@
-import React, { useState } from "react";
+import React, { useState, useContext } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { logout } from "../../../utils/auth";
 import Toast, { LogoutConfirmation } from "../../plugin/Toast";
+import UserData from "../../plugin/UserData";
+import { ProfileContext } from "../../plugin/Context";
 import { triggerSidebarCollapseEvent } from "./useSidebarCollapse";
 import "./Sidebar.css";
 
 function Sidebar() {
     const location = useLocation();
+    const userData = UserData();
+    const [profile] = useContext(ProfileContext) || [null];
+    const isInternalUser = Boolean(
+        profile?.is_internal ||
+        profile?.user_type === "INTERNAL" ||
+        userData?.is_internal ||
+        userData?.user_type === "INTERNAL"
+    );
     const [isCollapsed, setIsCollapsed] = useState(() => {
         const saved = localStorage.getItem("studentSidebarCollapsed");
         return saved === "true";
@@ -165,20 +175,22 @@ function Sidebar() {
                                 <span className="nav-text">Forum</span>
                             </Link>
 
-                            <a
-                                href="#"
-                                className="student-nav-link modern-nav-link"
-                                onClick={handleComingSoon}
-                                data-tooltip="IDP (Segera)"
-                            >
-                                <div className="student-nav-icon nav-icon">
-                                    <i className="fas fa-chart-line"></i>
-                                </div>
-                                <span className="nav-text sidebar-nav-badge-wrap">
-                                    <span>IDP</span>
-                                    <span className="sidebar-mini-chip">Segera</span>
-                                </span>
-                            </a>
+                            {isInternalUser && (
+                                <a
+                                    href="#"
+                                    className="student-nav-link modern-nav-link"
+                                    onClick={handleComingSoon}
+                                    data-tooltip="IDP (Segera)"
+                                >
+                                    <div className="student-nav-icon nav-icon">
+                                        <i className="fas fa-chart-line"></i>
+                                    </div>
+                                    <span className="nav-text sidebar-nav-badge-wrap">
+                                        <span>IDP</span>
+                                        <span className="sidebar-mini-chip">Segera</span>
+                                    </span>
+                                </a>
+                            )}
 
                             <Link
                                 className={`student-nav-link modern-nav-link ${isActive("/student/catatan") ? "active" : ""}`}

@@ -462,14 +462,13 @@
    ========================================================================== */
 .profile-tabs-nav {
     display: flex;
-    gap: 0.35rem;
-    padding: 4px;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 6px;
     background: #f1f5f9;
     border-radius: 12px;
     border: 1px solid #e2e8f0;
     margin-bottom: 1.25rem;
-    overflow-x: auto;
-    scrollbar-width: none;
 }
 
 .profile-tabs-nav::-webkit-scrollbar {
@@ -477,7 +476,8 @@
 }
 
 .profile-tab-btn {
-    flex: 1 1 auto;
+    flex: 1 0 auto;
+    min-width: max-content;
     white-space: nowrap;
     display: inline-flex;
     align-items: center;

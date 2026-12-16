@@ -23,6 +23,7 @@ import {
 } from "../../data/onboardingData";
 import { getValidProfileImageUrl } from "../../utils/imageUtils";
 import UserAvatar from "../../components/Common/UserAvatar";
+import SupervisorSearchSelect from "../../components/Profile/SupervisorSearchSelect";
 import "./UsersAdmin.css";
 import "../../styles/PasswordInput.css";
 
@@ -147,7 +148,17 @@ function UsersAdmin() {
         is_active: true,
         user_type: "UMUM",
         nip: "",
+        position_name: "",
         jenis_jabatan: "",
+        asn_jenjang_jabatan: "",
+        golongan: "",
+        pangkat_golongan: "",
+        unor_nama: "",
+        unor_induk_nama: "",
+        atasan_nip: "",
+        atasan_nama: "",
+        atasan_jabatan: "",
+        atasan_unit: "",
         instansi_asal: "",
         pekerjaan: "",
         negara: "Indonesia",
@@ -155,6 +166,14 @@ function UsersAdmin() {
         kota_kabupaten: "",
         password: "",
         password2: ""
+    });
+    const [employeeOptions, setEmployeeOptions] = useState({
+        positions: [],
+        jenis_jabatan: [],
+        jenjang_jabatan: [],
+        unit_langsung: [],
+        unit_organisasi: [],
+        golongan: [],
     });
     const [showEditPassword, setShowEditPassword] = useState(false);
     
@@ -405,8 +424,18 @@ function UsersAdmin() {
                 is_admin: formData.is_admin,
                 is_active: formData.is_active,
                 user_type: formData.user_type,
-                nip: formData.nip || "",
+                ...(modalType === "create" && { nip: formData.nip || "" }),
+                position_name: formData.position_name || "",
                 jenis_jabatan: formData.jenis_jabatan || "",
+                asn_jenjang_jabatan: formData.asn_jenjang_jabatan || "",
+                golongan: formData.golongan || "",
+                pangkat_golongan: formData.pangkat_golongan || formData.golongan || "",
+                unor_nama: formData.unor_nama || "",
+                unor_induk_nama: formData.unor_induk_nama || "",
+                atasan_nip: formData.atasan_nip || "",
+                atasan_nama: formData.atasan_nama || "",
+                atasan_jabatan: formData.atasan_jabatan || "",
+                atasan_unit: formData.atasan_unit || "",
                 instansi_asal: formData.instansi_asal || "",
                 pekerjaan: formData.pekerjaan || "",
                 negara: formData.negara || "Indonesia",
@@ -844,12 +873,12 @@ function UsersAdmin() {
         resetForm();
     }, []);
 
-    const openEditModal = useCallback((user) => {
+    const openEditModal = useCallback(async (user) => {
         setShowModal(true);
         setModalType("edit");
         setSelectedUser(user);
         setShowEditPassword(false);
-        setFormData({
+        const baseForm = {
             full_name: user.full_name || "",
             email: user.email || "",
             phone: user.phone || "",
@@ -860,7 +889,17 @@ function UsersAdmin() {
             is_active: user.is_active !== undefined ? user.is_active : true,
             user_type: user.user_type || (user.is_internal ? "INTERNAL" : "UMUM"),
             nip: user.nip || "",
+            position_name: user.jabatan_name || user.position_name || "",
             jenis_jabatan: user.jenis_jabatan || "",
+            asn_jenjang_jabatan: user.asn_jenjang_jabatan || "",
+            golongan: user.golongan || "",
+            pangkat_golongan: user.pangkat_golongan || user.golongan || "",
+            unor_nama: user.unor_nama || "",
+            unor_induk_nama: user.unor_induk_nama || "",
+            atasan_nip: user.atasan_nip || "",
+            atasan_nama: user.atasan_nama || "",
+            atasan_jabatan: user.atasan_jabatan || "",
+            atasan_unit: user.atasan_unit || "",
             instansi_asal: user.instansi_asal || "",
             pekerjaan: user.pekerjaan || "",
             negara: user.negara || "Indonesia",
@@ -868,8 +907,34 @@ function UsersAdmin() {
             kota_kabupaten: user.kota_kabupaten || "",
             password: "",
             password2: ""
-        });
-    }, []);
+        };
+        setFormData(baseForm);
+
+        try {
+            const detailRes = await api.get(`/admin/user-detail/${user.id}/`);
+            const info = detailRes.data?.user_info;
+            if (info) {
+                setSelectedUser(detailRes.data);
+                setFormData((prev) => ({
+                    ...prev,
+                    nip: info.nip || prev.nip,
+                    position_name: info.jabatan_name || info.position_name || prev.position_name,
+                    jenis_jabatan: info.jenis_jabatan || prev.jenis_jabatan,
+                    asn_jenjang_jabatan: info.asn_jenjang_jabatan || prev.asn_jenjang_jabatan,
+                    golongan: info.golongan || prev.golongan,
+                    pangkat_golongan: info.pangkat_golongan || info.golongan || prev.pangkat_golongan,
+                    unor_nama: info.unor_nama || info.unit_organisasi_name || prev.unor_nama,
+                    unor_induk_nama: info.unor_induk_nama || prev.unor_induk_nama,
+                    atasan_nip: info.atasan_nip || prev.atasan_nip,
+                    atasan_nama: info.atasan_nama || prev.atasan_nama,
+                    atasan_jabatan: info.atasan_jabatan || prev.atasan_jabatan,
+                    atasan_unit: info.atasan_unit || prev.atasan_unit,
+                }));
+            }
+        } catch (err) {
+            // Keep baseForm if detail fetch fails
+        }
+    }, [api]);
 
     const openViewModal = useCallback(async (user) => {
         try {
@@ -898,7 +963,17 @@ function UsersAdmin() {
             is_active: true,
             user_type: "UMUM",
             nip: "",
+            position_name: "",
             jenis_jabatan: "",
+            asn_jenjang_jabatan: "",
+            golongan: "",
+            pangkat_golongan: "",
+            unor_nama: "",
+            unor_induk_nama: "",
+            atasan_nip: "",
+            atasan_nama: "",
+            atasan_jabatan: "",
+            atasan_unit: "",
             instansi_asal: "",
             pekerjaan: "",
             negara: "Indonesia",
@@ -936,6 +1011,20 @@ function UsersAdmin() {
         }
         // ✨ PHASE X: Fetch user stats on mount (for all users, not just loaded pages)
         fetchUserStats();
+        api.get("/employee/options/")
+            .then((res) => {
+                if (res.data) {
+                    setEmployeeOptions({
+                        positions: Array.isArray(res.data.positions) ? res.data.positions : [],
+                        jenis_jabatan: Array.isArray(res.data.jenis_jabatan) ? res.data.jenis_jabatan : [],
+                        jenjang_jabatan: Array.isArray(res.data.jenjang_jabatan) ? res.data.jenjang_jabatan : [],
+                        unit_langsung: Array.isArray(res.data.unit_langsung) ? res.data.unit_langsung : [],
+                        unit_organisasi: Array.isArray(res.data.unit_organisasi) ? res.data.unit_organisasi : [],
+                        golongan: Array.isArray(res.data.golongan) ? res.data.golongan : [],
+                    });
+                }
+            })
+            .catch(() => {});
     }, []); // Only run on mount
 
     // ✨ PHASE X: Preload pages based on itemsPerPage (ISSUE FIX #4 - PHASE 4.13)
@@ -2100,37 +2189,173 @@ function UsersAdmin() {
                                                     <>
                                                         <div className="form-group-compact">
                                                             <label className="form-label-compact" htmlFor="f_nip">
-                                                                Nomor Induk Pegawai (NIP) {formData.user_type === "ASN" && <span className="req">*</span>}
+                                                                Nomor Induk Pegawai (NIP) {formData.user_type === "ASN" && modalType === "create" && <span className="req">*</span>}
                                                             </label>
                                                             <input
                                                                 id="f_nip"
                                                                 type="text"
-                                                                className="form-input-compact font-mono"
+                                                                className={`form-input-compact font-mono ${modalType === "edit" ? "bg-light" : ""}`}
                                                                 placeholder="Contoh: 198501012010011001"
                                                                 value={formData.nip}
-                                                                onChange={(e) => setFormData({...formData, nip: e.target.value.replace(/\D/g, "").slice(0, 18)})}
+                                                                onChange={(e) => {
+                                                                    if (modalType === "edit") return;
+                                                                    setFormData({...formData, nip: e.target.value.replace(/\D/g, "").slice(0, 18)});
+                                                                }}
                                                                 maxLength={18}
-                                                                required={formData.user_type === "ASN"}
+                                                                readOnly={modalType === "edit"}
+                                                                required={formData.user_type === "ASN" && modalType === "create"}
                                                             />
-                                                            <span className="field-hint-compact">{formData.nip.length}/18 Digit Resmi BKN</span>
+                                                            <span className="field-hint-compact">
+                                                                {modalType === "edit"
+                                                                    ? "NIP tidak dapat diubah"
+                                                                    : `${formData.nip.length}/18 Digit Resmi BKN`}
+                                                            </span>
                                                         </div>
 
                                                         <div className="form-group-compact">
-                                                            <label className="form-label-compact" htmlFor="f_jabatan">
+                                                            <label className="form-label-compact" htmlFor="f_position_name">
                                                                 Jabatan Saat Ini
                                                             </label>
                                                             <select
-                                                                id="f_jabatan"
+                                                                id="f_position_name"
+                                                                className="form-select-compact"
+                                                                value={formData.position_name}
+                                                                onChange={(e) => setFormData({...formData, position_name: e.target.value})}
+                                                            >
+                                                                <option value="">-- Pilih Jabatan Saat Ini --</option>
+                                                                {formData.position_name &&
+                                                                    !employeeOptions.positions.some((p) => p.name === formData.position_name) && (
+                                                                        <option value={formData.position_name}>{formData.position_name}</option>
+                                                                    )}
+                                                                {employeeOptions.positions.map((pos) => (
+                                                                    <option key={pos.id || pos.name} value={pos.name}>{pos.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="form-group-compact">
+                                                            <label className="form-label-compact" htmlFor="f_jenis_jabatan">
+                                                                Jenis Jabatan
+                                                            </label>
+                                                            <select
+                                                                id="f_jenis_jabatan"
                                                                 className="form-select-compact"
                                                                 value={formData.jenis_jabatan}
                                                                 onChange={(e) => setFormData({...formData, jenis_jabatan: e.target.value})}
                                                             >
-                                                                <option value="">-- Pilih Jabatan / Jenjang ASN --</option>
-                                                                {ASN_POSITIONS.map((pos) => (
-                                                                    <option key={pos} value={pos}>{pos}</option>
+                                                                <option value="">-- Pilih Jenis Jabatan --</option>
+                                                                {formData.jenis_jabatan &&
+                                                                    !employeeOptions.jenis_jabatan.includes(formData.jenis_jabatan) &&
+                                                                    !ASN_POSITIONS.includes(formData.jenis_jabatan) && (
+                                                                        <option value={formData.jenis_jabatan}>{formData.jenis_jabatan}</option>
+                                                                    )}
+                                                                {Array.from(new Set([...employeeOptions.jenis_jabatan, ...ASN_POSITIONS])).map((jj) => (
+                                                                    <option key={jj} value={jj}>{jj}</option>
                                                                 ))}
                                                             </select>
                                                         </div>
+
+                                                        <div className="form-group-compact">
+                                                            <label className="form-label-compact" htmlFor="f_jenjang_jabatan">
+                                                                Jenjang Jabatan
+                                                            </label>
+                                                            <select
+                                                                id="f_jenjang_jabatan"
+                                                                className="form-select-compact"
+                                                                value={formData.asn_jenjang_jabatan}
+                                                                onChange={(e) => setFormData({...formData, asn_jenjang_jabatan: e.target.value})}
+                                                            >
+                                                                <option value="">-- Pilih Jenjang Jabatan --</option>
+                                                                {formData.asn_jenjang_jabatan &&
+                                                                    !employeeOptions.jenjang_jabatan.some((j) => j.name === formData.asn_jenjang_jabatan) && (
+                                                                        <option value={formData.asn_jenjang_jabatan}>{formData.asn_jenjang_jabatan}</option>
+                                                                    )}
+                                                                {employeeOptions.jenjang_jabatan.map((j) => (
+                                                                    <option key={j.id || j.name} value={j.name}>{j.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="form-group-compact">
+                                                            <label className="form-label-compact" htmlFor="f_golongan">
+                                                                Pangkat / Golongan
+                                                            </label>
+                                                            <select
+                                                                id="f_golongan"
+                                                                className="form-select-compact"
+                                                                value={formData.golongan}
+                                                                onChange={(e) => setFormData({...formData, golongan: e.target.value, pangkat_golongan: e.target.value})}
+                                                            >
+                                                                <option value="">-- Pilih Pangkat / Golongan --</option>
+                                                                {formData.golongan &&
+                                                                    !employeeOptions.golongan.includes(formData.golongan) && (
+                                                                        <option value={formData.golongan}>{formData.golongan}</option>
+                                                                    )}
+                                                                {employeeOptions.golongan.map((g) => (
+                                                                    <option key={g} value={g}>{g}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="form-group-compact">
+                                                            <label className="form-label-compact" htmlFor="f_unor_nama">
+                                                                Unit Langsung
+                                                            </label>
+                                                            <select
+                                                                id="f_unor_nama"
+                                                                className="form-select-compact"
+                                                                value={formData.unor_nama}
+                                                                onChange={(e) => setFormData({...formData, unor_nama: e.target.value})}
+                                                            >
+                                                                <option value="">-- Pilih Unit Langsung --</option>
+                                                                {formData.unor_nama &&
+                                                                    !employeeOptions.unit_langsung.some((u) => u.name === formData.unor_nama) && (
+                                                                        <option value={formData.unor_nama}>{formData.unor_nama}</option>
+                                                                    )}
+                                                                {employeeOptions.unit_langsung.map((u) => (
+                                                                    <option key={u.id || u.name} value={u.name}>{u.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="form-group-compact full-width">
+                                                            <label className="form-label-compact" htmlFor="f_unor_induk_nama">
+                                                                Unit Organisasi
+                                                            </label>
+                                                            <select
+                                                                id="f_unor_induk_nama"
+                                                                className="form-select-compact"
+                                                                value={formData.unor_induk_nama}
+                                                                onChange={(e) => setFormData({...formData, unor_induk_nama: e.target.value})}
+                                                            >
+                                                                <option value="">-- Pilih Unit Organisasi --</option>
+                                                                {formData.unor_induk_nama &&
+                                                                    !employeeOptions.unit_organisasi.some((u) => u.name === formData.unor_induk_nama) && (
+                                                                        <option value={formData.unor_induk_nama}>{formData.unor_induk_nama}</option>
+                                                                    )}
+                                                                {employeeOptions.unit_organisasi.map((u) => (
+                                                                    <option key={u.id || u.name} value={u.name}>{u.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+
+                                                        {formData.user_type === "INTERNAL" && (
+                                                            <div className="form-group-compact full-width">
+                                                                <label className="form-label-compact" htmlFor="adminSupervisorSearchInput">
+                                                                    Atasan Langsung
+                                                                </label>
+                                                                <SupervisorSearchSelect
+                                                                    inputId="adminSupervisorSearchInput"
+                                                                    atasanNip={formData.atasan_nip}
+                                                                    atasanNama={formData.atasan_nama}
+                                                                    atasanJabatan={formData.atasan_jabatan}
+                                                                    atasanUnit={formData.atasan_unit}
+                                                                    onSelect={(atasanFields) =>
+                                                                        setFormData((prev) => ({ ...prev, ...atasanFields }))
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        )}
 
                                                         <div className="form-group-compact full-width">
                                                             <label className="form-label-compact" htmlFor="f_instansi">

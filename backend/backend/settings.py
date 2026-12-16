@@ -851,5 +851,13 @@ PETA_API_TOKEN_HEADER = env('PETA_API_TOKEN_HEADER', default='x-api-token')
 PETA_API_TIMEOUT = env.int('PETA_API_TIMEOUT', default=30)
 PETA_API_VERIFY_SSL = env.bool('PETA_API_VERIFY_SSL', default=True)
 
+# SIMANTAP Competency API Configuration (Internal Setjen DPD RI)
+SIMANTAP_API_BASE_URL = env('SIMANTAP_API_BASE_URL', default='https://simantap-be.dpd.go.id/api')
+SIMANTAP_API_TOKEN = env('SIMANTAP_API_TOKEN', default='')
+SIMANTAP_API_ORIGIN = env('SIMANTAP_API_ORIGIN', default='https://simantap-be.dpd.go.id')
+SIMANTAP_API_TIMEOUT = env.int('SIMANTAP_API_TIMEOUT', default=30)
+SIMANTAP_API_VERIFY_SSL = env.bool('SIMANTAP_API_VERIFY_SSL', default=True)
+SIMANTAP_API_CA_BUNDLE = env('SIMANTAP_API_CA_BUNDLE', default='')
+
 # Manta AI Virtual Assistant (Google Gemini LLM Integration)
 GEMINI_API_KEY = env('GEMINI_API_KEY', default=None)

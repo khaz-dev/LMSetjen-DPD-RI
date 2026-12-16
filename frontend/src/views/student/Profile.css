@@ -262,7 +262,16 @@
         padding: 7px 14px !important;
     }
 
+    .student-profile-page .profile-tabs-nav {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 0.4rem !important;
+        padding: 6px !important;
+    }
+
     .student-profile-page .profile-tab-btn {
+        flex: 1 0 auto !important;
+        min-width: max-content !important;
         min-height: 36px !important;
         padding: 8px 14px !important;
     }

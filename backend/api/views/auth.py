@@ -1114,6 +1114,71 @@ class UserLogoutStatusAPIView(APIView):
         return Response({'success': True}, status=status.HTTP_200_OK)
 
 
+class CompetencyGapAPIView(APIView):
+    """
+    Mengambil data nilai kompetensi pegawai internal Setjen DPD RI dari SIMANTAP
+    dan menghitung gap kompetensi terhadap standar minimal Jenjang Jabatan (PermenpanRB 38/2017).
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, user_id):
+        request_user = request.user
+        is_admin_or_staff = (
+            request_user.is_staff
+            or getattr(request_user, 'is_admin', False)
+            or getattr(request_user, 'role', None) == 'admin'
+        )
+        if str(request_user.id) != str(user_id) and not is_admin_or_staff:
+            raise Http404("User tidak ditemukan.")
+
+        try:
+            target_user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            raise Http404("User tidak ditemukan.")
+
+        is_internal = bool(
+            getattr(target_user, 'is_internal', False)
+            or getattr(target_user, 'user_type', '') == 'INTERNAL'
+        )
+        if not is_internal:
+            return Response({
+                'available': False,
+                'reason': 'Fitur Gap Kompetensi hanya tersedia untuk Pegawai Setjen DPD RI.',
+            }, status=status.HTTP_200_OK)
+
+        nip = getattr(target_user, 'nip', None)
+        if not nip:
+            return Response({
+                'available': False,
+                'reason': 'NIP pegawai belum tersedia pada profil Anda.',
+            }, status=status.HTTP_200_OK)
+
+        profile, _ = Profile.objects.get_or_create(user=target_user)
+        force_refresh = request.query_params.get('refresh') in ('1', 'true', 'True')
+        target_jenjang = (request.query_params.get('target_jenjang') or '').strip() or None
+
+        try:
+            from api.simantap_service import build_competency_gap_report
+            report = build_competency_gap_report(
+                nip=nip,
+                asn_jenjang_jabatan=getattr(profile, 'asn_jenjang_jabatan', None),
+                target_jenjang=target_jenjang,
+                force_refresh=force_refresh,
+            )
+            return Response({
+                'available': True,
+                **report,
+            }, status=status.HTTP_200_OK)
+        except Exception as exc:
+            logger.error(f"Failed to fetch SIMANTAP competency gap for user_id={user_id}: {exc}")
+            return Response({
+                'available': False,
+                'error': 'Gagal mengambil data kompetensi dari SIMANTAP.',
+            }, status=status.HTTP_502_BAD_GATEWAY)
+
+
+
 
 
 

@@ -1,12 +1,14 @@
-import React, { useState, useEffect, memo } from "react";
+import React, { useState, useEffect, useRef, useCallback, memo } from "react";
 import apiInstance from "../utils/axios";
 import Toast from "../views/plugin/Toast";
 import BaseFooter from "../views/partials/BaseFooter";
 import { useAvatarPreview } from "./Common/AvatarPreviewContext";
+import "./TestimonialSection.css";
 
 /**
  * Testimonial Section Component
- * Fetches and displays up to 6 testimonials (2 rows x 3 columns):
+ * Fetches and displays up to 6 testimonials in a single horizontal row
+ * with left/right navigation buttons and horizontal scroll:
  * 1. Pinned testimonials by Admin take priority (max 6)
  * 2. Remaining empty slots are filled by system ranking (golongan IV/e -> II/a, newest date),
  *    ensuring at least 1 testimonial per role (student & instructor) when available.
@@ -15,6 +17,32 @@ function TestimonialSection() {
   const { getAvatarPreviewProps } = useAvatarPreview();
   const [testimonials, setTestimonials] = useState([]);
   const [loading, setLoading] = useState(true);
+  const trackRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollButtons = useCallback(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollButtons();
+    window.addEventListener("resize", updateScrollButtons);
+    return () => window.removeEventListener("resize", updateScrollButtons);
+  }, [testimonials, updateScrollButtons]);
+
+  const scrollTrack = (direction) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const step = Math.max(300, Math.floor(el.clientWidth * 0.8));
+    el.scrollBy({
+      left: direction === "left" ? -step : step,
+      behavior: "smooth",
+    });
+  };
 
   useEffect(() => {
     fetchTestimonials();
@@ -158,16 +186,42 @@ function TestimonialSection() {
           </p>
         </div>
 
-        <div 
-          className={`row g-3 testimonials-row ${testimonials.length < 3 ? "justify-content-center" : ""}`}
-          style={testimonials.length < 3 ? { display: "flex", justifyContent: "center", flexWrap: "wrap" } : {}}
-        >
-          {testimonials.map((testimonial, index) => (
-            <div 
-              key={testimonial.id} 
-              className="col-lg-4"
-              style={testimonials.length < 3 ? { maxWidth: "400px" } : {}}
-            >
+        <div className="testimonials-carousel-wrapper">
+          {(canScrollLeft || canScrollRight) && (
+            <>
+              <button
+                type="button"
+                className="testimonial-nav-btn prev"
+                onClick={() => scrollTrack("left")}
+                disabled={!canScrollLeft}
+                aria-label="Testimoni sebelumnya"
+                title="Sebelumnya"
+              >
+                <i className="fas fa-chevron-left"></i>
+              </button>
+              <button
+                type="button"
+                className="testimonial-nav-btn next"
+                onClick={() => scrollTrack("right")}
+                disabled={!canScrollRight}
+                aria-label="Testimoni berikutnya"
+                title="Berikutnya"
+              >
+                <i className="fas fa-chevron-right"></i>
+              </button>
+            </>
+          )}
+
+          <div
+            ref={trackRef}
+            onScroll={updateScrollButtons}
+            className={`testimonials-track ${testimonials.length <= 3 ? "is-centered" : ""}`}
+          >
+            {testimonials.map((testimonial) => (
+              <div
+                key={testimonial.id}
+                className="testimonial-slide-item"
+              >
               <div 
                 className="card border-0 h-100"
                 style={{
@@ -326,8 +380,9 @@ function TestimonialSection() {
                   )}
                 </div>
               </div>
-            </div>
-          ))}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

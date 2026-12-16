@@ -8,6 +8,8 @@ import Header from "./Partials/Header";
 import ProfilePictureCropModal from "../../components/ProfilePictureCropModal/ProfilePictureCropModal";
 import CountrySelector from "../../components/CountrySelector/CountrySelector";
 import OptionSelector from "../../components/OptionSelector/OptionSelector";
+import InternalEmployeeDetails from "../../components/Profile/InternalEmployeeDetails";
+import CompetencyGapSection from "../../components/Profile/CompetencyGapSection";
 import {
     ASN_POSITIONS,
     ASN_INSTITUTIONS_GROUPS,
@@ -202,6 +204,13 @@ function Profile() {
         position_name: "",
         unor_nama: "",
         unor_induk_nama: "",
+        asn_jenjang_jabatan: "",
+        atasan_nip: "",
+        atasan_nama: "",
+        atasan_jabatan: "",
+        atasan_unit: "",
+        atasan_synced_at: null,
+        bawahan_langsung: [],
         facebook: "",
         twitter: "",
         linkedin: "",
@@ -224,7 +233,8 @@ function Profile() {
         unit_langsung: [],
         unit_organisasi: [],
         golongan: [],
-        jenis_jabatan: []
+        jenis_jabatan: [],
+        jenjang_jabatan: []
     });
     const [employeeOptionsLoading, setEmployeeOptionsLoading] = useState(true);
 
@@ -338,6 +348,13 @@ function Profile() {
                 position_name: pData.position_name || "",
                 unor_nama: pData.unor_nama || pData.organization_unit_name || "",
                 unor_induk_nama: pData.unor_induk_nama || "",
+                asn_jenjang_jabatan: pData.asn_jenjang_jabatan || "",
+                atasan_nip: pData.atasan_nip || "",
+                atasan_nama: pData.atasan_nama || "",
+                atasan_jabatan: pData.atasan_jabatan || "",
+                atasan_unit: pData.atasan_unit || "",
+                atasan_synced_at: pData.atasan_synced_at || null,
+                bawahan_langsung: Array.isArray(pData.bawahan_langsung) ? pData.bawahan_langsung : [],
                 bio: tData?.bio || pData.bio || "",
                 facebook: tData?.facebook || pData.facebook || "",
                 twitter: tData?.twitter || pData.twitter || "",
@@ -376,14 +393,15 @@ function Profile() {
             setEmployeeOptionsLoading(true);
             const res = await useAxios.get("employee/options/");
             if (res.data) {
-                const { organizations = [], positions = [], unit_langsung = [], unit_organisasi = [], golongan = [], jenis_jabatan = [] } = res.data;
+                const { organizations = [], positions = [], unit_langsung = [], unit_organisasi = [], golongan = [], jenis_jabatan = [], jenjang_jabatan = [] } = res.data;
                 setEmployeeOptions({
                     organizations: Array.isArray(organizations) ? organizations : [],
                     positions: Array.isArray(positions) ? positions : [],
                     unit_langsung: Array.isArray(unit_langsung) ? unit_langsung : [],
                     unit_organisasi: Array.isArray(unit_organisasi) ? unit_organisasi : [],
                     golongan: Array.isArray(golongan) ? golongan : [],
-                    jenis_jabatan: Array.isArray(jenis_jabatan) ? jenis_jabatan : []
+                    jenis_jabatan: Array.isArray(jenis_jabatan) ? jenis_jabatan : [],
+                    jenjang_jabatan: Array.isArray(jenjang_jabatan) ? jenjang_jabatan : []
                 });
             }
         } catch (err) {
@@ -408,8 +426,10 @@ function Profile() {
             const formdata = new FormData();
             Object.keys(dataToSave).forEach((key) => {
                 if (dataToSave[key] !== null && dataToSave[key] !== undefined) {
-                    if (key !== "image" && !(dataToSave[key] instanceof File || dataToSave[key] instanceof Blob)) {
-                        formdata.append(key, dataToSave[key]);
+                    if (key !== "image" && key !== "bawahan_langsung" && !(dataToSave[key] instanceof File || dataToSave[key] instanceof Blob)) {
+                        if (typeof dataToSave[key] !== "object") {
+                            formdata.append(key, dataToSave[key]);
+                        }
                     }
                 }
             });
@@ -831,9 +851,9 @@ function Profile() {
                                                     {...getAvatarPreviewProps({
                                                         imageUrl: uiState.imagePreview,
                                                         name: profileData.full_name || "Peserta",
-                                                        userId: userData?.user_id,
+                                                        userId: currentUser?.user_id,
                                                         role: "Peserta",
-                                                        userType: profileData.user_type || userData?.user_type,
+                                                        userType: profileData.user_type || currentUser?.user_type,
                                                         organization: profileData.unor_nama || profileData.organization_unit_name,
                                                         position: profileData.position_name || profileData.jabatan_name || profileData.jenis_jabatan || profileData.profession,
                                                         instansi: profileData.instansi_asal,
@@ -1086,6 +1106,17 @@ function Profile() {
                                         </>
                                     )}
                                 </button>
+
+                                {(profileData.user_type === 'INTERNAL' || profileData.is_internal) && (
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn ${activeTab === "competency" ? "active" : ""}`}
+                                        onClick={() => setActiveTab("competency")}
+                                    >
+                                        <i className="fas fa-chart-bar"></i>
+                                        <span>Gap Kompetensi</span>
+                                    </button>
+                                )}
 
                                 <button
                                     type="button"
@@ -1413,7 +1444,7 @@ function Profile() {
                                                             />
                                                         </div>
 
-                                                        <div className="col-12">
+                                                        <div className="col-md-6 col-12">
                                                             <OptionSelector
                                                                 value={profileData.position_name || ""}
                                                                 onChange={(event) => {
@@ -1438,6 +1469,26 @@ function Profile() {
                                                                 isLoading={employeeOptionsLoading}
                                                             />
                                                         </div>
+
+                                                        <InternalEmployeeDetails
+                                                            profileData={profileData}
+                                                            jenjangOptions={employeeOptions.jenjang_jabatan}
+                                                            jenjangOptionsLoading={employeeOptionsLoading}
+                                                            disabled={uiState.loading}
+                                                            onJenjangChange={(event) => {
+                                                                const newValue = event.target.value || "";
+                                                                setProfileData((prev) => ({ ...prev, asn_jenjang_jabatan: newValue }));
+                                                                if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
+                                                                autoSaveTimeoutRef.current = setTimeout(() => {
+                                                                    saveProfileData({ asn_jenjang_jabatan: newValue }, false);
+                                                                }, 800);
+                                                            }}
+                                                            onAtasanSelect={(atasanFields) => {
+                                                                setProfileData((prev) => ({ ...prev, ...atasanFields }));
+                                                                if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
+                                                                saveProfileData(atasanFields, false);
+                                                            }}
+                                                        />
                                                     </div>
                                                 </>
                                             ) : profileData.user_type === 'ASN' ? (
@@ -1701,6 +1752,11 @@ function Profile() {
                                                 </>
                                             )}
                                         </div>
+                                    )}
+
+                                    {/* TAB 2B: STANDAR & GAP KOMPETENSI (INTERNAL DPD RI) */}
+                                    {activeTab === "competency" && (profileData.user_type === 'INTERNAL' || profileData.is_internal) && (
+                                        <CompetencyGapSection userId={currentUser?.user_id} />
                                     )}
 
                                     {/* TAB 3: PROFIL PERAN (PESERTA & INSTRUKTUR) */}
@@ -2344,40 +2400,42 @@ function Profile() {
                                     )}
 
                                     {/* Bottom Sticky Action Bar */}
-                                    <div className="profile-form-footer">
-                                        <div className="footer-status-indicator">
-                                            <i className="fas fa-shield-halved text-teal me-1"></i>
-                                            <span>Semua perubahan tersinkronisasi aman ke profil LMS Setjen DPD RI</span>
-                                        </div>
+                                    {activeTab !== "competency" && (
+                                        <div className="profile-form-footer">
+                                            <div className="footer-status-indicator">
+                                                <i className="fas fa-shield-halved text-teal me-1"></i>
+                                                <span>Semua perubahan tersinkronisasi aman ke profil LMS Setjen DPD RI</span>
+                                            </div>
 
-                                        <div className="footer-buttons">
-                                            <button
-                                                type="button"
-                                                onClick={fetchProfile}
-                                                className="btn-footer-reset"
-                                                disabled={uiState.loading || uiState.saving}
-                                            >
-                                                <i className="fas fa-rotate-left me-1"></i> Reset
-                                            </button>
+                                            <div className="footer-buttons">
+                                                <button
+                                                    type="button"
+                                                    onClick={fetchProfile}
+                                                    className="btn-footer-reset"
+                                                    disabled={uiState.loading || uiState.saving}
+                                                >
+                                                    <i className="fas fa-rotate-left me-1"></i> Reset
+                                                </button>
 
-                                            <button
-                                                type="submit"
-                                                className="btn-footer-save"
-                                                disabled={uiState.loading || uiState.saving}
-                                            >
-                                                {uiState.saving ? (
-                                                    <>
-                                                        <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                                                        Menyimpan...
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <i className="fas fa-check-double me-2"></i> Simpan Perubahan
-                                                    </>
-                                                )}
-                                            </button>
+                                                <button
+                                                    type="submit"
+                                                    className="btn-footer-save"
+                                                    disabled={uiState.loading || uiState.saving}
+                                                >
+                                                    {uiState.saving ? (
+                                                        <>
+                                                            <span className="spinner-border spinner-border-sm me-2" role="status"></span>
+                                                            Menyimpan...
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <i className="fas fa-check-double me-2"></i> Simpan Perubahan
+                                                        </>
+                                                    )}
+                                                </button>
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
                                 </form>
                             </div>
 

@@ -19,6 +19,7 @@ urlpatterns = [
     path("user/token/", api_views.MyTokenObtainPairView.as_view()),
     path("user/token/refresh/", TokenRefreshView.as_view()),
     path("user/profile/<user_id>/", api_views.ProfileAPIView.as_view()),
+    path("user/competency-gap/<user_id>/", api_views.CompetencyGapAPIView.as_view()),
     path("user/role-notifications/", api_views.UserRoleNotificationCountsAPIView.as_view(), name="user-role-notifications"),
     path("user/logout-status/", api_views.UserLogoutStatusAPIView.as_view(), name="user-logout-status"),
     
@@ -65,6 +66,7 @@ urlpatterns = [
     path("filters/ratings/", api_views.RatingFilterAPIView.as_view()),
     path("filters/teachers/", api_views.TeacherFilterAPIView.as_view()),
     path("employee/options/", api_views.EmployeeInfoOptionsAPIView.as_view()),  # ✨ PHASE 4.12.3: Employee info options
+    path("employee/supervisors/", api_views.InternalSupervisorSearchAPIView.as_view()),
     
     # ✨ PHASE 4.6: Integrated Search Endpoints
     path("search/advanced/", api_views.AdvancedSearchAPIView.as_view()),

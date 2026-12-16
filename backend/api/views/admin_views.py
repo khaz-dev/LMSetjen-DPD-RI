@@ -2316,6 +2316,8 @@ class AdminUserCreateAPIView(generics.CreateAPIView):
                     user.nip = request.data.get('nip') or None
                 if 'jenis_jabatan' in request.data:
                     user.jenis_jabatan = request.data.get('jenis_jabatan') or None
+                if 'golongan' in request.data:
+                    user.golongan = request.data.get('golongan') or None
                 if 'instansi_asal' in request.data:
                     user.instansi_asal = request.data.get('instansi_asal') or None
                 if 'pekerjaan' in request.data:
@@ -2332,18 +2334,30 @@ class AdminUserCreateAPIView(generics.CreateAPIView):
                 user.onboarding_completed = True
                 user.save()
 
-            # Sync with profile
-            if hasattr(user, 'profile'):
-                profile = user.profile
-                for pf in ['user_type', 'instansi_asal', 'provinsi', 'kota_kabupaten', 'pekerjaan', 'onboarding_completed']:
-                    if pf in request.data:
-                        setattr(profile, pf, request.data[pf])
-                if 'negara' in request.data:
-                    profile.country = request.data['negara']
-                profile.save()
-                
                 # Sync Profile
                 profile, _ = Profile.objects.get_or_create(user=user)
+                for pf in [
+                    'user_type', 'instansi_asal', 'provinsi', 'kota_kabupaten',
+                    'pekerjaan', 'onboarding_completed', 'asn_jenjang_jabatan',
+                    'unor_nama', 'unor_induk_nama', 'pangkat_golongan',
+                    'atasan_nip', 'atasan_nama', 'atasan_jabatan', 'atasan_unit',
+                ]:
+                    if pf in request.data:
+                        setattr(profile, pf, request.data[pf])
+                if 'golongan' in request.data and not request.data.get('pangkat_golongan'):
+                    profile.pangkat_golongan = request.data['golongan']
+                if 'position_name' in request.data:
+                    from userauths.models import Position
+                    pos_name = (request.data.get('position_name') or '').strip()
+                    if pos_name:
+                        pos_obj, _ = Position.objects.get_or_create(name=pos_name)
+                        profile.position = pos_obj
+                if 'unor_nama' in request.data:
+                    from userauths.models import OrganizationUnit
+                    unit_name = (request.data.get('unor_nama') or '').strip()
+                    if unit_name:
+                        unit_obj, _ = OrganizationUnit.objects.get_or_create(name=unit_name)
+                        profile.organization_unit = unit_obj
                 profile.user_type = user.user_type
                 profile.instansi_asal = user.instansi_asal
                 profile.provinsi = user.provinsi
@@ -2411,10 +2425,10 @@ class AdminUserUpdateAPIView(generics.UpdateAPIView):
                 if not (hasattr(request.user, 'admin') and request.user.admin.is_super_admin):
                     return Response({'error': 'Cannot modify super admin account'}, status=status.HTTP_403_FORBIDDEN)
             
-            # Update user demographic and participant fields
+            # Update user demographic and participant fields (NIP is immutable on edit)
             updatable_fields = [
                 'full_name', 'email', 'phone', 'is_active',
-                'user_type', 'nip', 'jenis_jabatan', 'instansi_asal',
+                'user_type', 'jenis_jabatan', 'golongan', 'instansi_asal',
                 'pekerjaan', 'negara', 'provinsi', 'kota_kabupaten',
                 'onboarding_completed'
             ]
@@ -2500,14 +2514,36 @@ class AdminUserUpdateAPIView(generics.UpdateAPIView):
             user.save()
 
             # Sync with profile
-            if hasattr(user, 'profile'):
-                profile = user.profile
-                for pf in ['user_type', 'instansi_asal', 'provinsi', 'kota_kabupaten', 'pekerjaan', 'onboarding_completed']:
-                    if pf in request.data:
-                        setattr(profile, pf, request.data[pf])
-                if 'negara' in request.data:
-                    profile.country = request.data['negara']
-                profile.save()
+            profile, _ = Profile.objects.get_or_create(user=user)
+            for pf in [
+                'user_type', 'instansi_asal', 'provinsi', 'kota_kabupaten',
+                'pekerjaan', 'onboarding_completed', 'asn_jenjang_jabatan',
+                'unor_nama', 'unor_induk_nama', 'pangkat_golongan',
+                'atasan_nip', 'atasan_nama', 'atasan_jabatan', 'atasan_unit',
+            ]:
+                if pf in request.data:
+                    setattr(profile, pf, request.data[pf])
+            if 'golongan' in request.data and not request.data.get('pangkat_golongan'):
+                profile.pangkat_golongan = request.data['golongan']
+            if 'negara' in request.data:
+                profile.country = request.data['negara']
+            if 'position_name' in request.data:
+                from userauths.models import Position
+                pos_name = (request.data.get('position_name') or '').strip()
+                if pos_name:
+                    pos_obj, _ = Position.objects.get_or_create(name=pos_name)
+                    profile.position = pos_obj
+                else:
+                    profile.position = None
+            if 'unor_nama' in request.data:
+                from userauths.models import OrganizationUnit
+                unit_name = (request.data.get('unor_nama') or '').strip()
+                if unit_name:
+                    unit_obj, _ = OrganizationUnit.objects.get_or_create(name=unit_name)
+                    profile.organization_unit = unit_obj
+                else:
+                    profile.organization_unit = None
+            profile.save()
             
             return Response({
                 'message': 'User updated successfully',

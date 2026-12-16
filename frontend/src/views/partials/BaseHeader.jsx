@@ -55,6 +55,12 @@ function BaseHeader() {
     const hasTeacherId = !!(userData?.teacher_id && userData?.teacher_id !== null && userData?.teacher_id !== undefined && userData?.teacher_id !== 0);
     const isAdmin = userData?.role === 'admin';
     const isSuperAdmin = userData?.is_super_admin || false;  // ✨ PHASE X: Check if user is super admin for menu filtering
+    const isInternalUser = Boolean(
+        profile?.is_internal ||
+        profile?.user_type === "INTERNAL" ||
+        userData?.is_internal ||
+        userData?.user_type === "INTERNAL"
+    );
     
     // ✨ PHASE 4.21: Determine menu to show based on currentRole, not hasTeacherId
     // hasTeacherId is a permanent user attribute that doesn't change with role switches
@@ -509,7 +515,7 @@ function BaseHeader() {
         { to: "/student/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
         { to: "/student/courses/", icon: "fas fa-book-open", text: "Kursus Saya" },
         { to: "/student/forum/", icon: "fas fa-comments", text: "Forum Pembelajaran" },
-        { to: "#idp-coming-soon", icon: "fas fa-chart-line", text: "IDP", comingSoon: true },
+        ...(isInternalUser ? [{ to: "#idp-coming-soon", icon: "fas fa-chart-line", text: "IDP", comingSoon: true }] : []),
         { to: "/student/wishlist/", icon: "fas fa-bookmark", text: "Kursus ingin dipelajari" },
         { to: "/student/profile/", icon: "fas fa-user", text: "Profil" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }

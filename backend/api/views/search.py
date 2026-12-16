@@ -929,13 +929,37 @@ class EmployeeInfoOptionsAPIView(generics.GenericAPIView):
             )
             unit_organisasi = [{'id': name, 'name': name} for name in sorted(unit_organisasi_names)]
 
+            standard_jenjang = [
+                "JPT Utama",
+                "JPT Madya",
+                "JF Ahli Utama",
+                "JPT Pratama",
+                "JF Ahli Madya",
+                "Administrator",
+                "JF Ahli Muda",
+                "JF Penyelia",
+                "Pengawas",
+                "JF Ahli Pertama",
+                "JF Mahir",
+                "JF Terampil",
+                "Pelaksana",
+                "JF Pemula",
+            ]
+            jenjang_names = set(standard_jenjang)
+            jenjang_names.update(
+                n.strip() for n in _Profile.objects.exclude(asn_jenjang_jabatan__isnull=True).exclude(asn_jenjang_jabatan='')
+                .values_list('asn_jenjang_jabatan', flat=True).distinct() if n and n.strip()
+            )
+            jenjang_jabatan = [{'id': name, 'name': name} for name in sorted(jenjang_names)]
+
             return Response({
                 'organizations': list(organizations),
                 'positions': list(positions),
                 'unit_langsung': unit_langsung,
                 'unit_organisasi': unit_organisasi,
                 'golongan': golongan_choices,
-                'jenis_jabatan': jenis_jabatan_choices
+                'jenis_jabatan': jenis_jabatan_choices,
+                'jenjang_jabatan': jenjang_jabatan,
             }, status=status.HTTP_200_OK)
             
         except Exception as e:
@@ -945,8 +969,54 @@ class EmployeeInfoOptionsAPIView(generics.GenericAPIView):
                 'organizations': [],
                 'positions': [],
                 'golongan': [],
-                'jenis_jabatan': []
+                'jenis_jabatan': [],
+                'jenjang_jabatan': [],
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class InternalSupervisorSearchAPIView(generics.GenericAPIView):
+    """
+    GET /api/v1/employee/supervisors/?q=...
+    Search internal Setjen DPD RI employees by NIP, full name, or position name
+    for selecting Atasan Langsung on the Profile page.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        query = (request.query_params.get('q') or '').strip()
+        exclude_user_id = request.query_params.get('exclude_user_id')
+        qs = (
+            User.objects.filter(Q(is_internal=True) | Q(user_type='INTERNAL'))
+            .select_related('profile', 'profile__position', 'profile__organization_unit')
+        )
+        if exclude_user_id:
+            qs = qs.exclude(id=exclude_user_id)
+        elif not getattr(request.user, 'is_admin', False):
+            qs = qs.exclude(id=request.user.id)
+        if query:
+            qs = qs.filter(
+                Q(nip__icontains=query)
+                | Q(full_name__icontains=query)
+                | Q(profile__position__name__icontains=query)
+                | Q(profile__unor_nama__icontains=query)
+            )
+        results = []
+        for u in qs.order_by('full_name')[:25]:
+            prof = getattr(u, 'profile', None)
+            jabatan = ''
+            unit = ''
+            if prof:
+                jabatan = prof.position.name if prof.position else ''
+                unit = prof.unor_nama or (prof.organization_unit.name if prof.organization_unit else '') or ''
+            results.append({
+                'user_id': u.id,
+                'nip': u.nip or '',
+                'nama': u.full_name or '',
+                'jabatan': jabatan,
+                'unit': unit,
+            })
+        return Response({'results': results}, status=status.HTTP_200_OK)
 
 
 
