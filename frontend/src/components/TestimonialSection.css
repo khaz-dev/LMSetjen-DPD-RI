@@ -24,9 +24,36 @@
 }
 
 .testimonial-slide-item {
+  display: flex;
   flex: 0 0 calc((100% - 2rem) / 3);
   max-width: calc((100% - 2rem) / 3);
   scroll-snap-align: start;
+}
+
+.testimonial-slide-item > .card {
+  width: 100%;
+}
+
+.landing-page-container .testimonial-slide-item .card-body.p-3,
+.testimonial-slide-item .card-body.testimonial-card-body {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  align-items: center !important;
+  height: 100%;
+}
+
+.testimonial-slide-item .preview-quote-box {
+  width: 100%;
+}
+
+.testimonial-slide-item .preview-quote-text {
+  text-align: center;
+}
+
+.testimonial-slide-item .preview-quote-text.is-long-quote {
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 @media (max-width: 991.98px) {

@@ -13,6 +13,43 @@ import "./TestimonialSection.css";
  * 2. Remaining empty slots are filled by system ranking (golongan IV/e -> II/a, newest date),
  *    ensuring at least 1 testimonial per role (student & instructor) when available.
  */
+function QuoteText({ text }) {
+  const quoteRef = useRef(null);
+  const [isLongQuote, setIsLongQuote] = useState(false);
+
+  useEffect(() => {
+    const el = quoteRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const fontSize = parseFloat(style.fontSize) || 14;
+      const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.5;
+      const lineCount = Math.round(el.getBoundingClientRect().height / lineHeight);
+      setIsLongQuote(lineCount > 2);
+    };
+
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [text]);
+
+  return (
+    <p
+      ref={quoteRef}
+      className={`preview-quote-text fst-italic mb-0 ${isLongQuote ? "is-long-quote" : ""}`}
+      style={{ color: "#475569", fontSize: "0.85rem", lineHeight: "1.5" }}
+    >
+      {text}
+    </p>
+  );
+}
+
 function TestimonialSection() {
   const { getAvatarPreviewProps } = useAvatarPreview();
   const [testimonials, setTestimonials] = useState([]);
@@ -125,7 +162,7 @@ function TestimonialSection() {
                     border: "1px solid #e9ecef"
                   }}
                 >
-                  <div className="card-body text-center p-3">
+                  <div className="card-body testimonial-card-body text-center p-3 d-flex flex-column justify-content-center">
                     <div 
                       className="mx-auto mb-3"
                       style={{
@@ -231,7 +268,7 @@ function TestimonialSection() {
                   border: "1px solid #e9ecef"
                 }}
               >
-                <div className="card-body text-center p-3">
+                <div className="card-body testimonial-card-body text-center p-3 d-flex flex-column justify-content-center">
                   {/* Avatar with gradient ring */}
                   <div 
                     className="preview-avatar-wrap mx-auto mb-2"
@@ -298,9 +335,7 @@ function TestimonialSection() {
                   {/* Quote with opening & closing marks */}
                   <div className="preview-quote-box mb-2" style={{ position: "relative", padding: "0 0.8rem", minHeight: "52px" }}>
                     <span style={{ fontFamily: "Georgia, serif", fontSize: "1.6rem", lineHeight: "1", color: "rgba(13, 148, 136, 0.35)", fontWeight: "bold", userSelect: "none" }}>“</span>
-                    <p className="preview-quote-text fst-italic mb-0" style={{ color: "#475569", fontSize: "0.85rem", lineHeight: "1.5" }}>
-                      {testimonial.review}
-                    </p>
+                    <QuoteText text={testimonial.review} />
                     <span style={{ fontFamily: "Georgia, serif", fontSize: "1.6rem", lineHeight: "1", color: "rgba(13, 148, 136, 0.35)", fontWeight: "bold", userSelect: "none" }}>”</span>
                   </div>
                   
