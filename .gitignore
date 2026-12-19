@@ -3,6 +3,9 @@
 # Tes SCORM
 Test SCORM/
 
+# Deployment state markers
+.deploy_state/
+
 # ===================================
 # ENVIRONMENT & CONFIGURATION FILES
 # ===================================

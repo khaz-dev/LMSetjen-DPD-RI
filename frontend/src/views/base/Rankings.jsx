@@ -471,7 +471,7 @@ function Rankings() {
                           <i className="fas fa-chalkboard-user me-1"></i> Level 1
                         </span>
                         <div className="fw-bold text-dark small" style={{ fontSize: '0.75rem' }}>Widyaiswara Pratama</div>
-                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>0 – 249 Poin</small>
+                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>0 – 499 Poin</small>
                       </div>
                     </div>
                     <div className="col-6 col-md-4 col-lg">
@@ -480,7 +480,7 @@ function Rankings() {
                           <i className="fas fa-award me-1"></i> Level 2
                         </span>
                         <div className="fw-bold text-dark small" style={{ fontSize: '0.75rem' }}>Fasilitator Terampil</div>
-                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>250 – 599 Poin</small>
+                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>500 – 1.499 Poin</small>
                       </div>
                     </div>
                     <div className="col-6 col-md-4 col-lg">
@@ -489,7 +489,7 @@ function Rankings() {
                           <i className="fas fa-gem me-1"></i> Level 3
                         </span>
                         <div className="fw-bold text-dark small" style={{ fontSize: '0.75rem' }}>Mentor Teladan</div>
-                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>600 – 1.199 Poin</small>
+                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>1.500 – 2.999 Poin</small>
                       </div>
                     </div>
                     <div className="col-6 col-md-4 col-lg">
@@ -498,7 +498,7 @@ function Rankings() {
                           <i className="fas fa-medal me-1"></i> Level 4
                         </span>
                         <div className="fw-bold text-dark small" style={{ fontSize: '0.75rem' }}>Pakar Kurikulum Parlemen</div>
-                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>1.200 – 2.499 Poin</small>
+                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>3.000 – 5.499 Poin</small>
                       </div>
                     </div>
                     <div className="col-12 col-md-4 col-lg">
@@ -507,7 +507,7 @@ function Rankings() {
                           <i className="fas fa-crown me-1"></i> Level 5
                         </span>
                         <div className="fw-bold text-dark small" style={{ fontSize: '0.75rem' }}>Maestro Widyaiswara DPD RI</div>
-                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>2.500+ Poin</small>
+                        <small className="text-muted" style={{ fontSize: '0.68rem' }}>5.500+ Poin</small>
                       </div>
                     </div>
                   </div>

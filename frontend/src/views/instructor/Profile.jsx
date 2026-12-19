@@ -323,12 +323,10 @@ function Profile() {
         const studentsCount = Number(teacherStats?.total_students || 0);
         const rating = parseFloat(teacherStats?.total_rating || "5.0") || 5.0;
 
-        // Hitung Instructor Points (IP / Poin Pengajar)
-        // Formula: Kursus Aktif (150 IP) + Peserta Terbimbing (15 IP) + Bonus Rating Kepuasan
-        let points = (coursesCount * 150) + (studentsCount * 15);
-        if (coursesCount > 0) {
-            points += Math.round(rating * 20);
-        }
+        // Gunakan poin resmi dari backend jika tersedia; jika belum, estimasi anti-farming per kursus
+        let points = teacherStats?.lifetime_points != null
+            ? Number(teacherStats.lifetime_points)
+            : (coursesCount * 200) + (coursesCount > 0 && rating >= 4 ? Math.round(rating * 10) : 0);
 
         // 5 Tingkat Jenjang Reputasi Pengajar Setjen DPD RI
         let level = 1;
@@ -336,57 +334,57 @@ function Profile() {
         let level_icon = "fas fa-chalkboard-user";
         let level_color = "#0ea5e9";
         let min_xp = 0;
-        let next_level_xp = 250;
+        let next_level_xp = 500;
         let next_level_name = "Fasilitator Terampil";
         let xp_progress_pct = 0;
-        let remaining_xp = 250;
+        let remaining_xp = 500;
 
-        if (points < 250) {
+        if (points < 500) {
             level = 1;
             level_name = "Widyaiswara Pratama";
             level_icon = "fas fa-chalkboard-user";
             level_color = "#0ea5e9";
             min_xp = 0;
-            next_level_xp = 250;
+            next_level_xp = 500;
             next_level_name = "Fasilitator Terampil";
-            xp_progress_pct = Math.min(100, Math.round((points / 250) * 100));
-            remaining_xp = Math.max(0, 250 - points);
-        } else if (points < 600) {
+            xp_progress_pct = Math.min(100, Math.round((points / 500) * 100));
+            remaining_xp = Math.max(0, 500 - points);
+        } else if (points < 1500) {
             level = 2;
             level_name = "Fasilitator Terampil";
             level_icon = "fas fa-award";
             level_color = "#10b981";
-            min_xp = 250;
-            next_level_xp = 600;
+            min_xp = 500;
+            next_level_xp = 1500;
             next_level_name = "Mentor Teladan";
-            xp_progress_pct = Math.min(100, Math.round(((points - 250) / 350) * 100));
-            remaining_xp = Math.max(0, 600 - points);
-        } else if (points < 1200) {
+            xp_progress_pct = Math.min(100, Math.round(((points - 500) / 1000) * 100));
+            remaining_xp = Math.max(0, 1500 - points);
+        } else if (points < 3000) {
             level = 3;
             level_name = "Mentor Teladan";
             level_icon = "fas fa-gem";
             level_color = "#6366f1";
-            min_xp = 600;
-            next_level_xp = 1200;
+            min_xp = 1500;
+            next_level_xp = 3000;
             next_level_name = "Pakar Kurikulum Parlemen";
-            xp_progress_pct = Math.min(100, Math.round(((points - 600) / 600) * 100));
-            remaining_xp = Math.max(0, 1200 - points);
-        } else if (points < 2500) {
+            xp_progress_pct = Math.min(100, Math.round(((points - 1500) / 1500) * 100));
+            remaining_xp = Math.max(0, 3000 - points);
+        } else if (points < 5500) {
             level = 4;
             level_name = "Pakar Kurikulum Parlemen";
             level_icon = "fas fa-medal";
             level_color = "#8b5cf6";
-            min_xp = 1200;
-            next_level_xp = 2500;
+            min_xp = 3000;
+            next_level_xp = 5500;
             next_level_name = "Maestro Widyaiswara DPD RI";
-            xp_progress_pct = Math.min(100, Math.round(((points - 1200) / 1300) * 100));
-            remaining_xp = Math.max(0, 2500 - points);
+            xp_progress_pct = Math.min(100, Math.round(((points - 3000) / 2500) * 100));
+            remaining_xp = Math.max(0, 5500 - points);
         } else {
             level = 5;
             level_name = "Maestro Widyaiswara DPD RI";
             level_icon = "fas fa-crown";
             level_color = "#f59e0b";
-            min_xp = 2500;
+            min_xp = 5500;
             next_level_xp = points;
             next_level_name = "Puncak Reputasi Pengajar";
             xp_progress_pct = 100;
@@ -2350,9 +2348,9 @@ function Profile() {
                                                     level_icon: "fas fa-chalkboard-user",
                                                     level_color: "#0ea5e9",
                                                     points: 0,
-                                                    next_level_xp: 250,
+                                                    next_level_xp: 500,
                                                     next_level_name: "Fasilitator Terampil",
-                                                    remaining_xp: 250,
+                                                    remaining_xp: 500,
                                                     xp_progress_pct: 0,
                                                     unlocked_count: 1,
                                                     total_badges: 8,

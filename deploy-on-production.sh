@@ -55,12 +55,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE=""
 VERBOSE="${VERBOSE:-false}"
+FORCE_RECALCULATE_RANKINGS="${FORCE_RECALCULATE_RANKINGS:-false}"
 
 # Project configuration
 PROJECT_PATH="${SCRIPT_DIR}"
 DOCKER_COMPOSE_FILE="${PROJECT_PATH}/docker-compose.yml"
 ENV_FILE="${PROJECT_PATH}/.env"
 BACKUP_DIR="${PROJECT_PATH}/backups"
+DEPLOY_STATE_DIR="${PROJECT_PATH}/.deploy_state"
+RANKING_RULES_VERSION="instructor-v2-20261219"
+RANKING_MARKER_FILE="${DEPLOY_STATE_DIR}/ranking_rules_version"
 
 # Backup paths
 BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -130,6 +134,7 @@ show_help() {
     echo ""
     echo "OPTIONS:"
     echo "  --mode <mode>             Deployment mode (required)"
+    echo "  --recalculate-rankings    Force full ranking & points recalculation"
     echo "  --verbose                 Show detailed output"
     echo "  --help                    Show this help message"
     echo ""
@@ -286,6 +291,29 @@ verify_runtime_health() {
     print_success "Backend runtime and CORS verification passed"
 }
 
+recalculate_rankings() {
+    local current_marker=""
+    if [ -f "$RANKING_MARKER_FILE" ]; then
+        current_marker="$(tr -d '\r\n[:space:]' < "$RANKING_MARKER_FILE" 2>/dev/null || true)"
+    fi
+
+    if [ "$FORCE_RECALCULATE_RANKINGS" != "true" ] && [ "$current_marker" = "$RANKING_RULES_VERSION" ]; then
+        print_success "Rankings already reconciled for ${RANKING_RULES_VERSION}; skipping (use --recalculate-rankings to force)"
+        return 0
+    fi
+
+    print_step "Recalculating student & instructor rankings (${RANKING_RULES_VERSION})"
+
+    if run_compose exec -T backend python manage.py update_rankings --recalculate --verbose; then
+        mkdir -p "$DEPLOY_STATE_DIR"
+        printf '%s\n' "$RANKING_RULES_VERSION" > "$RANKING_MARKER_FILE"
+        print_success "Rankings recalculated and marked complete (${RANKING_RULES_VERSION})"
+    else
+        print_error "Ranking recalculation failed (marker not written; will retry on next deploy)"
+        return 1
+    fi
+}
+
 clear_stale_application_cache() {
     print_step "Clearing stale Redis application & course caches (preserving sessions)"
 
@@ -388,6 +416,10 @@ parse_arguments() {
                 ;;
             --verbose)
                 VERBOSE="true"
+                shift
+                ;;
+            --recalculate-rankings)
+                FORCE_RECALCULATE_RANKINGS="true"
                 shift
                 ;;
             --help)
@@ -587,6 +619,7 @@ deploy_full_clean_build() {
     
     print_verbose "Stopping containers..."
     run_compose down -v 2>/dev/null || true
+    rm -f "$RANKING_MARKER_FILE"
     
     print_verbose "Pulling latest code..."
     pull_latest_code
@@ -759,6 +792,7 @@ main() {
     esac
 
     verify_runtime_health || exit 1
+    recalculate_rankings || exit 1
     clear_stale_application_cache
     setup_public_stats_cache_and_cron
     
