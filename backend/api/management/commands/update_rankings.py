@@ -230,44 +230,15 @@ class Command(BaseCommand):
         
         self.stdout.write(f'  ✅ Processed {review_count} course ratings')
         
-        # Reset all InstructorPoints to zero
-        models.InstructorPoints.objects.all().update(
-            lifetime_points=0,
-            yearly_points=0,
-            monthly_points=0,
-            yearly_year=current_year,
-            monthly_year=current_year,
-            monthly_month=current_month
-        )
-        
-        # Recalculate from published courses
-        self.stdout.write('  Processing published courses...')
-        published_courses = models.Course.objects.filter(
-            is_published_version=True
-        ).select_related('teacher', 'teacher__user')
-        
-        for course in published_courses:
-            if course.teacher and course.teacher.user:
-                models.InstructorPoints.add_points(
-                    course.teacher.user, 100, 'course_published',
-                    course_id=course.id,
-                    description=f"Published course: {course.title}"
-                )
-        
-        # Recalculate from student enrollments
-        self.stdout.write('  Processing student enrollments...')
-        enrollments = models.EnrolledCourse.objects.select_related(
-            'course', 'course__teacher', 'course__teacher__user'
-        )
-        
-        for enrollment in enrollments:
-            if enrollment.course.teacher and enrollment.course.teacher.user:
-                models.InstructorPoints.add_points(
-                    enrollment.course.teacher.user, 10, 'student_enrollment',
-                    course_id=enrollment.course.id,
-                    description=f"Student enrolled in: {enrollment.course.title}"
-                )
-        
+        # Recalculate InstructorPoints via authoritative reconcile_points
+        self.stdout.write('  Reconciling instructor points...')
+        teachers = models.Teacher.objects.select_related('user').filter(user__isnull=False)
+        reconciled_instructors = 0
+        for teacher in teachers:
+            models.InstructorPoints.reconcile_points(teacher.user)
+            reconciled_instructors += 1
+
+        self.stdout.write(f'  ✅ Reconciled {reconciled_instructors} instructors')
         self.stdout.write('  ✅ Ranking recalculation complete')
     
     def get_ranking_stats(self):

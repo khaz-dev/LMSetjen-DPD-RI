@@ -189,7 +189,25 @@ def log_quiz_activity(sender, instance, created, **kwargs):
 @receiver(post_save, sender=api_models.Certificate)
 def log_certificate_earned(sender, instance, created, **kwargs):
     """Log when student earns a certificate and synchronize points"""
-    if not created or not instance.is_valid:
+    if not created:
+        if not instance.is_valid:
+            if instance.user:
+                api_models.StudentPoints.reconcile_points(instance.user)
+            if instance.course and instance.course.teacher and instance.course.teacher.user:
+                api_models.InstructorPoints.reconcile_points(instance.course.teacher.user)
+        elif instance.course and instance.course.teacher and instance.course.teacher.user and instance.user:
+            teacher_user = instance.course.teacher.user
+            if instance.user != teacher_user and not api_models.PointsAuditLog.objects.filter(
+                user=teacher_user,
+                points_type='instructor',
+                activity_type='student_completion',
+                course_id=instance.course.id,
+                description__icontains=f"(User #{instance.user.id})"
+            ).exists():
+                api_models.InstructorPoints.reconcile_points(teacher_user)
+            api_models.StudentPoints.reconcile_points(instance.user)
+        return
+    if not instance.is_valid:
         return
     
     try:
@@ -223,7 +241,7 @@ def log_certificate_earned(sender, instance, created, **kwargs):
         if instance.user:
             api_models.StudentPoints.reconcile_points(instance.user)
 
-        # ✨ PHASE 10+: Award +20 points to the course instructor when a student graduates & earns certificate
+        # ✨ PHASE 10+: Award tiered & capped points to the course instructor when a student graduates
         if instance.course and instance.course.teacher and instance.course.teacher.user:
             teacher_user = instance.course.teacher.user
             # Avoid self-completion farming if instructor tests their own course
@@ -233,41 +251,58 @@ def log_certificate_earned(sender, instance, created, **kwargs):
                     points_type='instructor',
                     activity_type='student_completion',
                     course_id=instance.course.id,
-                    description__icontains=f"User #{instance.user.id}"
+                    description__icontains=f"(User #{instance.user.id})"
                 ).exists()
                 if not already_rewarded:
-                    inst_pts, _ = api_models.InstructorPoints.objects.get_or_create(
-                        user=teacher_user,
-                        defaults={'teacher': instance.course.teacher}
-                    )
-                    std_name = instance.user.full_name or instance.user.username or f"User #{instance.user.id}"
-                    inst_pts.add_points(
-                        teacher_user,
-                        20,
-                        'student_completion',
-                        course_id=instance.course.id,
-                        description=f"Peserta {std_name} (User #{instance.user.id}) menyelesaikan kursus: {c_title}"
-                    )
-                    api_models.InstructorPoints.reconcile_points(teacher_user)
-
-                    # Log into ActivityLog for instructor teaching reward feed
-                    api_models.ActivityLog.objects.create(
-                        user=teacher_user,
-                        activity_type='points_earned',
-                        role_at_time='instructor',
+                    grad_count = api_models.Certificate.objects.filter(
                         course=instance.course,
-                        title=f"Insentif Kelulusan: {std_name}",
-                        description=f"Peserta {std_name} berhasil menyelesaikan kursus '{c_title}' (+20 Poin)",
-                        points_awarded=20,
-                        success=True,
-                        metadata={
-                            'student_id': instance.user.id if instance.user else None,
-                            'student_name': std_name,
-                            'course_id': instance.course.id,
-                            'certificate_id': instance.id,
-                            'reward_type': 'student_completion'
-                        }
+                        is_valid=True
+                    ).exclude(user=teacher_user).values('user_id').distinct().count()
+                    existing_course_comp_pts = sum(
+                        l.points_awarded for l in api_models.PointsAuditLog.objects.filter(
+                            user=teacher_user,
+                            points_type='instructor',
+                            activity_type='student_completion',
+                            course_id=instance.course.id
+                        )
                     )
+                    pts_to_award = api_models.InstructorPoints.get_completion_points_for_rank(grad_count)
+                    remaining_cap = max(0, api_models.InstructorPoints.COMPLETION_COURSE_CAP - existing_course_comp_pts)
+                    pts_to_award = min(pts_to_award, remaining_cap)
+
+                    if pts_to_award > 0:
+                        inst_pts, _ = api_models.InstructorPoints.objects.get_or_create(
+                            user=teacher_user,
+                            defaults={'teacher': instance.course.teacher}
+                        )
+                        std_name = instance.user.full_name or instance.user.username or f"User #{instance.user.id}"
+                        inst_pts.add_points(
+                            teacher_user,
+                            pts_to_award,
+                            'student_completion',
+                            course_id=instance.course.id,
+                            description=f"Peserta {std_name} (User #{instance.user.id}) menyelesaikan kursus: {c_title}"
+                        )
+                        api_models.InstructorPoints.reconcile_points(teacher_user)
+
+                        # Log into ActivityLog for instructor teaching reward feed
+                        api_models.ActivityLog.objects.create(
+                            user=teacher_user,
+                            activity_type='points_earned',
+                            role_at_time='instructor',
+                            course=instance.course,
+                            title=f"Insentif Kelulusan: {std_name}",
+                            description=f"Peserta {std_name} berhasil menyelesaikan kursus '{c_title}' (+{pts_to_award} Poin)",
+                            points_awarded=pts_to_award,
+                            success=True,
+                            metadata={
+                                'student_id': instance.user.id if instance.user else None,
+                                'student_name': std_name,
+                                'course_id': instance.course.id,
+                                'certificate_id': instance.id,
+                                'reward_type': 'student_completion'
+                            }
+                        )
     except Exception as e:
         import logging
         logger = logging.getLogger(__name__)
@@ -396,16 +431,24 @@ def award_points_on_course_rating(sender, instance, created, **kwargs):
     ✨ PHASE 10.5: Only award points ONCE via _points_awarded flag
     """
     try:
-        # Only process active (approved) reviews
-        if not instance.active or not instance.user:
+        if not instance.user:
             return
-        
-        # Check if points already awarded to prevent duplicates
-        if api_models.PointsAuditLog.objects.filter(review_id=instance.id).exists():
+
+        # If review is deactivated (active=False), revoke any existing points via reconciliation
+        if not instance.active:
+            if api_models.PointsAuditLog.objects.filter(review_id=instance.id).exists():
+                if instance.role == 'student':
+                    api_models.StudentPoints.reconcile_points(instance.user)
+                if instance.course and instance.course.teacher and instance.course.teacher.user:
+                    api_models.InstructorPoints.reconcile_points(instance.course.teacher.user)
+                elif instance.role == 'instructor' and not instance.course:
+                    api_models.InstructorPoints.reconcile_points(instance.user)
             return
-        
-        # Only award student points if reviewing as student
-        if instance.role == 'student':
+
+        # Only award student points if reviewing as student (and not already awarded)
+        if instance.role == 'student' and not api_models.PointsAuditLog.objects.filter(
+            review_id=instance.id, points_type='student'
+        ).exists():
             student_points, _ = api_models.StudentPoints.objects.get_or_create(
                 user=instance.user
             )
@@ -422,35 +465,66 @@ def award_points_on_course_rating(sender, instance, created, **kwargs):
             )
             api_models.StudentPoints.reconcile_points(instance.user)
         
-        # Award instructor points only if course exists
+        # Award or update instructor points if course exists
         if instance.course and instance.course.teacher and instance.course.teacher.user:
-            rating_points = min(int(instance.rating) * 10, 50)
-            
-            instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
-                user=instance.course.teacher.user,
-                defaults={'teacher': instance.course.teacher}
-            )
-            instructor_points.add_points(
-                instance.course.teacher.user, 
-                rating_points,
-                'student_rating',
-                review_id=instance.id,
-                course_id=instance.course.id,
-                description=f"Received {instance.rating}★ rating ({rating_points}pts) from {instance.user.full_name if instance.user else 'Learner'} on: {instance.course.title}"
-            )
+            teacher_user = instance.course.teacher.user
+            if instance.user != teacher_user:
+                has_inst_log = api_models.PointsAuditLog.objects.filter(
+                    review_id=instance.id,
+                    points_type='instructor'
+                ).exists()
+                if has_inst_log:
+                    # Rating may have been edited (e.g. 5★ -> 2★ or 4★ -> 5★)
+                    api_models.InstructorPoints.reconcile_points(teacher_user)
+                elif int(instance.rating or 0) >= 4:
+                    pos_count = api_models.Review.objects.filter(
+                        course=instance.course,
+                        active=True,
+                        role='student',
+                        rating__gte=4
+                    ).exclude(user=teacher_user).count()
+                    existing_course_rating_pts = sum(
+                        l.points_awarded for l in api_models.PointsAuditLog.objects.filter(
+                            user=teacher_user,
+                            points_type='instructor',
+                            activity_type='student_rating',
+                            course_id=instance.course.id
+                        )
+                    )
+                    rating_points = api_models.InstructorPoints.get_rating_points_for_rank(instance.rating, pos_count)
+                    remaining_cap = max(0, api_models.InstructorPoints.RATING_COURSE_CAP - existing_course_rating_pts)
+                    rating_points = min(rating_points, remaining_cap)
+
+                    if rating_points > 0:
+                        instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
+                            user=teacher_user,
+                            defaults={'teacher': instance.course.teacher}
+                        )
+                        instructor_points.add_points(
+                            teacher_user,
+                            rating_points,
+                            'student_rating',
+                            review_id=instance.id,
+                            course_id=instance.course.id,
+                            description=f"Received {instance.rating}★ rating ({rating_points}pts) from {instance.user.full_name if instance.user else 'Learner'} on: {instance.course.title}"
+                        )
+                        api_models.InstructorPoints.reconcile_points(teacher_user)
         elif instance.role == 'instructor' and not instance.course and instance.user:
-            # Award points to instructor for contributing a platform testimonial (+20 points)
-            instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
-                user=instance.user
-            )
-            instructor_points.add_points(
-                instance.user,
-                20,
-                'platform_testimonial',
-                review_id=instance.id,
-                description=f"Testimoni Platform sebagai Instruktur ({instance.rating}★)"
-            )
-            api_models.InstructorPoints.reconcile_points(instance.user)
+            if not api_models.PointsAuditLog.objects.filter(
+                review_id=instance.id, points_type='instructor'
+            ).exists():
+                # Award points to instructor for contributing a platform testimonial (+20 points)
+                instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
+                    user=instance.user
+                )
+                instructor_points.add_points(
+                    instance.user,
+                    api_models.InstructorPoints.TESTIMONIAL_POINTS,
+                    'platform_testimonial',
+                    review_id=instance.id,
+                    description=f"Testimoni Platform sebagai Instruktur ({instance.rating}★)"
+                )
+                api_models.InstructorPoints.reconcile_points(instance.user)
         
     except Exception as e:
         import logging
@@ -469,12 +543,14 @@ def award_points_on_course_publishing(sender, instance, created, **kwargs):
     awarding points for draft versions.
     """
     try:
-        # Only process if course is a published version
-        if not instance.is_published_version:
-            return
-        
-        # Only process if course has Published status
-        if instance.platform_status != 'Published':
+        if not instance.is_published_version or instance.platform_status != 'Published':
+            if instance.teacher and instance.teacher.user and api_models.PointsAuditLog.objects.filter(
+                user=instance.teacher.user,
+                points_type='instructor',
+                activity_type='course_published',
+                course_id=instance.id
+            ).exists():
+                api_models.InstructorPoints.reconcile_points(instance.teacher.user)
             return
         
         # Check if we've already awarded points for this publication
@@ -500,11 +576,11 @@ def award_points_on_course_publishing(sender, instance, created, **kwargs):
             teacher=instance.teacher
         )
         
-        # Award 100 points for publishing a new course
+        # Award 200 points for publishing a new course
         # ✨ PHASE 10.4: Include audit information
         instructor_points.add_points(
             instance.teacher.user, 
-            100, 
+            api_models.InstructorPoints.COURSE_PUBLISHED_POINTS, 
             'course_published',
             course_id=instance.id,
             description=f"Publikasi Kursus: {instance.title}"
@@ -531,42 +607,49 @@ def award_points_on_student_enrollment(sender, instance, created, **kwargs):
         if not created:
             return
         
-        # Get the course teacher and award points
-        if instance.course and instance.course.teacher:
-            instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
-                user=instance.course.teacher.user,
-                teacher=instance.course.teacher
-            )
-            
-            # Award 10 points per student enrollment
-            # ✨ PHASE 10.4: Include audit information
-            std_name = instance.user.full_name if instance.user else 'Peserta Baru'
-            instructor_points.add_points(
-                instance.course.teacher.user, 
-                10, 
-                'student_enrollment',
-                course_id=instance.course.id,
-                description=f"Student {std_name} enrolled in: {instance.course.title}"
-            )
+        # Get the course teacher and award milestone points only (anti-farming)
+        if instance.course and instance.course.teacher and instance.course.teacher.user:
+            teacher_user = instance.course.teacher.user
+            enroll_count = api_models.EnrolledCourse.objects.filter(course=instance.course).count()
 
-            # Log into ActivityLog for instructor teaching reward feed
-            api_models.ActivityLog.objects.create(
-                user=instance.course.teacher.user,
-                activity_type='points_earned',
-                role_at_time='instructor',
-                course=instance.course,
-                title=f"Insentif Pendaftaran: {std_name}",
-                description=f"Peserta {std_name} terdaftar pada kursus '{instance.course.title}' (+10 Poin)",
-                points_awarded=10,
-                success=True,
-                metadata={
-                    'enrollment_id': instance.id,
-                    'student_id': instance.user.id if instance.user else None,
-                    'student_name': std_name,
-                    'course_id': instance.course.id,
-                    'reward_type': 'student_enrollment'
-                }
-            )
+            for threshold, m_pts in api_models.InstructorPoints.ENROLLMENT_MILESTONES:
+                if enroll_count >= threshold:
+                    prefix = f"Milestone {threshold} peserta"
+                    already_awarded = api_models.PointsAuditLog.objects.filter(
+                        user=teacher_user,
+                        points_type='instructor',
+                        activity_type='student_enrollment',
+                        course_id=instance.course.id,
+                        description__startswith=prefix
+                    ).exists()
+                    if not already_awarded:
+                        instructor_points, _ = api_models.InstructorPoints.objects.get_or_create(
+                            user=teacher_user,
+                            defaults={'teacher': instance.course.teacher}
+                        )
+                        instructor_points.add_points(
+                            teacher_user,
+                            m_pts,
+                            'student_enrollment',
+                            course_id=instance.course.id,
+                            description=f"Milestone {threshold} peserta pada kursus: {instance.course.title}"
+                        )
+                        api_models.InstructorPoints.reconcile_points(teacher_user)
+                        api_models.ActivityLog.objects.create(
+                            user=teacher_user,
+                            activity_type='points_earned',
+                            role_at_time='instructor',
+                            course=instance.course,
+                            title=f"Milestone {threshold} Peserta: {instance.course.title[:40]}",
+                            description=f"Kursus '{instance.course.title}' mencapai {threshold} peserta terdaftar (+{m_pts} Poin)",
+                            points_awarded=m_pts,
+                            success=True,
+                            metadata={
+                                'milestone': threshold,
+                                'course_id': instance.course.id,
+                                'reward_type': 'student_enrollment'
+                            }
+                        )
         
     except Exception as e:
         import logging
@@ -717,9 +800,12 @@ def log_instructor_course_activities(sender, instance, created, **kwargs):
 def log_instructor_course_deletion(sender, instance, **kwargs):
     """Log when a course is deleted"""
     try:
-        if not instance.teacher or not instance.teacher.user or instance.is_published_version:
+        if not instance.teacher or not instance.teacher.user:
             return
         instructor = instance.teacher.user
+        if instance.is_published_version:
+            api_models.InstructorPoints.reconcile_points(instructor)
+            return
         api_models.ActivityLog.objects.create(
             user=instructor,
             activity_type='course_deleted',
@@ -1023,6 +1109,19 @@ def log_student_unenrolled(sender, instance, **kwargs):
                 'course_title': course.title
             }
         )
+
+        # Revoke milestone points if enrollment count dropped below any awarded threshold
+        current_enroll_count = api_models.EnrolledCourse.objects.filter(course=course).count()
+        for threshold, _m_pts in api_models.InstructorPoints.ENROLLMENT_MILESTONES:
+            if current_enroll_count < threshold and api_models.PointsAuditLog.objects.filter(
+                user=instructor,
+                points_type='instructor',
+                activity_type='student_enrollment',
+                course_id=course.id,
+                description__startswith=f"Milestone {threshold} peserta"
+            ).exists():
+                api_models.InstructorPoints.reconcile_points(instructor)
+                break
     except Exception as e:
         import logging
         logger = logging.getLogger(__name__)
@@ -1250,18 +1349,11 @@ def log_review_deletion(sender, instance, **kwargs):
         if role == 'student' or not hasattr(user, 'teacher'):
             api_models.StudentPoints.reconcile_points(user)
             
-        # Rekonsiliasi poin instruktur jika ulasan kursus dihapus
+        # Rekonsiliasi poin instruktur (ulasan kursus atau testimoni platform)
         if instance.course and instance.course.teacher and instance.course.teacher.user:
-            t_user = instance.course.teacher.user
-            inst_pts = api_models.InstructorPoints.objects.filter(user=t_user).first()
-            if inst_pts:
-                from django.utils import timezone
-                now = timezone.now()
-                inst_logs = api_models.PointsAuditLog.objects.filter(user=t_user, points_type='instructor')
-                inst_pts.lifetime_points = sum(l.points_awarded for l in inst_logs)
-                inst_pts.yearly_points = sum(l.points_awarded for l in inst_logs.filter(awarded_at__year=now.year))
-                inst_pts.monthly_points = sum(l.points_awarded for l in inst_logs.filter(awarded_at__year=now.year, awarded_at__month=now.month))
-                inst_pts.save()
+            api_models.InstructorPoints.reconcile_points(instance.course.teacher.user)
+        elif role == 'instructor' and not instance.course and user:
+            api_models.InstructorPoints.reconcile_points(user)
     except Exception as e:
         import logging
         logging.getLogger(__name__).error(f"Error logging review deletion: {str(e)}")
@@ -1320,7 +1412,7 @@ def handle_certificate_deletion(sender, instance, **kwargs):
                     points_type='instructor',
                     activity_type='student_completion',
                     course_id=instance.course_id,
-                    description__icontains=f"User #{instance.user.id}"
+                    description__icontains=f"(User #{instance.user.id})"
                 ).delete()
                 api_models.InstructorPoints.reconcile_points(t_user)
     except Exception as e:

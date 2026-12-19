@@ -6217,14 +6217,305 @@ class InstructorPoints(models.Model):
         
         return obj
     
+    COURSE_PUBLISHED_POINTS = 200
+    ENROLLMENT_MILESTONES = [
+        (25, 25),
+        (50, 25),
+        (100, 30),
+        (250, 40),
+    ]
+    COMPLETION_COURSE_CAP = 250
+    RATING_COURSE_CAP = 150
+    EXAM_VERIF_POINTS = 3
+    EXAM_VERIF_COURSE_CAP = 90
+    QA_ANSWER_POINTS = 5
+    QA_DAILY_CAP = 30
+    TESTIMONIAL_POINTS = 20
+
+    @staticmethod
+    def get_completion_points_for_rank(rank_1_based):
+        """Tiered per-graduate points per course (anti-farming)."""
+        if rank_1_based <= 0:
+            return 0
+        if rank_1_based <= 25:
+            return 5
+        if rank_1_based <= 50:
+            return 3
+        if rank_1_based <= 100:
+            return 1
+        return 0
+
+    @staticmethod
+    def get_rating_points_for_rank(rating, rank_1_based):
+        """Tiered positive-rating points per course (only >= 4 stars)."""
+        r = int(rating or 0)
+        if r < 4 or rank_1_based <= 0:
+            return 0
+        if rank_1_based <= 15:
+            return 10 if r >= 5 else 5
+        if rank_1_based <= 30:
+            return 3 if r >= 5 else 2
+        return 0
+
     @classmethod
     def reconcile_points(cls, user):
         """
-        Recalculate and synchronize InstructorPoints for a user based on valid PointsAuditLog records.
+        Recalculate and synchronize InstructorPoints and PointsAuditLog for a user
+        against source-of-truth models with anti-farming milestones and per-course caps.
         """
+        from collections import defaultdict
         now = timezone.now()
         obj, _ = cls.objects.get_or_create(user=user)
-        
+
+        # 1. Published Courses (+200 pt per published course)
+        published_courses = list(Course.objects.filter(
+            teacher__user=user,
+            is_published_version=True,
+            platform_status='Published'
+        ))
+        published_course_ids = {c.id for c in published_courses}
+
+        for course in published_courses:
+            cp_logs = PointsAuditLog.objects.filter(
+                user=user,
+                points_type='instructor',
+                activity_type='course_published',
+                course_id=course.id
+            ).order_by('awarded_at', 'id')
+            if cp_logs.exists():
+                primary = cp_logs.first()
+                if primary.points_awarded != cls.COURSE_PUBLISHED_POINTS:
+                    primary.points_awarded = cls.COURSE_PUBLISHED_POINTS
+                    primary.save(update_fields=['points_awarded'])
+                for dup in cp_logs[1:]:
+                    dup.delete()
+            else:
+                PointsAuditLog.objects.create(
+                    user=user,
+                    points_type='instructor',
+                    activity_type='course_published',
+                    points_awarded=cls.COURSE_PUBLISHED_POINTS,
+                    course_id=course.id,
+                    description=f"Publikasi Kursus: {course.title}"
+                )
+
+        # Remove course_published logs for unpublished/deleted courses
+        PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='course_published'
+        ).exclude(course_id__in=published_course_ids).delete()
+
+        # 2. Enrollment Milestones per course (replaces legacy +10/student)
+        # Clean up legacy per-student enrollment logs that are not milestone-based
+        PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='student_enrollment'
+        ).exclude(description__startswith='Milestone ').delete()
+
+        for course in published_courses:
+            enroll_count = EnrolledCourse.objects.filter(course=course).count()
+            for threshold, m_pts in cls.ENROLLMENT_MILESTONES:
+                prefix = f"Milestone {threshold} peserta"
+                m_logs = PointsAuditLog.objects.filter(
+                    user=user,
+                    points_type='instructor',
+                    activity_type='student_enrollment',
+                    course_id=course.id,
+                    description__startswith=prefix
+                ).order_by('awarded_at', 'id')
+                if enroll_count >= threshold:
+                    if m_logs.exists():
+                        primary = m_logs.first()
+                        if primary.points_awarded != m_pts:
+                            primary.points_awarded = m_pts
+                            primary.save(update_fields=['points_awarded'])
+                        for dup in m_logs[1:]:
+                            dup.delete()
+                    else:
+                        PointsAuditLog.objects.create(
+                            user=user,
+                            points_type='instructor',
+                            activity_type='student_enrollment',
+                            points_awarded=m_pts,
+                            course_id=course.id,
+                            description=f"Milestone {threshold} peserta pada kursus: {course.title}"
+                        )
+                else:
+                    m_logs.delete()
+
+        PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='student_enrollment'
+        ).exclude(course_id__in=published_course_ids).delete()
+
+        # 3. Student Completions (tiered + capped per course at COMPLETION_COURSE_CAP)
+        valid_certs = Certificate.objects.filter(
+            course__teacher__user=user,
+            is_valid=True
+        ).exclude(user=user).select_related('course', 'user').order_by('id')
+
+        certs_by_course = defaultdict(list)
+        seen_cert_pairs = set()
+        for cert in valid_certs:
+            if not cert.course_id or not cert.user_id:
+                continue
+            pair = (cert.course_id, cert.user_id)
+            if pair in seen_cert_pairs:
+                continue
+            seen_cert_pairs.add(pair)
+            certs_by_course[cert.course_id].append(cert)
+
+        expected_completion_tokens = {}
+        for cid, cert_list in certs_by_course.items():
+            course_pts_acc = 0
+            for idx, cert in enumerate(cert_list, start=1):
+                pts = cls.get_completion_points_for_rank(idx)
+                if course_pts_acc + pts > cls.COMPLETION_COURSE_CAP:
+                    pts = max(0, cls.COMPLETION_COURSE_CAP - course_pts_acc)
+                if pts > 0:
+                    course_pts_acc += pts
+                    expected_completion_tokens[(cid, cert.user_id)] = (pts, cert)
+
+        existing_comp_logs = PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='student_completion'
+        ).order_by('awarded_at', 'id')
+
+        matched_comp_keys = set()
+        for log in existing_comp_logs:
+            matched_key = None
+            for (cid, uid), (pts, _cert) in expected_completion_tokens.items():
+                if log.course_id == cid and f"(User #{uid})" in (log.description or '') and (cid, uid) not in matched_comp_keys:
+                    matched_key = (cid, uid)
+                    if log.points_awarded != pts:
+                        log.points_awarded = pts
+                        log.save(update_fields=['points_awarded'])
+                    matched_comp_keys.add(matched_key)
+                    break
+            if matched_key is None:
+                log.delete()
+
+        for (cid, uid), (pts, cert) in expected_completion_tokens.items():
+            if (cid, uid) not in matched_comp_keys:
+                std_name = cert.user.full_name or cert.user.username or f"User #{uid}"
+                c_title = cert.course.title if cert.course else f"Kursus #{cid}"
+                PointsAuditLog.objects.create(
+                    user=user,
+                    points_type='instructor',
+                    activity_type='student_completion',
+                    points_awarded=pts,
+                    course_id=cid,
+                    description=f"Peserta {std_name} (User #{uid}) menyelesaikan kursus: {c_title}"
+                )
+
+        # 4. Student Ratings (tiered >= 4★ + capped per course at RATING_COURSE_CAP)
+        active_reviews = Review.objects.filter(
+            course__teacher__user=user,
+            active=True,
+            course__isnull=False
+        ).exclude(user=user).select_related('course', 'user').order_by('id')
+
+        pos_reviews_by_course = defaultdict(list)
+        for rev in active_reviews:
+            if getattr(rev, 'role', 'student') == 'student' and int(rev.rating or 0) >= 4:
+                pos_reviews_by_course[rev.course_id].append(rev)
+
+        expected_ratings = {}
+        for cid, rev_list in pos_reviews_by_course.items():
+            course_pts_acc = 0
+            for idx, rev in enumerate(rev_list, start=1):
+                pts = cls.get_rating_points_for_rank(rev.rating, idx)
+                if course_pts_acc + pts > cls.RATING_COURSE_CAP:
+                    pts = max(0, cls.RATING_COURSE_CAP - course_pts_acc)
+                if pts > 0:
+                    course_pts_acc += pts
+                    expected_ratings[rev.id] = (pts, rev)
+
+        existing_rating_logs = PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='student_rating'
+        ).order_by('awarded_at', 'id')
+
+        matched_review_ids = set()
+        for log in existing_rating_logs:
+            if log.review_id in expected_ratings and log.review_id not in matched_review_ids:
+                pts, _rev = expected_ratings[log.review_id]
+                if log.points_awarded != pts:
+                    log.points_awarded = pts
+                    log.save(update_fields=['points_awarded'])
+                matched_review_ids.add(log.review_id)
+            else:
+                log.delete()
+
+        for rev_id, (pts, rev) in expected_ratings.items():
+            if rev_id not in matched_review_ids:
+                rater_name = rev.user.full_name if rev.user else 'Learner'
+                c_title = rev.course.title if rev.course else f"Kursus #{rev.course_id}"
+                PointsAuditLog.objects.create(
+                    user=user,
+                    points_type='instructor',
+                    activity_type='student_rating',
+                    points_awarded=pts,
+                    review_id=rev.id,
+                    course_id=rev.course_id,
+                    description=f"Received {rev.rating}★ rating ({pts}pts) from {rater_name} on: {c_title}"
+                )
+
+        # 5. Exam Verifications (+3 pt each, capped at EXAM_VERIF_COURSE_CAP per course)
+        verif_logs = PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='exam_verification'
+        ).order_by('awarded_at', 'id')
+        verif_acc_by_course = defaultdict(int)
+        for log in verif_logs:
+            cid = log.course_id or 0
+            if verif_acc_by_course[cid] + cls.EXAM_VERIF_POINTS <= cls.EXAM_VERIF_COURSE_CAP:
+                if log.points_awarded != cls.EXAM_VERIF_POINTS:
+                    log.points_awarded = cls.EXAM_VERIF_POINTS
+                    log.save(update_fields=['points_awarded'])
+                verif_acc_by_course[cid] += cls.EXAM_VERIF_POINTS
+            else:
+                log.delete()
+
+        # 6. Platform Testimonial (+20 pt, max 1)
+        active_testi = Review.objects.filter(
+            user=user,
+            active=True,
+            course__isnull=True,
+            role='instructor'
+        ).first()
+        testi_logs = PointsAuditLog.objects.filter(
+            user=user,
+            points_type='instructor',
+            activity_type='platform_testimonial'
+        ).order_by('-awarded_at', '-id')
+        if active_testi:
+            if testi_logs.exists():
+                primary = testi_logs.first()
+                if primary.points_awarded != cls.TESTIMONIAL_POINTS:
+                    primary.points_awarded = cls.TESTIMONIAL_POINTS
+                    primary.save(update_fields=['points_awarded'])
+                for dup in testi_logs[1:]:
+                    dup.delete()
+            else:
+                PointsAuditLog.objects.create(
+                    user=user,
+                    points_type='instructor',
+                    activity_type='platform_testimonial',
+                    points_awarded=cls.TESTIMONIAL_POINTS,
+                    review_id=active_testi.id,
+                    description=f"Testimoni Platform sebagai Instruktur ({active_testi.rating}★)"
+                )
+        else:
+            testi_logs.delete()
+
+        # 7. Recalculate lifetime, yearly, monthly totals
         VALID_ACTS = [
             'course_published',
             'student_enrollment',
@@ -6234,13 +6525,12 @@ class InstructorPoints(models.Model):
             'qa_answer',
             'exam_verification',
         ]
-        
         logs = PointsAuditLog.objects.filter(
             user=user,
             points_type='instructor',
             activity_type__in=VALID_ACTS
         )
-        
+
         obj.lifetime_points = sum(l.points_awarded for l in logs)
         obj.yearly_points = sum(l.points_awarded for l in logs.filter(awarded_at__year=now.year))
         obj.yearly_year = now.year
@@ -6257,16 +6547,16 @@ class InstructorPoints(models.Model):
         (level, name, color, icon, min_xp, next_level_xp, next_level_name, max_level)
         """
         pts = points or 0
-        if pts < 250:
-            return (1, "Widyaiswara Pratama", "#0ea5e9", "fas fa-chalkboard-user", 0, 250, "Fasilitator Terampil", 5)
-        elif pts < 600:
-            return (2, "Fasilitator Terampil", "#10b981", "fas fa-award", 250, 600, "Mentor Teladan", 5)
-        elif pts < 1200:
-            return (3, "Mentor Teladan", "#6366f1", "fas fa-gem", 600, 1200, "Pakar Kurikulum Parlemen", 5)
-        elif pts < 2500:
-            return (4, "Pakar Kurikulum Parlemen", "#8b5cf6", "fas fa-medal", 1200, 2500, "Maestro Widyaiswara DPD RI", 5)
+        if pts < 500:
+            return (1, "Widyaiswara Pratama", "#0ea5e9", "fas fa-chalkboard-user", 0, 500, "Fasilitator Terampil", 5)
+        elif pts < 1500:
+            return (2, "Fasilitator Terampil", "#10b981", "fas fa-award", 500, 1500, "Mentor Teladan", 5)
+        elif pts < 3000:
+            return (3, "Mentor Teladan", "#6366f1", "fas fa-gem", 1500, 3000, "Pakar Kurikulum Parlemen", 5)
+        elif pts < 5500:
+            return (4, "Pakar Kurikulum Parlemen", "#8b5cf6", "fas fa-medal", 3000, 5500, "Maestro Widyaiswara DPD RI", 5)
         else:
-            return (5, "Maestro Widyaiswara DPD RI", "#f59e0b", "fas fa-crown", 2500, pts, "Puncak Reputasi Widyaiswara", 5)
+            return (5, "Maestro Widyaiswara DPD RI", "#f59e0b", "fas fa-crown", 5500, pts, "Puncak Reputasi Widyaiswara", 5)
 
 
 class PointsAuditLog(models.Model):

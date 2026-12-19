@@ -1991,37 +1991,10 @@ class InstructorPointsBreakdownAPIView(APIView):
             period = 'lifetime'
 
         from django.core.cache import cache
-        cache_key = f"instructor_points_breakdown:v1:{target_user.id}:{period}"
+        cache_key = f"instructor_points_breakdown:v2:{target_user.id}:{period}"
         cached_payload = cache.get(cache_key)
         if cached_payload is not None:
             return Response(cached_payload, status=status.HTTP_200_OK)
-
-        # Self-healing synchronization: Check in bulk if teacher has published courses not yet in PointsAuditLog
-        published_courses = list(
-            api_models.Course.objects.filter(
-                teacher__user=target_user,
-                is_published_version=True,
-                platform_status='Published'
-            ).only('id', 'title')
-        )
-        if published_courses:
-            existing_pub_ids = set(
-                api_models.PointsAuditLog.objects.filter(
-                    user=target_user,
-                    points_type='instructor',
-                    activity_type='course_published',
-                    course_id__in=[c.id for c in published_courses],
-                ).values_list('course_id', flat=True)
-            )
-            for pub_course in published_courses:
-                if pub_course.id not in existing_pub_ids:
-                    api_models.InstructorPoints.add_points(
-                        target_user,
-                        100,
-                        'course_published',
-                        course_id=pub_course.id,
-                        description=f"Publikasi Kursus: {pub_course.title}"
-                    )
                     
         # Valid instructor point activity types in accordance with platform gamification rules
         VALID_INSTRUCTOR_ACTIVITIES = [
@@ -2137,33 +2110,33 @@ class InstructorPointsBreakdownAPIView(APIView):
         rules = [
             {
                 'key': 'course_published',
-                'title': 'Publikasi Kursus Baru',
-                'points_text': '+100 Poin',
+                'title': 'Publikasi Kursus Berkualitas',
+                'points_text': '+200 Poin / Kursus',
                 'description': 'Diberikan otomatis setiap kursus Anda berhasil dipublikasikan untuk peserta.'
             },
             {
                 'key': 'student_completion',
-                'title': 'Kelulusan Peserta Kursus',
-                'points_text': '+20 Poin / Peserta Lulus',
-                'description': 'Diberikan setiap kali peserta berhasil menyelesaikan kursus Anda dan meraih sertifikat kompetensi.'
+                'title': 'Kelulusan Peserta (Bertingkat)',
+                'points_text': '+5 / +3 / +1 Poin (Maks 250 pt/kursus)',
+                'description': 'Lulusan ke 1–25 (+5 pt), ke 26–50 (+3 pt), ke 51–100 (+1 pt) per kursus.'
             },
             {
                 'key': 'student_enrollment',
-                'title': 'Pendaftaran Peserta Baru',
-                'points_text': '+10 Poin',
-                'description': 'Diberikan setiap kali seorang peserta mendaftar ke kursus yang Anda ajar.'
+                'title': 'Milestone Peserta Terdaftar',
+                'points_text': 'Maks +120 Poin / Kursus',
+                'description': 'Bonus milestone saat kursus mencapai 25 (+25 pt), 50 (+25 pt), 100 (+30 pt), dan 250 peserta (+40 pt).'
             },
             {
                 'key': 'student_rating',
-                'title': 'Ulasan & Rating Bintang',
-                'points_text': '+10 s/d +50 Poin',
-                'description': 'Diberikan saat peserta memberikan ulasan pada kursus Anda (1★ = 10 pt, 2★ = 20 pt, 3★ = 30 pt, 4★ = 40 pt, 5★ = 50 pt).'
+                'title': 'Ulasan Positif Peserta (≥ 4★)',
+                'points_text': '+5 s/d +10 Poin (Maks 150 pt/kursus)',
+                'description': 'Ulasan ke 1–15: 4★ (+5 pt), 5★ (+10 pt); ulasan ke 16–30: 4★ (+2 pt), 5★ (+3 pt).'
             },
             {
                 'key': 'exam_verification',
                 'title': 'Pengesahan Integritas Ujian',
-                'points_text': '+5 Poin',
-                'description': 'Diberikan saat Anda memverifikasi dan mengesahkan rekaman integritas hasil ujian peserta.'
+                'points_text': '+3 Poin (Maks 90 pt/kursus)',
+                'description': 'Diberikan saat memverifikasi integritas hasil ujian peserta (maks 30 verifikasi pertama per kursus).'
             },
             {
                 'key': 'qa_answer',
@@ -2377,36 +2350,47 @@ class TeacherVerifyStudentIntegrityAPIView(APIView):
                             message=f"Anda telah memverifikasi dan mengesahkan integritas hasil ujian peserta {target_student.full_name} pada materi '{course.title}'.",
                             seen=False
                         )
-                    # Award +5 points to the instructor for exam verification
+                    # Award +3 points to the instructor for exam verification (capped at 90 pt per course)
                     already_awarded = api_models.PointsAuditLog.objects.filter(
                         user=user,
                         points_type='instructor',
                         activity_type='exam_verification',
                         course_id=course.id,
-                        description__icontains=f"User #{target_student.id}"
+                        description__icontains=f"(User #{target_student.id})"
                     ).exists()
-                    if not already_awarded:
+                    existing_verif_pts = sum(
+                        l.points_awarded for l in api_models.PointsAuditLog.objects.filter(
+                            user=user,
+                            points_type='instructor',
+                            activity_type='exam_verification',
+                            course_id=course.id
+                        )
+                    )
+                    verif_pts = api_models.InstructorPoints.EXAM_VERIF_POINTS
+                    under_cap = existing_verif_pts + verif_pts <= api_models.InstructorPoints.EXAM_VERIF_COURSE_CAP
+                    if not already_awarded and under_cap:
                         inst_pts, _ = api_models.InstructorPoints.objects.get_or_create(
                             user=user,
                             defaults={'teacher': teacher}
                         )
                         inst_pts.add_points(
                             user,
-                            5,
+                            verif_pts,
                             'exam_verification',
                             course_id=course.id,
                             description=f"Pengesahan integritas ujian peserta: {target_student.full_name} (User #{target_student.id}) pada {course.title}"
                         )
                         api_models.InstructorPoints.reconcile_points(user)
 
+                    awarded_verif_pts = verif_pts if (not already_awarded and under_cap) else 0
                     api_models.ActivityLog.objects.create(
                         user=user,
                         activity_type='grade_recorded',
                         role_at_time='instructor',
                         course=course,
                         title=f"Mengesahkan Ujian Peserta: {target_student.full_name}",
-                        description=f"Memverifikasi integritas ujian {target_student.full_name} untuk kursus {course.title} (+5 Poin).",
-                        points_awarded=5,
+                        description=f"Memverifikasi integritas ujian {target_student.full_name} untuk kursus {course.title}" + (f" (+{awarded_verif_pts} Poin)." if awarded_verif_pts else "."),
+                        points_awarded=awarded_verif_pts,
                         success=True,
                         metadata={'student_name': target_student.full_name, 'student_id': target_student.id, 'action': 'approve', 'course_id': course.id}
                     )
