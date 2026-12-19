@@ -286,6 +286,22 @@ verify_runtime_health() {
     print_success "Backend runtime and CORS verification passed"
 }
 
+clear_stale_application_cache() {
+    print_step "Clearing stale Redis application & course caches (preserving sessions)"
+
+    if run_compose exec -T backend python manage.py shell -c "from django.core.cache import caches
+for alias in ('default', 'course_cache'):
+    try:
+        caches[alias].clear()
+    except Exception as exc:
+        print(f'Warning clearing {alias}: {exc}')
+print('Cleared caches: default, course_cache')" > /dev/null 2>&1; then
+        print_success "Stale Redis application & course caches cleared"
+    else
+        print_warning "Could not clear Redis application cache via Django (continuing)"
+    fi
+}
+
 setup_public_stats_cache_and_cron() {
     print_step "Running initial public stats cache warming & checking cron scheduler"
 
@@ -743,6 +759,7 @@ main() {
     esac
 
     verify_runtime_health || exit 1
+    clear_stale_application_cache
     setup_public_stats_cache_and_cron
     
     show_deployment_info
