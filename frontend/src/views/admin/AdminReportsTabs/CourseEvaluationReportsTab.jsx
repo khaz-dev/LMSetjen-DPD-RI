@@ -116,8 +116,10 @@ function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     const [snapshotLoading, setSnapshotLoading] = useState(false);
     const [showSnapshotModal, setShowSnapshotModal] = useState(false);
     const [snapshotActiveTab, setSnapshotActiveTab] = useState("overview"); // 'overview' | 'feedback' | 'exams'
+    const snapshotRequestIdRef = React.useRef(0);
 
     const handleOpenSnapshot = useCallback(async (course) => {
+        const reqId = ++snapshotRequestIdRef.current;
         setSelectedCourseForSnapshot(course);
         setShowSnapshotModal(true);
         setSnapshotLoading(true);
@@ -126,21 +128,27 @@ function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
         const courseId = course.course_id || course.id;
         try {
-            const res = await apiInstance.get(`/admin/course/${courseId}/evaluation/`);
+            const res = await apiInstance.get(`/admin/course/${courseId}/evaluation/?mode=snapshot`);
+            if (snapshotRequestIdRef.current !== reqId) return;
             if (res.data) {
                 setSnapshotData(res.data);
             }
         } catch (err) {
+            if (snapshotRequestIdRef.current !== reqId) return;
             console.error("Error fetching course evaluation snapshot:", err);
         } finally {
-            setSnapshotLoading(false);
+            if (snapshotRequestIdRef.current === reqId) {
+                setSnapshotLoading(false);
+            }
         }
     }, []);
 
     const handleCloseSnapshot = useCallback(() => {
+        snapshotRequestIdRef.current++;
         setShowSnapshotModal(false);
         setSelectedCourseForSnapshot(null);
         setSnapshotData(null);
+        setSnapshotLoading(false);
     }, []);
 
     // Learning Nudge Modal State
@@ -1361,7 +1369,9 @@ function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                                         </thead>
                                                         <tbody>
                                                             {snapshotData.quizzes.map((q, qIdx) => {
-                                                                const countAttempts = snapshotData?.attempts?.filter(a => a.quiz_id === q.quiz_id)?.length || 0;
+                                                                const countAttempts = typeof q.attempts_count === "number"
+                                                                    ? q.attempts_count
+                                                                    : (snapshotData?.attempts?.filter(a => a.quiz_id === q.quiz_id)?.length || 0);
                                                                 return (
                                                                     <tr key={q.quiz_id || qIdx}>
                                                                         <td className="fw-semibold text-dark small">

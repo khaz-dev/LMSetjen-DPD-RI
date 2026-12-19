@@ -1650,16 +1650,14 @@ class ReviewSerializer(serializers.ModelSerializer):
                 'jenis_jabatan': obj.user.jenis_jabatan,
             }
             
-            # Try to get image from related Profile (uploaded LMS photo -> synced external_avatar)
+            # Try to get image from related Profile (uses select_related('user__profile') when available)
             try:
-                profile = Profile.objects.get(user=obj.user)
+                profile = getattr(obj.user, 'profile', None)
                 user_data['image'] = resolve_profile_avatar_url(
                     profile=profile,
                     request=self.context.get('request'),
-                )
-            except Profile.DoesNotExist:
-                user_data['image'] = None
-            except Exception as e:
+                ) if profile is not None else None
+            except Exception:
                 user_data['image'] = None
             
             return user_data
@@ -2532,7 +2530,44 @@ class TeacherCourseDashboardSerializer(CourseListSerializer):
             "curriculum_summary",
         ]
 
+    def _get_preload(self, obj, key):
+        preloads = self.context.get("admin_course_preloads")
+        if preloads and obj.id in preloads and key in preloads[obj.id]:
+            return preloads[obj.id][key], True
+        return None, False
+
+    def get_students_count(self, obj):
+        val, hit = self._get_preload(obj, "students_count")
+        return val if hit else super().get_students_count(obj)
+
+    def get_reviews_count(self, obj):
+        val, hit = self._get_preload(obj, "reviews_count")
+        return val if hit else super().get_reviews_count(obj)
+
+    def get_rating_count(self, obj):
+        val, hit = self._get_preload(obj, "rating_count")
+        return val if hit else super().get_rating_count(obj)
+
+    def get_average_rating(self, obj):
+        val, hit = self._get_preload(obj, "average_rating")
+        return val if hit else super().get_average_rating(obj)
+
+    def get_lectures_count(self, obj):
+        val, hit = self._get_preload(obj, "lectures_count")
+        return val if hit else super().get_lectures_count(obj)
+
+    def get_games_count(self, obj):
+        val, hit = self._get_preload(obj, "games_count")
+        return val if hit else super().get_games_count(obj)
+
+    def get_total_jam_pelatihan(self, obj):
+        val, hit = self._get_preload(obj, "total_jam_pelatihan")
+        return val if hit else super().get_total_jam_pelatihan(obj)
+
     def get_lectures(self, obj):
+        val, hit = self._get_preload(obj, "lectures")
+        if hit:
+            return val
         items = api_models.VariantItem.objects.filter(
             variant__course=obj
         ).exclude(item_type="quiz").values("id", "duration")
@@ -2553,20 +2588,30 @@ class TeacherCourseDashboardSerializer(CourseListSerializer):
         return result
 
     def get_graduated_count(self, obj):
-        enrollments = obj.students()
+        val, hit = self._get_preload(obj, "graduated_count")
+        if hit:
+            return val
+        related_ids = obj.get_related_course_ids() if hasattr(obj, "get_related_course_ids") else {obj.id}
+        cert_pairs = set(
+            api_models.Certificate.objects.filter(course_id__in=related_ids)
+            .values_list("course_id", "user_id")
+        )
         count = 0
-        for e in enrollments:
-            has_cert = api_models.Certificate.objects.filter(
-                course_id=e.course_id, user_id=e.user_id
-            ).exists()
-            if has_cert or e.completion_percentage() == 100:
+        for cid, uid, pct in api_models.EnrolledCourse.objects.filter(
+            course_id__in=related_ids
+        ).values_list("course_id", "user_id", "cached_completion_percentage"):
+            if (pct or 0.0) >= 100.0 or (cid, uid) in cert_pairs:
                 count += 1
         return count
 
     def get_pending_integrity_count(self, obj):
-        return obj.students().filter(integrity_status="pending_review").count()
+        val, hit = self._get_preload(obj, "pending_integrity_count")
+        return val if hit else obj.students().filter(integrity_status="pending_review").count()
 
     def get_qa_count(self, obj):
+        val, hit = self._get_preload(obj, "qa_count")
+        if hit:
+            return val
         if not obj.is_published_version:
             published_copy = obj.published_copies.filter(is_published_version=True).first()
             if published_copy:
@@ -2574,6 +2619,9 @@ class TeacherCourseDashboardSerializer(CourseListSerializer):
         return api_models.Question_Answer.objects.filter(course=obj).count()
 
     def get_curriculum_summary(self, obj):
+        val, hit = self._get_preload(obj, "curriculum_summary")
+        if hit:
+            return val
         sections_count = obj.curriculum.count()
         lessons_count = api_models.VariantItem.objects.filter(variant__course=obj).exclude(item_type="quiz").count()
         curriculum_quizzes_count = api_models.VariantItem.objects.filter(variant__course=obj, item_type="quiz").count()
@@ -2589,8 +2637,8 @@ class TeacherCourseDashboardSerializer(CourseListSerializer):
 class AdminCourseTableSerializer(TeacherCourseDashboardSerializer):
     """
     Lightweight course serializer for Admin Review table (.cm-table-responsive).
-    Extends TeacherCourseDashboardSerializer with review/approval metadata while
-    omitting nested students arrays, quizzes, and completed_lesson.
+    Inherits O(1) preloaded metrics from TeacherCourseDashboardSerializer and adds
+    admin review/approval metadata.
     """
     approved_by_name = serializers.SerializerMethodField()
     approved_by_detail = serializers.SerializerMethodField()
@@ -2701,7 +2749,7 @@ class PublicCourseDetailSerializer(CourseListSerializer):
     """
     tags = TagSerializer(many=True, read_only=True)
     curriculum = PublicVariantSerializer(many=True, read_only=True)
-    reviews = ReviewSerializer(many=True, read_only=True)
+    reviews = serializers.SerializerMethodField()
     features = CourseFeatureSerializer(many=True, read_only=True)
     requirements = CourseRequirementSerializer(many=True, read_only=True)
     learning_outcomes = CourseLearningOutcomeSerializer(many=True, read_only=True)
@@ -2721,9 +2769,24 @@ class PublicCourseDetailSerializer(CourseListSerializer):
         ]
 
     def get_curriculum_summary(self, obj):
-        sections_count = obj.curriculum.count()
-        lessons_count = api_models.VariantItem.objects.filter(variant__course=obj).exclude(item_type="quiz").count()
-        curriculum_quizzes_count = api_models.VariantItem.objects.filter(variant__course=obj, item_type="quiz").count()
+        prefetched = getattr(obj, "_prefetched_objects_cache", {})
+        if "curriculum" in prefetched:
+            sections = list(obj.curriculum.all())
+            sections_count = len(sections)
+            lessons_count = 0
+            curriculum_quizzes_count = 0
+            for sec in sections:
+                sec_prefetched = getattr(sec, "_prefetched_objects_cache", {})
+                items = list(sec.variant_items.all()) if "variant_items" in sec_prefetched else list(sec.variant_items.all())
+                for item in items:
+                    if item.item_type == "quiz":
+                        curriculum_quizzes_count += 1
+                    else:
+                        lessons_count += 1
+        else:
+            sections_count = obj.curriculum.count()
+            lessons_count = api_models.VariantItem.objects.filter(variant__course=obj).exclude(item_type="quiz").count()
+            curriculum_quizzes_count = api_models.VariantItem.objects.filter(variant__course=obj, item_type="quiz").count()
         if curriculum_quizzes_count == 0:
             curriculum_quizzes_count = obj.quizzes.filter(quiz_type="quiz").count()
         return {
@@ -2733,12 +2796,34 @@ class PublicCourseDetailSerializer(CourseListSerializer):
         }
 
     def get_games(self, obj):
-        games = obj.games.filter(is_active=True)
+        prefetched = getattr(obj, "_prefetched_objects_cache", {})
+        if "games" in prefetched:
+            games = [g for g in obj.games.all() if g.is_active]
+        else:
+            games = obj.games.filter(is_active=True)
         return CourseGameSerializer(games, many=True, context=self.context).data
 
+    def get_reviews(self, obj):
+        rev_qs = (
+            obj.reviews()
+            .select_related("user", "user__profile", "course")
+            .order_by("-date")[:50]
+        )
+        return ReviewSerializer(rev_qs, many=True, context=self.context).data
+
     def get_statistics_summary(self, obj):
-        enrollments = list(obj.students().only("id", "date", "course_id", "user_id"))
-        total = len(enrollments)
+        from django.db.models import Count, Q, Sum
+        from django.db.models.functions import TruncMonth
+
+        enr_qs = obj.students()
+        agg = enr_qs.aggregate(
+            total=Count("id"),
+            total_pct=Sum("cached_completion_percentage"),
+            completed=Count("id", filter=Q(cached_completion_percentage__gte=100.0)),
+            in_progress=Count("id", filter=Q(cached_completion_percentage__gte=50.0, cached_completion_percentage__lt=100.0)),
+            not_started=Count("id", filter=Q(cached_completion_percentage__lt=50.0) | Q(cached_completion_percentage__isnull=True)),
+        )
+        total = agg["total"] or 0
         if total == 0:
             return {
                 "completion_rate": 0,
@@ -2750,31 +2835,28 @@ class PublicCourseDetailSerializer(CourseListSerializer):
                 "enrollment_trends": [],
             }
 
-        completed = 0
-        in_progress = 0
-        not_started = 0
-        total_pct = 0
-        month_buckets = {}
+        total_pct = float(agg["total_pct"] or 0.0)
+        completed = agg["completed"] or 0
+        in_progress = agg["in_progress"] or 0
+        not_started = agg["not_started"] or 0
 
-        for enrollment in enrollments:
-            pct = enrollment.completion_percentage() or 0
-            total_pct += pct
-            if pct >= 100:
-                completed += 1
-            elif pct >= 50:
-                in_progress += 1
-            else:
-                not_started += 1
+        trend_rows = list(
+            enr_qs.filter(date__isnull=False)
+            .annotate(month_dt=TruncMonth("date"))
+            .values("month_dt")
+            .annotate(students=Count("id"))
+            .order_by("-month_dt")[:6]
+        )
+        trends = []
+        for row in reversed(trend_rows):
+            dt = row["month_dt"]
+            if dt is not None:
+                trends.append({
+                    "monthKey": f"{dt.year}-{dt.month:02d}",
+                    "month": dt.strftime("%b %y"),
+                    "students": row["students"] or 0,
+                })
 
-            if enrollment.date:
-                dt = enrollment.date
-                month_key = f"{dt.year}-{dt.month:02d}"
-                month_label = dt.strftime("%b %y")
-                if month_key not in month_buckets:
-                    month_buckets[month_key] = {"monthKey": month_key, "month": month_label, "students": 0}
-                month_buckets[month_key]["students"] += 1
-
-        trends = sorted(month_buckets.values(), key=lambda x: x["monthKey"])[-6:]
         return {
             "completion_rate": round(total_pct / total),
             "completion_distribution": [
@@ -2930,6 +3012,29 @@ class StudentEnrolledCourseCardSerializer(serializers.ModelSerializer):
         return obj.has_completed_evaluation() if hasattr(obj, 'has_completed_evaluation') else False
 
 
+class TeacherCourseEvaluationHeaderSerializer(serializers.ModelSerializer):
+    """
+    Ultra-lightweight course header serializer for /instructor/courses/<course_id>/evaluation/
+    (?mode=evaluation), returning only ce-compact-header-card metadata in 1 SQL query.
+    """
+    category = CategorySerializer(read_only=True)
+
+    class Meta:
+        model = api_models.Course
+        fields = [
+            "id",
+            "course_id",
+            "slug",
+            "title",
+            "image",
+            "level",
+            "platform_status",
+            "teacher_course_status",
+            "is_published_version",
+            "category",
+        ]
+
+
 class CourseEditSerializer(serializers.ModelSerializer):
     """
     Simplified course serializer for editing operations to avoid circular references
@@ -3005,31 +3110,45 @@ class CourseEditSerializer(serializers.ModelSerializer):
     def get_games(self, obj):
         """Return array of course game objects for instructor preview and editing"""
         from . import serializer as ser
-        games = obj.games.all().order_by('order', 'date')
-        return ser.CourseGameSerializer(games, many=True, context=self.context).data if games.exists() else []
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        if 'games' in prefetched:
+            games = sorted(obj.games.all(), key=lambda g: (getattr(g, 'order', 0) or 0, g.date))
+        else:
+            games = list(obj.games.all().order_by('order', 'date'))
+        return ser.CourseGameSerializer(games, many=True, context=self.context).data if games else []
     
     def get_published_version(self, obj):
         """
         ✨ PHASE 4.75: Return the published version of this course if it exists
-        
-        This is used by the frontend to show:
-        1. For draft in Review status: what's CURRENTLY published to students
-        2. For normal viewing: null (no published version)
-        3. For admins reviewing: the current live version to compare with draft
-        
-        Returns: Full serialized published course data or None
         """
-        # Check if this is a draft course with published copies
         if not obj.is_published_version:
-            published_copies = obj.published_copies.filter(is_published_version=True).first()
+            prefetched = getattr(obj, '_prefetched_objects_cache', {})
+            if 'published_copies' in prefetched:
+                published_copies = next((c for c in obj.published_copies.all() if c.is_published_version), None)
+            else:
+                published_copies = obj.published_copies.filter(is_published_version=True).first()
             if published_copies:
-                # Return full published version data including curriculum
                 from . import serializer as ser
                 from api.models import VariantItem
-                
-                # Get lectures using the model method
-                published_lectures = VariantItem.objects.filter(variant__course=published_copies)
-                
+
+                pub_prefetched = getattr(published_copies, '_prefetched_objects_cache', {})
+                if 'curriculum' in pub_prefetched:
+                    published_lectures = [
+                        item
+                        for sec in published_copies.curriculum.all()
+                        for item in sec.variant_items.all()
+                    ]
+                else:
+                    published_lectures = VariantItem.objects.filter(variant__course=published_copies)
+
+                pub_games = sorted(
+                    [g for g in published_copies.games.all() if g.is_active],
+                    key=lambda g: (getattr(g, 'order', 0) or 0, g.date),
+                ) if 'games' in pub_prefetched else list(published_copies.games.filter(is_active=True).order_by('order', 'date'))
+                pub_features = list(published_copies.features.all())
+                pub_reqs = list(published_copies.requirements.all())
+                pub_outcomes = list(published_copies.learning_outcomes.all())
+
                 return {
                     'id': published_copies.id,
                     'course_id': published_copies.course_id,
@@ -3040,7 +3159,6 @@ class CourseEditSerializer(serializers.ModelSerializer):
                     'platform_status': published_copies.platform_status,
                     'teacher_course_status': published_copies.teacher_course_status,
                     'level': published_copies.level,
-                    # ✨ PHASE 7.5g FIX: Include category (was missing, causing N/A display)
                     'category': CategorySerializer(published_copies.category).data if published_copies.category else None,
                     'curriculum': ser.VariantSerializer(
                         published_copies.curriculum.all(), 
@@ -3058,26 +3176,25 @@ class CourseEditSerializer(serializers.ModelSerializer):
                         read_only=True
                     ).data,
                     'games': ser.CourseGameSerializer(
-                        published_copies.games.filter(is_active=True).order_by('order', 'date'),
+                        pub_games,
                         many=True,
                         read_only=True
-                    ).data if published_copies.games.exists() else [],
-                    # ✨ Features, Requirements, and Learning Outcomes for published preview
+                    ).data if pub_games else [],
                     'features': ser.CourseFeatureSerializer(
-                        published_copies.features.all(),
+                        pub_features,
                         many=True,
                         read_only=True
-                    ).data if published_copies.features.exists() else [],
+                    ).data if pub_features else [],
                     'requirements': ser.CourseRequirementSerializer(
-                        published_copies.requirements.all(),
+                        pub_reqs,
                         many=True,
                         read_only=True
-                    ).data if published_copies.requirements.exists() else [],
+                    ).data if pub_reqs else [],
                     'learning_outcomes': ser.CourseLearningOutcomeSerializer(
-                        published_copies.learning_outcomes.all(),
+                        pub_outcomes,
                         many=True,
                         read_only=True
-                    ).data if published_copies.learning_outcomes.exists() else [],
+                    ).data if pub_outcomes else [],
                     # ✨ PHASE 7.13: Add qa_count for published version
                     # Frontend needs correct question count from published course, not draft
                     'qa_count': api_models.Question_Answer.objects.filter(course=published_copies).count(),
@@ -3165,6 +3282,8 @@ class StudentSummarySerializer(serializers.Serializer):
 class TeacherSummarySerializer(serializers.Serializer):
     total_courses = serializers.IntegerField(default=0)
     total_students = serializers.IntegerField(default=0)
+    average_rating = serializers.FloatField(default=0.0)
+    total_reviews = serializers.IntegerField(default=0)
 
 # Quiz System Serializers
 class QuizChoiceSerializer(serializers.ModelSerializer):
@@ -4284,6 +4403,9 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'qa_id', 'date', 'messages', 'replies_count', 'has_instructor_reply', 'enrollment_id', 'user_enrolled']
 
     def get_enrollment_id(self, obj):
+        enrollment_map = self.context.get('user_enrollment_map')
+        if enrollment_map is not None:
+            return enrollment_map.get(obj.course_id)
         request = self.context.get('request')
         if request and request.user and request.user.is_authenticated:
             try:
@@ -4354,28 +4476,35 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
     
     def get_messages(self, obj):
         """Get all replies/messages for this question"""
-        messages = obj.reply_messages.all().order_by('date')
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        if 'reply_messages' in prefetched:
+            messages = sorted(obj.reply_messages.all(), key=lambda m: m.date)
+        else:
+            messages = obj.reply_messages.all().order_by('date')
         serializer = Question_Answer_MessageSerializer(messages, many=True, context=self.context)
         return serializer.data
     
     def get_replies_count(self, obj):
-        """Count only actual replies (excluding original question message)
-        
-        When a question is created, a Question_Answer_Message is created along with it.
-        This original message is the first message and should NOT be counted as a "reply".
-        replies_count = total messages - 1 (the original message)
-        """
-        total_messages = obj.reply_messages.all().count()
-        # Subtract 1 to exclude the original message
-        replies_count = max(0, total_messages - 1)
-        return replies_count
+        """Count only actual replies (excluding original question message)"""
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        if 'reply_messages' in prefetched:
+            total_messages = len(obj.reply_messages.all())
+        else:
+            total_messages = obj.reply_messages.all().count()
+        return max(0, total_messages - 1)
     
     def get_likes_count(self, obj):
         """Count total likes on this question"""
+        likes_map = self.context.get('likes_count_map')
+        if likes_map is not None:
+            return likes_map.get(obj.id, 0)
         return api_models.Question_Answer_Like.objects.filter(question=obj).count()
     
     def get_user_liked(self, obj):
         """Check if current user has liked this question"""
+        liked_ids = self.context.get('user_liked_ids')
+        if liked_ids is not None:
+            return obj.id in liked_ids
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return api_models.Question_Answer_Like.objects.filter(
@@ -4389,7 +4518,11 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
             teacher_user_id = obj.course.teacher.user_id if obj.course and obj.course.teacher else None
             if not teacher_user_id:
                 return False
-            messages = list(obj.reply_messages.all().order_by('date'))
+            prefetched = getattr(obj, '_prefetched_objects_cache', {})
+            if 'reply_messages' in prefetched:
+                messages = sorted(obj.reply_messages.all(), key=lambda m: m.date)
+            else:
+                messages = list(obj.reply_messages.all().order_by('date'))
             if len(messages) > 1:
                 return any(m.user_id == teacher_user_id for m in messages[1:])
         except Exception:

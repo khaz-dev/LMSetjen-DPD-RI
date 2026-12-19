@@ -45,15 +45,29 @@ function AdminCourseEvaluation() {
     // Active Navigation Tab: 'exams' | 'recap' | 'feedback'
     const [activeTab, setActiveTab] = useState("exams");
 
-    // Tab 1 (Exams) Filters
+    // Tab 1 (Exams) Filters & Server-Side Pagination
     const [examSearch, setExamSearch] = useState("");
+    const [debouncedExamSearch, setDebouncedExamSearch] = useState("");
     const [examTypeFilter, setExamTypeFilter] = useState("all");
     const [examStatusFilter, setExamStatusFilter] = useState("all");
+    const [attemptsItems, setAttemptsItems] = useState([]);
+    const [attemptsPage, setAttemptsPage] = useState(1);
+    const [attemptsTotalCount, setAttemptsTotalCount] = useState(0);
+    const [attemptsLoading, setAttemptsLoading] = useState(false);
+    const attemptsReqIdRef = React.useRef(0);
+    const attemptsPageSize = 25;
 
-    // Tab 2 (Unit Kerja Rekap) Filters
+    // Tab 2 (Unit Kerja Rekap) Filters & Server-Side Pagination
     const [unitFilter, setUnitFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all");
     const [recapSearch, setRecapSearch] = useState("");
+    const [debouncedRecapSearch, setDebouncedRecapSearch] = useState("");
+    const [recapItems, setRecapItems] = useState([]);
+    const [recapPage, setRecapPage] = useState(1);
+    const [recapTotalCount, setRecapTotalCount] = useState(0);
+    const [recapLoading, setRecapLoading] = useState(false);
+    const recapReqIdRef = React.useRef(0);
+    const recapPageSize = 25;
 
     // Tab 3 (Evaluasi Mutu & Feedback) Filters
     const [evalSubTab, setEvalSubTab] = useState("level1"); // 'level1' | 'level2' | 'reviews'
@@ -71,7 +85,10 @@ function AdminCourseEvaluation() {
             if (isRefresh) setRefreshing(true);
             else setLoading(true);
 
-            const res = await useAxios.get(`admin/course/${course_id}/evaluation/`);
+            const url = isRefresh
+                ? `admin/course/${course_id}/evaluation/?refresh=1`
+                : `admin/course/${course_id}/evaluation/`;
+            const res = await useAxios.get(url);
             if (res.data) {
                 setData(res.data);
                 if (isRefresh) {
@@ -97,6 +114,103 @@ function AdminCourseEvaluation() {
     useEffect(() => {
         fetchData();
     }, [fetchData]);
+
+    // Debounce search inputs for server-side pagination
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedExamSearch(examSearch), 300);
+        return () => clearTimeout(timer);
+    }, [examSearch]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedRecapSearch(recapSearch), 300);
+        return () => clearTimeout(timer);
+    }, [recapSearch]);
+
+    useEffect(() => {
+        setAttemptsPage(1);
+    }, [debouncedExamSearch, examTypeFilter, examStatusFilter]);
+
+    useEffect(() => {
+        setRecapPage(1);
+    }, [unitFilter, statusFilter, debouncedRecapSearch]);
+
+    const fetchAttempts = useCallback(async () => {
+        if (!course_id) return;
+        const reqId = ++attemptsReqIdRef.current;
+        setAttemptsLoading(true);
+        try {
+            const params = new URLSearchParams({
+                page: String(attemptsPage),
+                page_size: String(attemptsPageSize),
+                attempt_type: examTypeFilter || "all",
+                status: examStatusFilter || "all",
+            });
+            if (debouncedExamSearch.trim()) {
+                params.append("search", debouncedExamSearch.trim());
+            }
+            const res = await useAxios.get(`admin/course/${course_id}/evaluation/attempts/?${params.toString()}`);
+            if (attemptsReqIdRef.current !== reqId) return;
+            const list = Array.isArray(res.data?.results) ? res.data.results : [];
+            const serverCount = typeof res.data?.count === "number" ? res.data.count : list.length;
+            setAttemptsItems(list);
+            setAttemptsTotalCount(serverCount);
+            if (list.length === 0 && attemptsPage > 1 && serverCount > 0) {
+                setAttemptsPage(1);
+            }
+        } catch (err) {
+            if (attemptsReqIdRef.current !== reqId) return;
+            console.error("Error fetching paginated attempts:", err);
+        } finally {
+            if (attemptsReqIdRef.current === reqId) {
+                setAttemptsLoading(false);
+            }
+        }
+    }, [course_id, attemptsPage, examTypeFilter, examStatusFilter, debouncedExamSearch]);
+
+    const fetchRecap = useCallback(async () => {
+        if (!course_id) return;
+        const reqId = ++recapReqIdRef.current;
+        setRecapLoading(true);
+        try {
+            const params = new URLSearchParams({
+                page: String(recapPage),
+                page_size: String(recapPageSize),
+                unit: unitFilter || "all",
+                status: statusFilter || "all",
+            });
+            if (debouncedRecapSearch.trim()) {
+                params.append("search", debouncedRecapSearch.trim());
+            }
+            const res = await useAxios.get(`admin/course/${course_id}/evaluation/recap/?${params.toString()}`);
+            if (recapReqIdRef.current !== reqId) return;
+            const list = Array.isArray(res.data?.results) ? res.data.results : [];
+            const serverCount = typeof res.data?.count === "number" ? res.data.count : list.length;
+            setRecapItems(list);
+            setRecapTotalCount(serverCount);
+            if (list.length === 0 && recapPage > 1 && serverCount > 0) {
+                setRecapPage(1);
+            }
+        } catch (err) {
+            if (recapReqIdRef.current !== reqId) return;
+            console.error("Error fetching paginated recap:", err);
+        } finally {
+            if (recapReqIdRef.current === reqId) {
+                setRecapLoading(false);
+            }
+        }
+    }, [course_id, recapPage, unitFilter, statusFilter, debouncedRecapSearch]);
+
+    useEffect(() => {
+        if (activeTab === "exams") {
+            fetchAttempts();
+        }
+    }, [activeTab, fetchAttempts]);
+
+    useEffect(() => {
+        if (activeTab === "recap") {
+            fetchRecap();
+        }
+    }, [activeTab, fetchRecap]);
 
     const course = data?.course || {};
     const metrics = data?.metrics || {};
@@ -312,6 +426,7 @@ function AdminCourseEvaluation() {
                 });
 
                 // Refresh data
+                fetchAttempts();
                 fetchData(true);
             }
         } catch (err) {
@@ -437,70 +552,11 @@ function AdminCourseEvaluation() {
     // =========================================================================
     // FILTERED DATA COMPUTATION
     // =========================================================================
-    // 1. Filtered Attempts for Tab 1
-    const filteredAttempts = useMemo(() => {
-        return attempts.filter((att) => {
-            // Search filter
-            if (examSearch.trim()) {
-                const q = examSearch.toLowerCase();
-                const matchId = (att.attempt_id || "").toLowerCase().includes(q);
-                const matchName = (att.user_name || "").toLowerCase().includes(q);
-                const matchNip = (att.nip || "").toLowerCase().includes(q);
-                const matchUnit = (att.unit_kerja || "").toLowerCase().includes(q);
-                if (!matchId && !matchName && !matchNip && !matchUnit) return false;
-            }
+    // 1. Filtered Attempts for Tab 1 (Server-side paginated)
+    const filteredAttempts = attemptsItems;
 
-            // Type filter
-            if (examTypeFilter !== "all") {
-                if (examTypeFilter === "post_test" && att.attempt_type !== "post_test") return false;
-                if (examTypeFilter === "pre_test" && att.attempt_type !== "pre_test") return false;
-                if (examTypeFilter === "quiz" && att.attempt_type !== "quiz") return false;
-            }
-
-            // Status filter
-            if (examStatusFilter !== "all") {
-                if (examStatusFilter === "anomaly" && !att.anomaly_flag && att.integrity_status !== "pending_review") return false;
-                if (examStatusFilter === "passed" && !att.is_passed) return false;
-                if (examStatusFilter === "failed" && att.is_passed) return false;
-            }
-
-            return true;
-        });
-    }, [attempts, examSearch, examTypeFilter, examStatusFilter]);
-
-    // 2. Filtered Recap Leaderboard for Tab 2 (Rekapitulasi Unit Kerja)
-    const filteredRecapData = useMemo(() => {
-        return leaderboard.filter((s) => {
-            const uInfo = s.employee_info || {};
-            const integ = s.integrity_check || {};
-            const comp = s.completion_stats || {};
-
-            // Unit Kerja Filter (Key feature for UAT Skenario 5 Step 4)
-            if (unitFilter !== "all") {
-                if ((uInfo.unit_kerja || "").trim() !== unitFilter.trim()) {
-                    return false;
-                }
-            }
-
-            // Status Filter
-            if (statusFilter !== "all") {
-                if (statusFilter === "passed" && !integ.has_certificate && !comp.is_completed) return false;
-                if (statusFilter === "learning" && comp.is_completed) return false;
-                if (statusFilter === "pending_review" && integ.status !== "pending_review") return false;
-            }
-
-            // Search filter
-            if (recapSearch.trim()) {
-                const q = recapSearch.toLowerCase();
-                const matchName = (s.full_name || s.username || "").toLowerCase().includes(q);
-                const matchNip = (uInfo.nip || "").toLowerCase().includes(q);
-                const matchJabatan = (uInfo.jabatan || "").toLowerCase().includes(q);
-                if (!matchName && !matchNip && !matchJabatan) return false;
-            }
-
-            return true;
-        });
-    }, [leaderboard, unitFilter, statusFilter, recapSearch]);
+    // 2. Filtered Recap for Tab 2 (Server-side paginated)
+    const filteredRecapData = recapItems;
 
     // Unit Kerja Active Summary Stats
     const unitStats = useMemo(() => {
@@ -978,6 +1034,34 @@ function AdminCourseEvaluation() {
                                             </table>
                                         </div>
                                     )}
+                                    {attemptsTotalCount > attemptsPageSize && (
+                                        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
+                                            <span className="small text-muted">
+                                                Menampilkan {((attemptsPage - 1) * attemptsPageSize) + 1}–{Math.min(attemptsPage * attemptsPageSize, attemptsTotalCount)} dari {attemptsTotalCount} percobaan ujian
+                                            </span>
+                                            <div className="d-flex align-items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-sm btn-outline-secondary"
+                                                    disabled={attemptsPage <= 1 || attemptsLoading}
+                                                    onClick={() => setAttemptsPage((p) => Math.max(1, p - 1))}
+                                                >
+                                                    <i className="fas fa-chevron-left me-1"></i> Sebelumnya
+                                                </button>
+                                                <span className="small fw-semibold px-2">
+                                                    Hal {attemptsPage} / {Math.max(1, Math.ceil(attemptsTotalCount / attemptsPageSize))}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-sm btn-outline-secondary"
+                                                    disabled={attemptsPage >= Math.ceil(attemptsTotalCount / attemptsPageSize) || attemptsLoading}
+                                                    onClick={() => setAttemptsPage((p) => p + 1)}
+                                                >
+                                                    Berikutnya <i className="fas fa-chevron-right ms-1"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -1245,6 +1329,34 @@ function AdminCourseEvaluation() {
                                                     })}
                                                 </tbody>
                                             </table>
+                                        </div>
+                                    )}
+                                    {recapTotalCount > recapPageSize && (
+                                        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
+                                            <span className="small text-muted">
+                                                Menampilkan {((recapPage - 1) * recapPageSize) + 1}–{Math.min(recapPage * recapPageSize, recapTotalCount)} dari {recapTotalCount} peserta
+                                            </span>
+                                            <div className="d-flex align-items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-sm btn-outline-secondary"
+                                                    disabled={recapPage <= 1 || recapLoading}
+                                                    onClick={() => setRecapPage((p) => Math.max(1, p - 1))}
+                                                >
+                                                    <i className="fas fa-chevron-left me-1"></i> Sebelumnya
+                                                </button>
+                                                <span className="small fw-semibold px-2">
+                                                    Hal {recapPage} / {Math.max(1, Math.ceil(recapTotalCount / recapPageSize))}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-sm btn-outline-secondary"
+                                                    disabled={recapPage >= Math.ceil(recapTotalCount / recapPageSize) || recapLoading}
+                                                    onClick={() => setRecapPage((p) => p + 1)}
+                                                >
+                                                    Berikutnya <i className="fas fa-chevron-right ms-1"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     )}
                                 </div>

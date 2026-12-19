@@ -34,6 +34,7 @@ function CourseReviewTab({ onCountsUpdated }) {
     const [previewActiveTab, setPreviewActiveTab] = useState("curriculum");
     const [expandedSections, setExpandedSections] = useState({});
     const previewRequestIdRef = useRef(0);
+    const fetchRequestIdRef = useRef(0);
 
     const handleOpenPreview = async (course) => {
         if (!course) return;
@@ -112,6 +113,9 @@ function CourseReviewTab({ onCountsUpdated }) {
     const [selectedLevel, setSelectedLevel] = useState("all");
     const [quizCompleteness, setQuizCompleteness] = useState("all");
     const [sortOrder, setSortOrder] = useState("recent");
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalCount, setTotalCount] = useState(0);
+    const pageSize = 20;
     const [viewMode, setViewMode] = useState(() => {
         return localStorage.getItem("cm_course_view_mode") || "grid";
     });
@@ -147,9 +151,10 @@ function CourseReviewTab({ onCountsUpdated }) {
         return () => clearTimeout(handler);
     }, [searchQuery]);
 
-    // Clear selection when filters or search change
+    // Clear selection and reset page when filters or search change
     useEffect(() => {
         setSelectedCourseIds([]);
+        setCurrentPage(1);
     }, [filterStatus, selectedCategory, selectedLevel, quizCompleteness, debouncedSearch, sortOrder]);
 
     // Toggle view mode and persist
@@ -175,6 +180,7 @@ function CourseReviewTab({ onCountsUpdated }) {
 
     // Fetch courses with real live parameters
     const fetchCourses = useCallback(async (isSilentRefresh = false) => {
+        const reqId = ++fetchRequestIdRef.current;
         if (!isSilentRefresh) setLoading(true);
         else setRefreshing(true);
 
@@ -185,9 +191,12 @@ function CourseReviewTab({ onCountsUpdated }) {
             if (sortOrder) params.append("ordering", sortOrder);
             if (debouncedSearch.trim()) params.append("search", debouncedSearch.trim());
             params.append("view", "table");
+            params.append("page", String(currentPage));
+            params.append("page_size", String(pageSize));
 
             const url = `/admin/courses-pending-review/?${params.toString()}`;
             const response = await apiInstance.get(url);
+            if (fetchRequestIdRef.current !== reqId) return;
 
             let data = [];
             if (Array.isArray(response.data)) {
@@ -197,6 +206,11 @@ function CourseReviewTab({ onCountsUpdated }) {
             }
 
             setCourses(data);
+            const serverCount = typeof response.data?.count === "number" ? response.data.count : data.length;
+            setTotalCount(serverCount);
+            if (data.length === 0 && currentPage > 1 && serverCount > 0) {
+                setCurrentPage(1);
+            }
 
             // Update live stats from backend response if available
             if (response.data?.stats) {
@@ -208,6 +222,7 @@ function CourseReviewTab({ onCountsUpdated }) {
                 onCountsUpdatedRef.current();
             }
         } catch (error) {
+            if (fetchRequestIdRef.current !== reqId) return;
             console.error("[CourseReviewTab] Error fetching courses:", error);
             Toast().fire({
                 icon: "error",
@@ -215,10 +230,12 @@ function CourseReviewTab({ onCountsUpdated }) {
                 text: error.response?.data?.detail || "Terjadi kesalahan saat memuat data"
             });
         } finally {
-            setLoading(false);
-            setRefreshing(false);
+            if (fetchRequestIdRef.current === reqId) {
+                setLoading(false);
+                setRefreshing(false);
+            }
         }
-    }, [filterStatus, selectedCategory, sortOrder, debouncedSearch]);
+    }, [filterStatus, selectedCategory, sortOrder, debouncedSearch, currentPage]);
 
     useEffect(() => {
         fetchCategories();
@@ -1991,6 +2008,36 @@ function CourseReviewTab({ onCountsUpdated }) {
                             })}
                         </tbody>
                     </table>
+                </div>
+            )}
+
+            {/* Server-side Pagination Controls */}
+            {!loading && totalCount > pageSize && (
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
+                    <span className="small text-muted">
+                        Menampilkan {((currentPage - 1) * pageSize) + 1}–{Math.min(currentPage * pageSize, totalCount)} dari {totalCount} kursus
+                    </span>
+                    <div className="d-flex align-items-center gap-2">
+                        <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            disabled={currentPage <= 1 || refreshing}
+                            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        >
+                            <i className="fas fa-chevron-left me-1"></i> Sebelumnya
+                        </button>
+                        <span className="small fw-semibold px-2">
+                            Hal {currentPage} / {Math.max(1, Math.ceil(totalCount / pageSize))}
+                        </span>
+                        <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            disabled={currentPage >= Math.ceil(totalCount / pageSize) || refreshing}
+                            onClick={() => setCurrentPage((p) => p + 1)}
+                        >
+                            Berikutnya <i className="fas fa-chevron-right ms-1"></i>
+                        </button>
+                    </div>
                 </div>
             )}
 

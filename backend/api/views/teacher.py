@@ -92,10 +92,44 @@ class TeacherCourseDetailAPIView(generics.RetrieveDestroyAPIView):
     permission_classes = [IsAuthenticated]
     authentication_classes = [JWTAuthentication]
 
+    def get_serializer_class(self):
+        if self.request.query_params.get('mode') == 'evaluation':
+            return api_serializer.TeacherCourseEvaluationHeaderSerializer
+        return api_serializer.CourseEditSerializer
+
     def get_object(self):
         course_id = self.kwargs['course_id']
         try:
-            course = api_models.Course.objects.get(course_id=course_id)
+            qs = api_models.Course.objects.select_related(
+                'category',
+                'teacher',
+                'teacher__user',
+                'parent_course',
+            )
+            if self.request.query_params.get('mode') != 'evaluation':
+                qs = qs.prefetch_related(
+                    'curriculum__variant_items',
+                    'quizzes__questions__choices',
+                    'quizzes__questions__variant',
+                    'games',
+                    'features',
+                    'requirements',
+                    'learning_outcomes',
+                    'tags',
+                    'published_copies__category',
+                    'published_copies__curriculum__variant_items',
+                    'published_copies__quizzes__questions__choices',
+                    'published_copies__games',
+                    'published_copies__features',
+                    'published_copies__requirements',
+                    'published_copies__learning_outcomes',
+                )
+            if str(course_id).isdigit():
+                course = qs.filter(Q(course_id=str(course_id)) | Q(id=int(course_id))).first()
+                if course is None:
+                    raise api_models.Course.DoesNotExist
+            else:
+                course = qs.get(course_id=course_id)
             
             # 🔒 FIX: Pastikan user yang login adalah pemilik kursus ini (atau admin)
             user = self.request.user
@@ -105,7 +139,7 @@ class TeacherCourseDetailAPIView(generics.RetrieveDestroyAPIView):
                 getattr(user, 'current_role', '') == 'admin' or 
                 getattr(user, 'role', '') == 'admin'
             )
-            if course.teacher.user != user and not is_admin:
+            if not is_admin and (not course.teacher or course.teacher.user != user):
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("Akses ditolak. Anda tidak memiliki izin memodifikasi kursus ini.")
 
@@ -165,7 +199,17 @@ class TeacherCourseDetailAPIView(generics.RetrieveDestroyAPIView):
                             "published_course_id": str(course.course_id)
                         }
                     }, status=status.HTTP_403_FORBIDDEN)
-            
+
+            if request.query_params.get('mode') == 'evaluation':
+                from django.core.cache import cache
+                cache_key = f"teacher_course_eval_header:v1:{course.course_id}"
+                cached = cache.get(cache_key)
+                if cached is not None:
+                    return Response(cached, status=status.HTTP_200_OK)
+                data = self.get_serializer(course).data
+                cache.set(cache_key, data, timeout=120)
+                return Response(data, status=status.HTTP_200_OK)
+
             serializer = self.get_serializer(course)
             return Response(serializer.data, status=status.HTTP_200_OK)
             
@@ -256,90 +300,101 @@ class TeacherCourseDetailAPIView(generics.RetrieveDestroyAPIView):
     
 
 
+def _parse_teacher_id(raw_id):
+    """Safely parse teacher_id route kwarg; returns positive int or None."""
+    if raw_id is None:
+        return None
+    s = str(raw_id).strip()
+    if s.isdigit():
+        val = int(s)
+        return val if val > 0 else None
+    return None
+
+
 class TeacherSummaryAPIView(generics.ListAPIView):
     """
     Teacher Summary API (Mengatasi Temuan Pentest H-01 IDOR)
-    
-    Secured with:
-    - JWT authentication (IsAuthenticated)
-    - Anti-IDOR Permission (IsOwnerOrStaff):
-      Teacher hanya dapat melihat ringkasan performa/siswa miliknya sendiri,
-      kecuali pengguna memiliki hak akses admin/staff.
+    Optimized: single SQL DISTINCT count + Redis cache (Zero N+1).
     """
     serializer_class = api_serializer.TeacherSummarySerializer
     permission_classes = [IsAuthenticated, IsOwnerOrStaff]
     authentication_classes = [JWTAuthentication]
 
     def get_queryset(self):
-        teacher_id = self.kwargs['teacher_id']
-        
-        # Handle case where teacher_id is 0 or invalid
-        if not teacher_id or teacher_id == 0:
-            return [{
-                "total_courses": 0,
-                "total_students": 0,
-            }]
-        
+        from django.core.cache import cache
+
+        teacher_id = _parse_teacher_id(self.kwargs.get('teacher_id'))
+        empty_summary = [{"total_courses": 0, "total_students": 0, "average_rating": 0.0, "total_reviews": 0}]
+        if not teacher_id:
+            return empty_summary
+
+        cache_key = f"teacher_summary:v1:{teacher_id}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
         try:
             teacher = api_models.Teacher.objects.get(id=teacher_id)
         except api_models.Teacher.DoesNotExist:
-            return [{
-                "total_courses": 0,
-                "total_students": 0,
-            }]
+            return empty_summary
 
-        one_month_ago = datetime.today() - timedelta(days=28)
-
-        # [*] PHASE 4.60C: Filter to only top-level parent courses
-        # is_published_version=False: Exclude student-facing published versions
-        # parent_course__isnull=True: Exclude draft revisions of published courses
         total_courses = api_models.Course.objects.filter(
-            teacher=teacher, 
+            teacher=teacher,
             is_published_version=False,
-            parent_course__isnull=True
+            parent_course__isnull=True,
         ).count()
 
-        enrolled_courses = api_models.EnrolledCourse.objects.filter(teacher=teacher)
-        unique_student_ids = set()
-        students = []
+        total_students = (
+            api_models.EnrolledCourse.objects.filter(
+                Q(teacher=teacher) | Q(course__teacher=teacher),
+                user_id__isnull=False,
+            )
+            .values('user_id')
+            .distinct()
+            .count()
+        )
 
-        for course in enrolled_courses:
-            if course.user_id not in unique_student_ids:
-                user = User.objects.get(id=course.user_id)
-                student = {
-                    "full_name": user.profile.full_name,
-                    "image": resolve_profile_avatar_url(profile=user.profile),
-                    "country": user.profile.country,
-                    "date": course.date
-                }
+        review_agg = api_models.Review.objects.filter(
+            course__teacher=teacher,
+            active=True,
+        ).aggregate(avg_r=Avg('rating'), cnt=Count('id'))
 
-                students.append(student)
-                unique_student_ids.add(course.user_id)
-
-        return [{
+        result = [{
             "total_courses": total_courses,
-            "total_students": len(students),
+            "total_students": total_students,
+            "average_rating": round(float(review_agg['avg_r']), 1) if review_agg['avg_r'] is not None else 0.0,
+            "total_reviews": int(review_agg['cnt'] or 0),
         }]
-    
+        cache.set(cache_key, result, timeout=120)
+        return result
+
     def list(self, request, *args, **kwargs):
         queryset = self.get_queryset()
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
 
 
+class OptionalTeacherCoursePagination(PageNumberPagination):
+    """Paginate teacher courses only when page or page_size query param is provided."""
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+    def paginate_queryset(self, queryset, request, view=None):
+        if 'page' not in request.query_params and 'page_size' not in request.query_params:
+            return None
+        return super().paginate_queryset(queryset, request, view=view)
+
 
 class TeacherCourseListAPIView(generics.ListAPIView):
     """
     Teacher Draft Course List API (Mengatasi Temuan Pentest H-01 IDOR)
-    
-    Secured with:
-    - JWT authentication (IsAuthenticated)
-    - Anti-IDOR Permission (IsOwnerOrStaff)
+    Optimized: bulk preloads for ?view=dashboard (Zero N+1) + optional pagination.
     """
     serializer_class = api_serializer.CourseSerializer
     permission_classes = [IsAuthenticated, IsOwnerOrStaff]
     authentication_classes = [JWTAuthentication]
-    pagination_class = None  # [*] PHASE 4 - Disable pagination for direct array response
+    pagination_class = OptionalTeacherCoursePagination
 
     def get_serializer_class(self):
         if self.request.query_params.get('view') == 'dashboard':
@@ -347,25 +402,172 @@ class TeacherCourseListAPIView(generics.ListAPIView):
         return api_serializer.CourseSerializer
 
     def get_queryset(self):
-        teacher_id = self.kwargs['teacher_id']
-        
-        # Handle case where teacher_id is 0 or invalid
-        if not teacher_id or teacher_id == 0:
+        teacher_id = _parse_teacher_id(self.kwargs.get('teacher_id'))
+        if not teacher_id:
             return api_models.Course.objects.none()
-        
+
         try:
             teacher = api_models.Teacher.objects.get(id=teacher_id)
-            # [*] PHASE 4.77 FIXED: Show ONLY draft courses (not published or draft revisions)
-            # Instructor should only see courses they can edit
-            # - is_published_version=False: Exclude student-facing published copies
-            # - parent_course__isnull=True: Show only original drafts (not revisions)
-            return api_models.Course.objects.filter(
+            qs = api_models.Course.objects.filter(
                 teacher=teacher,
-                is_published_version=False,  # Only drafts
-                parent_course__isnull=True   # Only original courses (not revisions)
-            ).select_related('category', 'teacher', 'teacher__user').order_by('-date')
+                is_published_version=False,
+                parent_course__isnull=True,
+            ).select_related('category', 'teacher', 'teacher__user')
+
+            search = (self.request.query_params.get('search') or '').strip()
+            if search:
+                qs = qs.filter(
+                    Q(title__icontains=search)
+                    | Q(category__title__icontains=search)
+                    | Q(level__icontains=search)
+                )
+
+            status_param = (self.request.query_params.get('status') or '').strip()
+            if status_param and status_param.lower() != 'all':
+                if status_param == 'Rejected':
+                    qs = qs.filter(Q(platform_status='Rejected') | (Q(rejection_reason__isnull=False) & ~Q(rejection_reason='')))
+                elif status_param == 'Review':
+                    qs = qs.filter(Q(platform_status='Review') | Q(teacher_course_status='Review')).exclude(platform_status='Rejected')
+                elif status_param == 'Published':
+                    qs = qs.filter(Q(platform_status='Published') | Q(is_published_version=True)).exclude(
+                        Q(platform_status__in=['Rejected', 'Review']) | Q(teacher_course_status='Review')
+                    )
+                elif status_param == 'Draft':
+                    qs = qs.filter(Q(platform_status='Draft') | Q(teacher_course_status='Draft')).exclude(
+                        Q(platform_status__in=['Rejected', 'Review', 'Published']) | Q(teacher_course_status='Review')
+                    )
+
+            level_param = (self.request.query_params.get('level') or '').strip()
+            if level_param and level_param.lower() != 'all':
+                qs = qs.filter(level__iexact=level_param)
+
+            sort_param = (self.request.query_params.get('sort') or 'newest').strip()
+            if sort_param == 'oldest':
+                qs = qs.order_by('date')
+            elif sort_param == 'title_asc':
+                qs = qs.order_by('title')
+            elif sort_param == 'title_desc':
+                qs = qs.order_by('-title')
+            elif sort_param == 'students_desc':
+                qs = qs.annotate(
+                    _enr_direct=Count('enrolledcourse', distinct=True),
+                    _enr_pub=Count('published_copies__enrolledcourse', distinct=True),
+                ).order_by(-(F('_enr_direct') + F('_enr_pub')), '-date')
+            else:
+                qs = qs.order_by('-date')
+
+            return qs
         except api_models.Teacher.DoesNotExist:
             return api_models.Course.objects.none()
+
+    def _build_teacher_courses_summary(self, teacher_id):
+        from django.core.cache import cache
+        cache_key = f"teacher_courses_summary:v1:{teacher_id}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        base_courses = list(
+            api_models.Course.objects.filter(
+                teacher_id=teacher_id,
+                is_published_version=False,
+                parent_course__isnull=True,
+            ).values('id', 'platform_status', 'teacher_course_status', 'is_published_version', 'rejection_reason')
+        )
+        total_courses = len(base_courses)
+        if total_courses == 0:
+            summary = {
+                'totalCourses': 0,
+                'publishedCourses': 0,
+                'draftCourses': 0,
+                'totalStudents': 0,
+                'avgCompletionRate': 0,
+                'totalPendingIntegrity': 0,
+            }
+            cache.set(cache_key, summary, timeout=60)
+            return summary
+
+        parent_ids = [c['id'] for c in base_courses]
+        published_ids = set()
+        published_count = 0
+        draft_count = 0
+        for c in base_courses:
+            has_rej = bool(c['rejection_reason']) or c['platform_status'] == 'Rejected'
+            is_rev = (not has_rej) and (c['platform_status'] == 'Review' or c['teacher_course_status'] == 'Review')
+            is_pub = (not has_rej) and (not is_rev) and (c['platform_status'] == 'Published' or c['is_published_version'])
+            if is_pub:
+                published_count += 1
+                published_ids.add(c['id'])
+            elif has_rej or is_rev or c['platform_status'] == 'Draft' or c['teacher_course_status'] == 'Draft':
+                draft_count += 1
+
+        copy_to_parent = {cid: cid for cid in parent_ids}
+        all_related_ids = set(parent_ids)
+        for copy_id, parent_id in api_models.Course.objects.filter(
+            parent_course_id__in=parent_ids
+        ).values_list('id', 'parent_course_id'):
+            copy_to_parent[copy_id] = parent_id
+            all_related_ids.add(copy_id)
+
+        cert_by_cid = dict(
+            api_models.Certificate.objects.filter(course_id__in=all_related_ids)
+            .values('course_id')
+            .annotate(c=Count('user_id', distinct=True))
+            .values_list('course_id', 'c')
+        )
+        enr_agg = (
+            api_models.EnrolledCourse.objects.filter(course_id__in=all_related_ids)
+            .values('course_id')
+            .annotate(
+                total_cnt=Count('id'),
+                grad_cnt=Count('id', filter=Q(cached_completion_percentage__gte=100.0)),
+                pending_cnt=Count('id', filter=Q(integrity_status='pending_review')),
+            )
+        )
+        total_students = 0
+        total_published_students = 0
+        total_graduated = 0
+        total_pending_integrity = 0
+        for row in enr_agg:
+            cid_row = row['course_id']
+            p_cid = copy_to_parent.get(cid_row)
+            t_cnt = row['total_cnt'] or 0
+            total_students += t_cnt
+            if p_cid in published_ids:
+                total_published_students += t_cnt
+                total_graduated += min(t_cnt, max(row['grad_cnt'] or 0, cert_by_cid.get(cid_row, 0)))
+                total_pending_integrity += row['pending_cnt'] or 0
+
+        avg_completion_rate = round((total_graduated / total_published_students) * 100) if total_published_students > 0 else 0
+        summary = {
+            'totalCourses': total_courses,
+            'publishedCourses': published_count,
+            'draftCourses': draft_count,
+            'totalStudents': total_students,
+            'avgCompletionRate': avg_completion_rate,
+            'totalPendingIntegrity': total_pending_integrity,
+        }
+        cache.set(cache_key, summary, timeout=60)
+        return summary
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        target_courses = list(page) if page is not None else list(queryset)
+
+        serializer_context = self.get_serializer_context()
+        if request.query_params.get('view') == 'dashboard' and target_courses:
+            from api.views.admin_views import AdminCourseListAPIView
+            serializer_context['admin_course_preloads'] = AdminCourseListAPIView()._build_admin_course_preloads(target_courses)
+
+        serializer = self.get_serializer(target_courses, many=True, context=serializer_context)
+        if page is not None:
+            resp = self.get_paginated_response(serializer.data)
+            if request.query_params.get('view') == 'dashboard':
+                teacher_id = _parse_teacher_id(self.kwargs.get('teacher_id'))
+                resp.data['summary'] = self._build_teacher_courses_summary(teacher_id) if teacher_id else {}
+            return resp
+        return Response(serializer.data)
 
 
 
@@ -414,17 +616,28 @@ class TeacherReviewListAPIView(generics.ListAPIView):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        teacher_id = self.kwargs['teacher_id']
-        
-        # Handle case where teacher_id is 0 or invalid
-        if not teacher_id or teacher_id == 0:
+        teacher_id = _parse_teacher_id(self.kwargs.get('teacher_id'))
+        if not teacher_id:
             return api_models.Review.objects.none()
-        
+
         try:
             teacher = api_models.Teacher.objects.get(id=teacher_id)
-            return api_models.Review.objects.filter(course__teacher=teacher)
+            return (
+                api_models.Review.objects.filter(course__teacher=teacher)
+                .select_related('user', 'user__profile', 'course')
+                .order_by('-date')
+            )
         except api_models.Teacher.DoesNotExist:
             return api_models.Review.objects.none()
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        limit = request.query_params.get('limit')
+        if limit and str(limit).isdigit() and int(limit) > 0:
+            limited_qs = queryset[:min(int(limit), 100)]
+            serializer = self.get_serializer(limited_qs, many=True)
+            return Response(serializer.data)
+        return super().list(request, *args, **kwargs)
     
 
 
@@ -641,18 +854,22 @@ class TeacherStudentsListAPIView(viewsets.ViewSet):
     
     def list(self, request, teacher_id=None):
         try:
-            # Handle case where teacher_id is 0 or invalid
-            if not teacher_id or teacher_id == 0:
+            parsed_teacher_id = _parse_teacher_id(teacher_id)
+            if not parsed_teacher_id:
                 return Response([])
-            
-            teacher = api_models.Teacher.objects.get(id=teacher_id)
+
+            teacher = api_models.Teacher.objects.get(id=parsed_teacher_id)
 
             enrolled_courses = (
                 api_models.EnrolledCourse.objects
-                .filter(Q(teacher=teacher) | Q(course__teacher=teacher))
+                .filter(Q(teacher=teacher) | Q(course__teacher=teacher), user_id__isnull=False)
                 .select_related('course', 'user', 'user__profile', 'user__profile__organization_unit', 'user__profile__position')
                 .order_by('-date')
             )
+            limit_param = request.query_params.get('limit')
+            if limit_param and str(limit_param).isdigit() and int(limit_param) > 0:
+                # Fetch bounded rows in SQL when dashboard only needs recent students
+                enrolled_courses = enrolled_courses[:min(int(limit_param) * 3, 500)]
             
             students_map = {}
             for ec in enrolled_courses:
@@ -720,6 +937,9 @@ class TeacherStudentsListAPIView(viewsets.ViewSet):
             for s in students:
                 s['courses_count'] = len(s['courses'])
 
+            if limit_param and str(limit_param).isdigit() and int(limit_param) > 0:
+                students = students[:min(int(limit_param), 100)]
+
             return Response(students)
         except api_models.Teacher.DoesNotExist:
             return Response({'error': 'Teacher not found'}, status=404)
@@ -737,59 +957,107 @@ class TeacherBestSellingCourseAPIView(viewsets.ViewSet):
 
     def list(self, request, teacher_id=None):
         try:
-            # Handle case where teacher_id is 0 or invalid
-            if not teacher_id or teacher_id == 0:
+            parsed_teacher_id = _parse_teacher_id(teacher_id)
+            if not parsed_teacher_id:
                 return Response([])
-            
+
+            from django.core.cache import cache
             from api.url_utils import clean_and_process_image_url
-            
-            teacher = api_models.Teacher.objects.get(id=teacher_id)
-            courses_with_sales = []
-            # [*] PHASE 4.60C: Filter to only top-level parent courses
-            # is_published_version=False: Exclude student-facing published versions  
-            # parent_course__isnull=True: Exclude draft revisions of published courses
-            courses = api_models.Course.objects.filter(
-                teacher=teacher, 
-                is_published_version=False,
-                parent_course__isnull=True
+
+            limit_param = request.query_params.get('limit')
+            limit_val = min(int(limit_param), 100) if (limit_param and str(limit_param).isdigit() and int(limit_param) > 0) else None
+
+            cache_key = f"teacher_best_courses:v1:{parsed_teacher_id}:{limit_val or 'all'}"
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return Response(cached)
+
+            teacher = api_models.Teacher.objects.get(id=parsed_teacher_id)
+            courses = list(
+                api_models.Course.objects.filter(
+                    teacher=teacher,
+                    is_published_version=False,
+                    parent_course__isnull=True,
+                )
             )
+            if not courses:
+                cache.set(cache_key, [], timeout=120)
+                return Response([])
 
+            course_ids = [c.id for c in courses]
+
+            # Include published copies so enrollments & reviews on published versions roll up accurately
+            copy_to_parent = {cid: cid for cid in course_ids}
+            all_related_ids = set(course_ids)
+            for copy_id, parent_id in api_models.Course.objects.filter(
+                parent_course_id__in=course_ids
+            ).values_list('id', 'parent_course_id'):
+                copy_to_parent[copy_id] = parent_id
+                all_related_ids.add(copy_id)
+
+            # 1. Bulk sales counts (working + published copies)
+            sales_map = {cid: 0 for cid in course_ids}
+            for cid, cnt in (
+                api_models.EnrolledCourse.objects.filter(course_id__in=all_related_ids)
+                .values('course_id')
+                .annotate(c=Count('id'))
+                .values_list('course_id', 'c')
+            ):
+                parent_cid = copy_to_parent.get(cid)
+                if parent_cid is not None:
+                    sales_map[parent_cid] += cnt or 0
+
+            # 2. Bulk average ratings (working + published copies)
+            rating_sum_map = {cid: 0.0 for cid in course_ids}
+            rating_cnt_map = {cid: 0 for cid in course_ids}
+            for cid, cnt, total_r in (
+                api_models.Review.objects.filter(course_id__in=all_related_ids, active=True)
+                .values('course_id')
+                .annotate(c=Count('id'), s=Sum('rating'))
+                .values_list('course_id', 'c', 's')
+            ):
+                parent_cid = copy_to_parent.get(cid)
+                if parent_cid is not None:
+                    rating_cnt_map[parent_cid] += cnt or 0
+                    rating_sum_map[parent_cid] += float(total_r or 0)
+
+            # 3. Bulk lecture durations
+            lectures_map = {cid: [] for cid in course_ids}
+            for cid, dur in api_models.VariantItem.objects.filter(
+                variant__course_id__in=course_ids
+            ).values_list('variant__course_id', 'duration'):
+                if dur is not None:
+                    total_seconds = int(dur.total_seconds())
+                    minutes, seconds = divmod(total_seconds, 60)
+                    content_dur = f"{minutes}m {seconds}s"
+                else:
+                    content_dur = "0m 0s"
+                lectures_map[cid].append({'content_duration': content_dur})
+
+            courses_with_sales = []
             for course in courses:
-                sales = course.enrolledcourse_set.count()
-
-                # Get average rating safely
-                try:
-                    avg_rating = course.average_rating()
-                    if avg_rating is None:
-                        avg_rating = 0
-                except:
-                    avg_rating = 0
-
-                # ✨ PHASE 4.77+: Include lectures/materials for JP calculation
-                lectures_data = []
-                try:
-                    variant_items = api_models.VariantItem.objects.filter(variant__course=course)
-                    for item in variant_items:
-                        lectures_data.append({
-                            'content_duration': item.content_duration,
-                        })
-                except:
-                    lectures_data = []
-
+                cid = course.id
+                sales = sales_map.get(cid, 0)
+                r_cnt = rating_cnt_map.get(cid, 0)
+                avg_rating = round(rating_sum_map[cid] / r_cnt, 1) if r_cnt > 0 else 0
                 courses_with_sales.append({
-                    'id': course.id,  # Database PK
-                    'course_id': course.course_id,  # Course unique identifier string for routing
+                    'id': cid,
+                    'course_id': course.course_id,
                     'image': clean_and_process_image_url(course.image),
                     'title': course.title if course.title else 'Untitled Course',
                     'sales': sales,
-                    'students': {'length': sales},  # Frontend expects students.length
+                    'students_count': sales,
+                    'students': {'length': sales},
                     'average_rating': avg_rating,
-                    'lectures': lectures_data,  # ✨ PHASE 4.77+: Include lectures for JP calculation
+                    'total_jam_pelatihan': getattr(course, 'total_jam_pelatihan', 0) or 0,
+                    'lectures': lectures_map.get(cid, []),
                 })
 
-            # Sort by sales (descending) to show best selling courses first
             courses_with_sales.sort(key=lambda x: x['sales'], reverse=True)
+            if limit_val is not None:
+                courses_with_sales = courses_with_sales[:limit_val]
 
+            cache.set(cache_key, courses_with_sales, timeout=120)
             return Response(courses_with_sales)
         except api_models.Teacher.DoesNotExist:
             return Response({'error': 'Teacher not found'}, status=404)
@@ -819,32 +1087,125 @@ class TeacherCourseOrdersListAPIView(generics.ListAPIView):
 
 
 
+class TeacherQAPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class TeacherQuestionAnswerListAPIView(generics.ListAPIView):
     serializer_class = api_serializer.Question_AnswerSerializer
     permission_classes = [IsAuthenticated, IsOwnerOrStaff]
     authentication_classes = [JWTAuthentication]
+    pagination_class = TeacherQAPagination
 
     def get_queryset(self):
-        teacher_id = self.kwargs['teacher_id']
-        
-        # Handle case where teacher_id is 0 or invalid
-        if not teacher_id or teacher_id == 0:
+        from django.db.models import Prefetch
+        teacher_id = _parse_teacher_id(self.kwargs.get('teacher_id'))
+        if not teacher_id:
             return api_models.Question_Answer.objects.none()
-        
+
         try:
             teacher = api_models.Teacher.objects.get(id=teacher_id)
-            # ✨ PHASE 7.10+: Handle dual-copy versioning system
-            # Questions can be associated with EITHER:
-            # 1. Draft courses (is_published_version=False, parent_course__isnull=True)
-            # 2. Published versions (is_published_version=True, parent_course__isnull=False)
-            # We need to return questions from both to show all discussions to instructor
-            from django.db.models import Q
-            return api_models.Question_Answer.objects.filter(
-                Q(course__teacher=teacher) &  # All courses for this teacher
-                (Q(course__is_published_version=False) | Q(course__is_published_version=True))  # Both draft and published
-            ).order_by('-date')
+            qs = (
+                api_models.Question_Answer.objects.filter(course__teacher=teacher)
+                .select_related(
+                    'user',
+                    'user__profile',
+                    'user__profile__organization_unit',
+                    'user__profile__position',
+                    'variant_item',
+                    'variant_item__variant',
+                    'course',
+                    'course__teacher',
+                )
+                .prefetch_related(
+                    Prefetch(
+                        'reply_messages',
+                        queryset=api_models.Question_Answer_Message.objects.select_related(
+                            'user',
+                            'user__profile',
+                            'user__profile__organization_unit',
+                            'user__profile__position',
+                        ).order_by('date'),
+                    )
+                )
+            )
+
+            course_id_param = (self.request.query_params.get('course_id') or '').strip()
+            if course_id_param:
+                course_filter = (
+                    Q(id=int(course_id_param)) | Q(course_id=course_id_param)
+                    if course_id_param.isdigit()
+                    else Q(course_id=course_id_param)
+                )
+                target_courses = list(
+                    api_models.Course.objects.filter(teacher=teacher).filter(course_filter).values_list('id', 'parent_course_id')
+                )
+                if target_courses:
+                    related_ids = set()
+                    parent_ids = set()
+                    for cid, pid in target_courses:
+                        related_ids.add(cid)
+                        if pid:
+                            parent_ids.add(pid)
+                            related_ids.add(pid)
+                    copy_ids = api_models.Course.objects.filter(
+                        Q(parent_course_id__in=related_ids | parent_ids)
+                    ).values_list('id', flat=True)
+                    related_ids.update(copy_ids)
+                    qs = qs.filter(course_id__in=related_ids)
+                else:
+                    return api_models.Question_Answer.objects.none()
+
+            search_param = (self.request.query_params.get('search') or '').strip()
+            if search_param:
+                qs = qs.filter(
+                    Q(title__icontains=search_param)
+                    | Q(user__full_name__icontains=search_param)
+                )
+
+            return qs.order_by('-date')
         except api_models.Teacher.DoesNotExist:
             return api_models.Question_Answer.objects.none()
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        target_items = list(page) if page is not None else list(queryset)
+
+        serializer_context = self.get_serializer_context()
+        if target_items:
+            qa_ids = [q.id for q in target_items]
+            course_ids = {q.course_id for q in target_items if q.course_id}
+
+            likes_count_map = dict(
+                api_models.Question_Answer_Like.objects.filter(question_id__in=qa_ids)
+                .values('question_id')
+                .annotate(c=Count('id'))
+                .values_list('question_id', 'c')
+            )
+            serializer_context['likes_count_map'] = likes_count_map
+
+            if request.user and request.user.is_authenticated:
+                serializer_context['user_liked_ids'] = set(
+                    api_models.Question_Answer_Like.objects.filter(
+                        question_id__in=qa_ids, user=request.user
+                    ).values_list('question_id', flat=True)
+                )
+                serializer_context['user_enrollment_map'] = dict(
+                    api_models.EnrolledCourse.objects.filter(
+                        user=request.user, course_id__in=course_ids
+                    ).values_list('course_id', 'enrollment_id')
+                )
+            else:
+                serializer_context['user_liked_ids'] = set()
+                serializer_context['user_enrollment_map'] = {}
+
+        serializer = self.get_serializer(target_items, many=True, context=serializer_context)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
     
 
 
@@ -1359,17 +1720,15 @@ class InstructorActivitiesAPIView(generics.ListAPIView):
         """Filter activities for instructor's courses - BOTH student and instructor activities"""
         user = self.request.user
         
-        # Get all courses taught by this instructor
-        courses = api_models.Course.objects.filter(teacher__user=user)
+        # Get all course IDs taught by this instructor
+        course_ids = list(api_models.Course.objects.filter(teacher__user=user).values_list('id', flat=True))
         
-        # Get ALL activities in instructor's courses (REMOVED .exclude(user=user))
-        # ✨ PHASE 53+ FIX: Show both:
-        #   1. Student activities in these courses
-        #   2. Instructor's own teaching activities for these courses
-        # The role_at_time field distinguishes them at database level
         from django.db.models import Q
-        queryset = api_models.ActivityLog.objects.filter(
-            Q(course__in=courses) | Q(user=user, role_at_time='instructor')
+        queryset = (
+            api_models.ActivityLog.objects.filter(
+                Q(course_id__in=course_ids) | Q(user=user, role_at_time='instructor')
+            )
+            .select_related('user', 'course')
         )
         
         # Filter by activity type
@@ -1377,10 +1736,22 @@ class InstructorActivitiesAPIView(generics.ListAPIView):
         if activity_type:
             queryset = queryset.filter(activity_type=activity_type)
         
-        # Filter by specific course
-        course_id = self.request.query_params.get('course_id')
+        # Filter by specific course (include both working course and its published copies)
+        course_id = (self.request.query_params.get('course_id') or '').strip()
         if course_id:
-            queryset = queryset.filter(course_id=course_id)
+            if course_id.isdigit():
+                matched_ids = set(
+                    api_models.Course.objects.filter(
+                        Q(id=int(course_id)) | Q(parent_course_id=int(course_id))
+                    ).values_list('id', flat=True)
+                )
+            else:
+                matched_ids = set(
+                    api_models.Course.objects.filter(
+                        Q(course_id=course_id) | Q(parent_course__course_id=course_id)
+                    ).values_list('id', flat=True)
+                )
+            queryset = queryset.filter(course_id__in=matched_ids) if matched_ids else queryset.none()
         
         # Filter by specific user (for finding specific student or instructor activities)
         user_id = self.request.query_params.get('user_id')
@@ -1583,8 +1954,8 @@ class InstructorPointsBreakdownAPIView(APIView):
     def get(self, request, *args, **kwargs):
         user = request.user if request.user.is_authenticated else None
         
-        teacher_id = request.query_params.get('teacher_id')
-        user_id = request.query_params.get('user_id')
+        teacher_id = _parse_teacher_id(request.query_params.get('teacher_id'))
+        user_id = _parse_teacher_id(request.query_params.get('user_id'))
         
         target_user = None
         target_teacher = None
@@ -1614,22 +1985,36 @@ class InstructorPointsBreakdownAPIView(APIView):
                 {"detail": "Instruktur / Pengguna tidak ditemukan"},
                 status=status.HTTP_404_NOT_FOUND
             )
-            
-        # Self-healing synchronization: Check if teacher has published courses not yet in PointsAuditLog
-        if target_user:
-            published_courses = api_models.Course.objects.filter(
+
+        period = request.query_params.get('period', 'lifetime')
+        if period not in ('lifetime', 'yearly', 'monthly'):
+            period = 'lifetime'
+
+        from django.core.cache import cache
+        cache_key = f"instructor_points_breakdown:v1:{target_user.id}:{period}"
+        cached_payload = cache.get(cache_key)
+        if cached_payload is not None:
+            return Response(cached_payload, status=status.HTTP_200_OK)
+
+        # Self-healing synchronization: Check in bulk if teacher has published courses not yet in PointsAuditLog
+        published_courses = list(
+            api_models.Course.objects.filter(
                 teacher__user=target_user,
                 is_published_version=True,
                 platform_status='Published'
-            )
-            for pub_course in published_courses:
-                has_audit = api_models.PointsAuditLog.objects.filter(
+            ).only('id', 'title')
+        )
+        if published_courses:
+            existing_pub_ids = set(
+                api_models.PointsAuditLog.objects.filter(
                     user=target_user,
                     points_type='instructor',
                     activity_type='course_published',
-                    course_id=pub_course.id
-                ).exists()
-                if not has_audit:
+                    course_id__in=[c.id for c in published_courses],
+                ).values_list('course_id', flat=True)
+            )
+            for pub_course in published_courses:
+                if pub_course.id not in existing_pub_ids:
                     api_models.InstructorPoints.add_points(
                         target_user,
                         100,
@@ -1684,9 +2069,8 @@ class InstructorPointsBreakdownAPIView(APIView):
             period_logs_qs = instructor_logs_qs.order_by('-awarded_at')
             current_period_points = lifetime_points_actual
         
-        # Get logs for the selected period
-        all_logs = list(period_logs_qs)
-        audit_logs = all_logs[:50]
+        # Fetch only the latest 50 rows for history display (never load all logs into RAM)
+        audit_logs = list(period_logs_qs[:50])
         
         history = []
         for log in audit_logs:
@@ -1713,37 +2097,35 @@ class InstructorPointsBreakdownAPIView(APIView):
                 'awarded_at': log.awarded_at,
             })
             
-        # Summary counts by activity_type computed over audit logs of the selected period
-        summary = {
-            'course_published': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'course_published'),
-                'count': sum(1 for l in all_logs if l.activity_type == 'course_published')
-            },
-            'student_completion': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'student_completion'),
-                'count': sum(1 for l in all_logs if l.activity_type == 'student_completion')
-            },
-            'student_enrollment': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'student_enrollment'),
-                'count': sum(1 for l in all_logs if l.activity_type == 'student_enrollment')
-            },
-            'student_rating': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'student_rating' and 'testimonial' not in (l.description or '').lower()),
-                'count': sum(1 for l in all_logs if l.activity_type == 'student_rating' and 'testimonial' not in (l.description or '').lower())
-            },
-            'exam_verification': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'exam_verification'),
-                'count': sum(1 for l in all_logs if l.activity_type == 'exam_verification')
-            },
-            'qa_answer': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'qa_answer'),
-                'count': sum(1 for l in all_logs if l.activity_type == 'qa_answer')
-            },
-            'platform_testimonial': {
-                'points': sum(l.points_awarded for l in all_logs if l.activity_type == 'platform_testimonial' or (l.activity_type == 'student_rating' and 'testimonial' in (l.description or '').lower())),
-                'count': sum(1 for l in all_logs if l.activity_type == 'platform_testimonial' or (l.activity_type == 'student_rating' and 'testimonial' in (l.description or '').lower()))
+        # Summary counts & points by activity_type computed 100% in SQL
+        def _agg_audit_summary(qs):
+            agg = qs.aggregate(
+                cp_pts=Sum('points_awarded', filter=Q(activity_type='course_published')),
+                cp_cnt=Count('id', filter=Q(activity_type='course_published')),
+                sc_pts=Sum('points_awarded', filter=Q(activity_type='student_completion')),
+                sc_cnt=Count('id', filter=Q(activity_type='student_completion')),
+                se_pts=Sum('points_awarded', filter=Q(activity_type='student_enrollment')),
+                se_cnt=Count('id', filter=Q(activity_type='student_enrollment')),
+                sr_pts=Sum('points_awarded', filter=Q(activity_type='student_rating') & ~Q(description__icontains='testimonial')),
+                sr_cnt=Count('id', filter=Q(activity_type='student_rating') & ~Q(description__icontains='testimonial')),
+                ev_pts=Sum('points_awarded', filter=Q(activity_type='exam_verification')),
+                ev_cnt=Count('id', filter=Q(activity_type='exam_verification')),
+                qa_pts=Sum('points_awarded', filter=Q(activity_type='qa_answer')),
+                qa_cnt=Count('id', filter=Q(activity_type='qa_answer')),
+                pt_pts=Sum('points_awarded', filter=Q(activity_type='platform_testimonial') | (Q(activity_type='student_rating') & Q(description__icontains='testimonial'))),
+                pt_cnt=Count('id', filter=Q(activity_type='platform_testimonial') | (Q(activity_type='student_rating') & Q(description__icontains='testimonial'))),
+            )
+            return {
+                'course_published': {'points': agg['cp_pts'] or 0, 'count': agg['cp_cnt'] or 0},
+                'student_completion': {'points': agg['sc_pts'] or 0, 'count': agg['sc_cnt'] or 0},
+                'student_enrollment': {'points': agg['se_pts'] or 0, 'count': agg['se_cnt'] or 0},
+                'student_rating': {'points': agg['sr_pts'] or 0, 'count': agg['sr_cnt'] or 0},
+                'exam_verification': {'points': agg['ev_pts'] or 0, 'count': agg['ev_cnt'] or 0},
+                'qa_answer': {'points': agg['qa_pts'] or 0, 'count': agg['qa_cnt'] or 0},
+                'platform_testimonial': {'points': agg['pt_pts'] or 0, 'count': agg['pt_cnt'] or 0},
             }
-        }
+
+        summary = _agg_audit_summary(period_logs_qs)
         
         # Rank position in rankings
         rank_pos = None
@@ -1797,13 +2179,13 @@ class InstructorPointsBreakdownAPIView(APIView):
             }
         ]
 
-        # Build instructor gamification tier & contribution badges (lifetime metrics)
-        all_instructor_logs = list(instructor_logs_qs)
-        published_count = sum(1 for l in all_instructor_logs if l.activity_type == 'course_published')
-        completion_count = sum(1 for l in all_instructor_logs if l.activity_type == 'student_completion')
-        rating_count = sum(1 for l in all_instructor_logs if l.activity_type == 'student_rating' and 'testimonial' not in (l.description or '').lower())
-        qa_count = sum(1 for l in all_instructor_logs if l.activity_type == 'qa_answer')
-        exam_verif_count = sum(1 for l in all_instructor_logs if l.activity_type == 'exam_verification')
+        # Build instructor gamification tier & contribution badges (lifetime metrics, 100% SQL)
+        lifetime_summary = summary if period == 'lifetime' else _agg_audit_summary(instructor_logs_qs)
+        published_count = lifetime_summary['course_published']['count']
+        completion_count = lifetime_summary['student_completion']['count']
+        rating_count = lifetime_summary['student_rating']['count']
+        qa_count = lifetime_summary['qa_answer']['count']
+        exam_verif_count = lifetime_summary['exam_verification']['count']
 
         pts = lifetime_points_actual
         level, level_name, level_icon, level_color, min_xp, next_level_xp, next_level_name, max_level = (
@@ -1891,7 +2273,7 @@ class InstructorPointsBreakdownAPIView(APIView):
             'badges': instructor_badges,
         }
         
-        return Response({
+        payload = {
             'user_id': target_user.id,
             'teacher_name': target_user.get_full_name() or target_user.username,
             'period': period,
@@ -1904,7 +2286,9 @@ class InstructorPointsBreakdownAPIView(APIView):
             'history': history,
             'rules': rules,
             'gamification': gamification_data
-        }, status=status.HTTP_200_OK)
+        }
+        cache.set(cache_key, payload, timeout=60)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 
@@ -2186,7 +2570,8 @@ class TeacherPendingVerificationsAPIView(APIView):
 
     def get(self, request, teacher_id):
         user = request.user
-        teacher = api_models.Teacher.objects.filter(id=teacher_id).first()
+        parsed_teacher_id = _parse_teacher_id(teacher_id)
+        teacher = api_models.Teacher.objects.filter(id=parsed_teacher_id).first() if parsed_teacher_id else None
         if not teacher:
             teacher = api_models.Teacher.objects.filter(user=user).first()
 
@@ -2198,15 +2583,22 @@ class TeacherPendingVerificationsAPIView(APIView):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Akses ditolak.")
 
-        # Ambil kursus yang diampu instruktur ini
-        courses = api_models.Course.objects.filter(teacher=teacher)
-        
-        # Ambil peserta yang berstatus pending_review integritas ujian
-        pending_enrollments = api_models.EnrolledCourse.objects.filter(
-            course__in=courses,
+        # Ambil ID kursus yang diampu instruktur ini
+        course_ids = list(api_models.Course.objects.filter(teacher=teacher).values_list('id', flat=True))
+        if not course_ids:
+            return Response({"pending_count": 0, "results": []}, status=status.HTTP_200_OK)
+
+        # Ambil peserta yang berstatus pending_review integritas ujian (bounded top 50)
+        pending_qs = api_models.EnrolledCourse.objects.filter(
+            course_id__in=course_ids,
             integrity_status='pending_review',
             manual_integrity_approved=False
-        ).select_related('user', 'course', 'user__profile').order_by('-date')
+        )
+        pending_count = pending_qs.count()
+        pending_enrollments = (
+            pending_qs.select_related('user', 'course', 'user__profile')
+            .order_by('-date')[:50]
+        )
 
         results = []
         for e in pending_enrollments:
@@ -2226,7 +2618,7 @@ class TeacherPendingVerificationsAPIView(APIView):
             })
 
         return Response({
-            "pending_count": len(results),
+            "pending_count": pending_count,
             "results": results
         }, status=status.HTTP_200_OK)
 

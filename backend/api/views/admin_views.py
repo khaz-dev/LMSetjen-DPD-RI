@@ -117,6 +117,16 @@ class AdminAbuseReportsListAPIView(generics.ListAPIView):
         if status_filter:
             queryset = queryset.filter(status=status_filter)
         
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset
 
 
@@ -182,6 +192,16 @@ class AdminQAReportsListAPIView(generics.ListAPIView):
         if status_filter:
             queryset = queryset.filter(status=status_filter)
         
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset
 
 
@@ -232,16 +252,29 @@ class AdminQAReportDetailAPIView(generics.RetrieveUpdateAPIView):
 
 
 
+class OptionalAdminCoursePagination(PageNumberPagination):
+    """Paginate admin course review table when page or page_size is provided."""
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+    def paginate_queryset(self, queryset, request, view=None):
+        if 'page' not in request.query_params and 'page_size' not in request.query_params:
+            return None
+        return super().paginate_queryset(queryset, request, view=view)
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class AdminCourseListAPIView(generics.ListAPIView):
     """
     [*] PHASE 4.36+: List courses for admin review and content management
     Supports filtering by status ('Review', 'Published', 'Draft', 'Rejected', 'Disabled', 'all'),
-    searching by keyword, category filtering, sorting, and returns live summary stats.
+    searching by keyword, category filtering, sorting, optional pagination, and
+    returns live summary stats with zero N+1 queries.
     """
     serializer_class = api_serializer.CourseSerializer
     permission_classes = [IsAdminUser]  # [*] FIX: Use proper admin permission class
-    pagination_class = None  # Disable pagination for admin review list
+    pagination_class = OptionalAdminCoursePagination
 
     def get_serializer_class(self):
         if self.request.query_params.get('view') == 'table':
@@ -289,22 +322,221 @@ class AdminCourseListAPIView(generics.ListAPIView):
         else:  # recent
             queryset = queryset.order_by(F('review_submitted_date').desc(nulls_last=True), '-date')
             
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset
+
+    def _build_admin_course_preloads(self, courses):
+        """Preload all table metrics for the given courses in constant bulk queries (Zero N+1)."""
+        parent_ids = [c.id for c in courses]
+        if not parent_ids:
+            return {}
+
+        # 1. Related course IDs (parent + published/draft copies)
+        related_map = {cid: {cid} for cid in parent_ids}
+        published_copy_map = {}  # parent_id -> published_copy_id
+        all_related_ids = set(parent_ids)
+        for copy_id, parent_id, is_pub in api_models.Course.objects.filter(
+            parent_course_id__in=parent_ids
+        ).values_list('id', 'parent_course_id', 'is_published_version'):
+            related_map[parent_id].add(copy_id)
+            all_related_ids.add(copy_id)
+            if is_pub and parent_id not in published_copy_map:
+                published_copy_map[parent_id] = copy_id
+
+        # 2. VariantItems (lectures + duration + curriculum quiz count)
+        lectures_by_course = {cid: [] for cid in parent_ids}
+        duration_sec_by_course = {cid: 0 for cid in parent_ids}
+        curriculum_quizzes_by_course = {cid: 0 for cid in parent_ids}
+
+        for item_id, cid, item_type, dur in api_models.VariantItem.objects.filter(
+            variant__course_id__in=parent_ids
+        ).values_list('id', 'variant__course_id', 'item_type', 'duration'):
+            if item_type == 'quiz':
+                curriculum_quizzes_by_course[cid] += 1
+            else:
+                if dur is not None:
+                    total_seconds = int(dur.total_seconds())
+                    duration_sec_by_course[cid] += total_seconds
+                    minutes, seconds = divmod(total_seconds, 60)
+                    content_dur = f"{minutes}m {seconds}s"
+                else:
+                    content_dur = "0m 0s"
+                lectures_by_course[cid].append({
+                    "id": item_id,
+                    "duration": str(dur) if dur is not None else None,
+                    "content_duration": content_dur,
+                })
+
+        # 3. Sections count
+        sections_by_course = dict(
+            api_models.Variant.objects.filter(course_id__in=parent_ids)
+            .values('course_id')
+            .annotate(c=Count('id'))
+            .values_list('course_id', 'c')
+        )
+
+        # 4. Quiz count fallback (Quiz model where quiz_type='quiz')
+        quiz_model_count_by_course = dict(
+            api_models.Quiz.objects.filter(course_id__in=parent_ids, quiz_type='quiz')
+            .values('course_id')
+            .annotate(c=Count('id'))
+            .values_list('course_id', 'c')
+        )
+
+        # 5. Active games count
+        games_count_by_course = dict(
+            api_models.CourseGame.objects.filter(course_id__in=parent_ids, is_active=True)
+            .values('course_id')
+            .annotate(c=Count('id'))
+            .values_list('course_id', 'c')
+        )
+
+        # 6. Reviews stats per course_id (across related IDs)
+        review_stats_by_cid = {}
+        for cid, cnt, total_rating in (
+            api_models.Review.objects.filter(course_id__in=all_related_ids, active=True)
+            .values('course_id')
+            .annotate(c=Count('id'), s=Sum('rating'))
+            .values_list('course_id', 'c', 's')
+        ):
+            review_stats_by_cid[cid] = (cnt or 0, float(total_rating or 0))
+
+        # 7. Q&A count per course_id
+        qa_count_by_cid = dict(
+            api_models.Question_Answer.objects.filter(course_id__in=all_related_ids)
+            .values('course_id')
+            .annotate(c=Count('id'))
+            .values_list('course_id', 'c')
+        )
+
+        # 8. Enrollments & Certificates (100% SQL GROUP BY aggregation, ZERO Python row loops!)
+        cert_by_cid = dict(
+            api_models.Certificate.objects.filter(course_id__in=all_related_ids)
+            .values('course_id')
+            .annotate(c=Count('user_id', distinct=True))
+            .values_list('course_id', 'c')
+        )
+        enr_agg_by_cid = {}
+        for row in (
+            api_models.EnrolledCourse.objects.filter(course_id__in=all_related_ids)
+            .values('course_id')
+            .annotate(
+                total_cnt=Count('id'),
+                grad_cnt=Count('id', filter=Q(cached_completion_percentage__gte=100.0)),
+                pending_cnt=Count('id', filter=Q(integrity_status='pending_review')),
+            )
+        ):
+            enr_agg_by_cid[row['course_id']] = (
+                row['total_cnt'] or 0,
+                row['grad_cnt'] or 0,
+                row['pending_cnt'] or 0,
+            )
+
+        preloads = {}
+        for c in courses:
+            cid = c.id
+            rel_ids = related_map[cid]
+
+            students_cnt = 0
+            pending_integrity_cnt = 0
+            graduated_cnt = 0
+            for r_id in rel_ids:
+                t_cnt, g_cnt, p_cnt = enr_agg_by_cid.get(r_id, (0, 0, 0))
+                c_cnt = cert_by_cid.get(r_id, 0)
+                students_cnt += t_cnt
+                pending_integrity_cnt += p_cnt
+                graduated_cnt += min(t_cnt, max(g_cnt, c_cnt))
+
+            rev_cnt = 0
+            rev_sum = 0.0
+            for r_id in rel_ids:
+                rc, rs = review_stats_by_cid.get(r_id, (0, 0.0))
+                rev_cnt += rc
+                rev_sum += rs
+            avg_rating = round(rev_sum / rev_cnt, 1) if rev_cnt > 0 else 0
+
+            pub_copy_id = published_copy_map.get(cid)
+            qa_cnt = qa_count_by_cid.get(pub_copy_id, 0) if pub_copy_id else qa_count_by_cid.get(cid, 0)
+
+            quizzes_cnt = curriculum_quizzes_by_course[cid]
+            if quizzes_cnt == 0:
+                quizzes_cnt = quiz_model_count_by_course.get(cid, 0)
+
+            total_sec = duration_sec_by_course[cid]
+            explicit_jp = getattr(c, 'total_jam_pelatihan', None)
+            if explicit_jp is not None and int(explicit_jp) > 0:
+                jp_val = int(explicit_jp)
+            elif total_sec > 0:
+                import math
+                jp_val = math.ceil(total_sec / 2700)
+            else:
+                jp_val = 1
+
+            lectures_list = lectures_by_course[cid]
+            preloads[cid] = {
+                'lectures': lectures_list,
+                'lectures_count': len(lectures_list),
+                'games_count': games_count_by_course.get(cid, 0),
+                'students_count': students_cnt,
+                'graduated_count': graduated_cnt,
+                'pending_integrity_count': pending_integrity_cnt,
+                'reviews_count': rev_cnt,
+                'rating_count': rev_cnt,
+                'average_rating': avg_rating,
+                'qa_count': qa_cnt,
+                'total_jam_pelatihan': jp_val,
+                'curriculum_summary': {
+                    'sections_count': sections_by_course.get(cid, 0),
+                    'lessons_count': len(lectures_list),
+                    'quizzes_count': quizzes_cnt,
+                },
+            }
+
+        return preloads
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
-        serializer = self.get_serializer(queryset, many=True)
-        
+        page = self.paginate_queryset(queryset)
+        target_courses = list(page) if page is not None else list(queryset)
+
+        serializer_context = self.get_serializer_context()
+        if request.query_params.get('view') == 'table' and target_courses:
+            serializer_context['admin_course_preloads'] = self._build_admin_course_preloads(target_courses)
+
+        serializer = self.get_serializer(target_courses, many=True, context=serializer_context)
+
+        # Single-query stats aggregation (replaces 5 separate COUNT queries)
         base_qs = api_models.Course.objects.filter(is_published_version=False).exclude(platform_status='Draft')
+        stats_agg = base_qs.aggregate(
+            all=Count('id'),
+            review=Count('id', filter=Q(platform_status='Review')),
+            published=Count('id', filter=Q(platform_status='Published')),
+            rejected=Count('id', filter=Q(platform_status='Rejected')),
+            disabled=Count('id', filter=Q(platform_status='Disabled')),
+        )
         stats = {
-            'all': base_qs.count(),
-            'review': base_qs.filter(platform_status='Review').count(),
-            'published': base_qs.filter(platform_status='Published').count(),
+            'all': stats_agg['all'] or 0,
+            'review': stats_agg['review'] or 0,
+            'published': stats_agg['published'] or 0,
             'draft': 0,
-            'rejected': base_qs.filter(platform_status='Rejected').count(),
-            'disabled': base_qs.filter(platform_status='Disabled').count(),
+            'rejected': stats_agg['rejected'] or 0,
+            'disabled': stats_agg['disabled'] or 0,
         }
-        
+
+        if page is not None:
+            paginated = self.get_paginated_response(serializer.data)
+            paginated.data['stats'] = stats
+            return paginated
+
         return Response({
             'results': serializer.data,
             'stats': stats,
@@ -1048,6 +1280,12 @@ class AdminSummaryAPIView(generics.RetrieveAPIView):
 
 
 
+class AdminUserPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
 class AdminUserManagementAPIView(generics.ListAPIView):
     """
     Admin view to manage all users in the system - OPTIMIZED
@@ -1059,7 +1297,7 @@ class AdminUserManagementAPIView(generics.ListAPIView):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated, IsAdminUser]
     serializer_class = api_serializer.UserSerializer
-    pagination_class = PageNumberPagination  # Enable pagination
+    pagination_class = AdminUserPagination
     
     def get_queryset(self):
         # Verify admin access
@@ -1072,6 +1310,7 @@ class AdminUserManagementAPIView(generics.ListAPIView):
         from django.db.models import Count, Case, When, Q
         
         queryset = User.objects.select_related(
+            'admin',
             'profile',
             'profile__position',
             'profile__organization_unit'
@@ -1110,10 +1349,12 @@ class AdminUserManagementAPIView(generics.ListAPIView):
             'is_student',
             'is_instructor',
             'is_admin',
+            'is_superuser',
             'is_active',
             'last_login',
             'last_seen',
             'date_joined',
+            'admin__is_super_admin',
             'profile__image',
             'profile__external_avatar',
             'profile__unor_nama',
@@ -1160,6 +1401,16 @@ class AdminUserManagementAPIView(generics.ListAPIView):
                     Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
                 )
         
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset
 
 
@@ -1196,6 +1447,7 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
         from django.db.models import Count, Case, When, Q
         
         queryset = User.objects.select_related(
+            'admin',
             'profile',
             'profile__position',
             'profile__organization_unit'
@@ -1232,10 +1484,12 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
             'is_student',
             'is_instructor',
             'is_admin',
+            'is_superuser',
             'is_active',
             'last_login',
             'last_seen',
             'date_joined',
+            'admin__is_super_admin',
             'profile__image',
             'profile__external_avatar',
             'profile__unor_nama',
@@ -1282,6 +1536,16 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
                     Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
                 )
         
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset
     
     def get(self, request, *args, **kwargs):
@@ -1335,6 +1599,13 @@ class AdminUserStatsAPIView(generics.GenericAPIView):
             return Response({'error': 'Admin access required'}, status=status.HTTP_403_FORBIDDEN)
         
         try:
+            from django.core.cache import cache
+            cache_key = "admin_user_stats:v1"
+            if request.query_params.get('refresh') != '1':
+                cached = cache.get(cache_key)
+                if cached is not None:
+                    return Response(cached, status=status.HTTP_200_OK)
+
             from django.db.models import Q, Count
             from django.utils import timezone
             from datetime import timedelta
@@ -1342,6 +1613,7 @@ class AdminUserStatsAPIView(generics.GenericAPIView):
             now = timezone.now()
             thirty_days_ago = now - timedelta(days=30)
             seven_days_ago = now - timedelta(days=7)
+            five_min_ago = now - timedelta(minutes=5)
             
             stats = User.objects.aggregate(
                 total_users=Count('id'),
@@ -1354,13 +1626,15 @@ class AdminUserStatsAPIView(generics.GenericAPIView):
                 asn_users=Count('id', filter=Q(user_type='ASN')),
                 umum_users=Count('id', filter=Q(user_type='UMUM')),
                 new_30d=Count('id', filter=Q(date_joined__gte=thirty_days_ago)),
-                active_7d=Count('id', filter=Q(last_login__gte=seven_days_ago))
+                active_7d=Count('id', filter=Q(last_login__gte=seven_days_ago)),
+                online_users=Count('id', filter=Q(last_seen__gte=five_min_ago) | Q(last_seen__isnull=True, last_login__gte=five_min_ago)),
             )
             
             total = stats.get('total_users') or 0
             active = stats.get('active_users') or 0
             stats['active_rate'] = round((active / total * 100), 1) if total > 0 else 0
             
+            cache.set(cache_key, stats, timeout=60)
             return Response(stats, status=status.HTTP_200_OK)
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -3278,6 +3552,16 @@ class AdminInstructorRequestListAPIView(generics.ListAPIView):
                 Q(expertise_areas__icontains=search)
             )
         
+        search_param = (self.request.query_params.get('search') or '').strip()
+        if search_param:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search_param)
+                | Q(email__icontains=search_param)
+                | Q(username__icontains=search_param)
+                | Q(nip__icontains=search_param)
+                | Q(profile__unor_nama__icontains=search_param)
+            )
+
         return queryset.order_by('-request_date')
 
     def list(self, request, *args, **kwargs):
@@ -4300,88 +4584,139 @@ class AdminVisitorTrafficAnalyticsAPIView(APIView):
 
 class AdminCourseEvaluationAPIView(APIView):
     """
-    ✨ PHASE 5.2: Admin Course Evaluation & Exam Verification API
-    Menyediakan data komprehensif bagi Administrator Pengelola SDM Setjen DPD RI:
-    - Statistik Eksekutif (Total Peserta, Kelulusan, Rata-rata Skor, Total JP Terbit, Status Integritas)
-    - Riwayat Seluruh Percobaan Ujian / Kuis Peserta (Quiz Attempts Audit Trail)
-    - Butir Soal & Pilihan Jawaban Kuis untuk Transparansi Jawaban Peserta
-    - Daftar Lengkap Peserta, NIP, Unit Kerja / Kantor Daerah, Capaian JP, dan Status Sertifikat
-    - Rekapitulasi Efektivitas Belajar (Pre-Test -> Post-Test) dan Kepuasan (Kirkpatrick Level 1)
+    ✨ PHASE 5.2 + Scale Optimization: Admin Course Evaluation & Exam Verification API
+    - SQL aggregation untuk metrics (akurat pada ratusan ribu - jutaan peserta)
+    - Zero N+1 query pada QuizAttempt & EnrolledCourse
+    - Mode ringkas (?mode=snapshot) untuk Quick Snapshot Modal
+    - Redis caching + single-flight stampede protection
     """
     permission_classes = [IsAuthenticated]
     authentication_classes = [JWTAuthentication]
 
-    def get(self, request, course_id):
-        user = request.user
-        is_admin_or_staff = getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)
-        if not is_admin_or_staff:
-            return Response({"error": "Akses ditolak. Fitur ini khusus Administrator Setjen DPD RI."}, status=status.HTTP_403_FORBIDDEN)
+    FRESH_TTL_SECONDS = 180
+    STALE_TTL_SECONDS = 1800
+    LOCK_TTL_SECONDS = 30
 
-        # 1. Resolusi course (by id, course_id, or slug)
-        course = None
-        if str(course_id).isdigit():
-            course = api_models.Course.objects.filter(id=int(course_id)).first()
-        if not course:
-            course = api_models.Course.objects.filter(course_id=str(course_id)).first()
-        if not course:
-            course = api_models.Course.objects.filter(slug=str(course_id)).first()
-        if not course:
-            enr = api_models.EnrolledCourse.objects.filter(enrollment_id=str(course_id)).select_related('course').first()
-            if enr:
-                course = enr.course
-
-        if not course:
-            return Response({"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"}, status=status.HTTP_404_NOT_FOUND)
-
-        related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
-
-        # 2. Ambil data analitik leaderboard dasar dari CourseLeaderboardAPIView
+    def _compute_evaluation_payload(self, request, course, course_id, related_course_ids, is_snapshot):
         from api.views.student import CourseLeaderboardAPIView
+
+        # 1. Ambil leaderboard & evaluation (sudah di-cache di Redis oleh CourseLeaderboardAPIView)
         lb_view = CourseLeaderboardAPIView()
         lb_response = lb_view.get(request, course_id)
         lb_data = lb_response.data if lb_response.status_code == 200 else {}
         leaderboard = lb_data.get("leaderboard", [])
 
-        # 3. Hitung Bobot JP Kursus (UU ASN No. 20/2023 Pasal 49)
+        # 2. Ringkasan Eksekutif via Agregasi SQL Langsung (O(1), tidak terpotong Top-50!)
+        enr_agg = api_models.EnrolledCourse.objects.filter(
+            course_id__in=related_course_ids,
+            user_id__isnull=False,
+        ).aggregate(
+            total_enrolled=Count('user_id', distinct=True),
+            completed_count=Count(
+                'user_id',
+                distinct=True,
+                filter=Q(cached_completion_percentage__gte=100.0),
+            ),
+            flagged_count=Count('id', filter=Q(integrity_status='pending_review')),
+        )
+        total_enrolled = enr_agg['total_enrolled'] or 0
+        completed_count = enr_agg['completed_count'] or 0
+        flagged_count = enr_agg['flagged_count'] or 0
+        completion_rate = round((completed_count / total_enrolled * 100), 1) if total_enrolled > 0 else 0.0
+
         total_jp = calculate_admin_course_jp(course, related_course_ids)
+        total_jp_issued = completed_count * total_jp
 
-        # 4. Ambil Daftar Kuis & Butir Soal untuk Transparansi Jawaban
-        quizzes = api_models.Quiz.objects.filter(course_id__in=related_course_ids, is_active=True).prefetch_related('questions', 'questions__choices')
-        quizzes_list = []
-        for q in quizzes:
-            questions_data = []
-            for qn in q.questions.all().order_by('order', 'id'):
-                choices_data = []
-                for ch in qn.choices.all().order_by('order', 'id'):
-                    c_text = getattr(ch, 'choice_text', None) or getattr(ch, 'title', '') or ''
-                    choices_data.append({
-                        "choice_id": ch.choice_id,
-                        "title": c_text,
-                        "choice_text": c_text,
-                        "is_correct": ch.is_correct
-                    })
-                q_text = getattr(qn, 'question_text', None) or getattr(qn, 'title', '') or ''
-                questions_data.append({
-                    "question_id": qn.question_id,
-                    "title": q_text,
-                    "question_text": q_text,
-                    "question_type": getattr(qn, 'question_type', 'multiple_choice') or 'multiple_choice',
-                    "explanation": getattr(qn, 'explanation', '') or "",
-                    "order": qn.order,
-                    "choices": choices_data
-                })
-            quizzes_list.append({
-                "quiz_id": q.quiz_id,
-                "title": q.title,
-                "quiz_type": q.quiz_type,
-                "total_questions": len(questions_data),
-                "questions": questions_data
-            })
+        post_agg = api_models.QuizAttempt.objects.filter(
+            quiz__course_id__in=related_course_ids,
+            quiz__quiz_type='pre_post_test',
+            attempt_type='post_test',
+        ).aggregate(avg_post=Avg('score'))
+        avg_post_score = round(float(post_agg['avg_post'] or 0.0), 1)
 
-        # 5. Ambil Seluruh Riwayat Percobaan Kuis (QuizAttempts)
-        attempts_qs = api_models.QuizAttempt.objects.filter(
+        total_attempts_count = api_models.QuizAttempt.objects.filter(
             quiz__course_id__in=related_course_ids
-        ).select_related('user', 'user__profile', 'quiz').order_by('-date_attempted')
+        ).count()
+
+        # 3. Daftar Kuis (ringan untuk mode=snapshot, lengkap dengan soal untuk mode penuh)
+        attempts_by_quiz = dict(
+            api_models.QuizAttempt.objects.filter(quiz__course_id__in=related_course_ids)
+            .values('quiz_id')
+            .annotate(c=Count('id'))
+            .values_list('quiz_id', 'c')
+        )
+        quizzes_list = []
+        if is_snapshot:
+            quizzes = (
+                api_models.Quiz.objects.filter(course_id__in=related_course_ids, is_active=True)
+                .annotate(q_count=Count('questions'))
+            )
+            for q in quizzes:
+                quizzes_list.append({
+                    "quiz_id": q.quiz_id,
+                    "title": q.title,
+                    "quiz_type": q.quiz_type,
+                    "total_questions": q.q_count,
+                    "attempts_count": attempts_by_quiz.get(q.id, 0),
+                    "questions": [],
+                })
+        else:
+            quizzes = api_models.Quiz.objects.filter(
+                course_id__in=related_course_ids, is_active=True
+            ).prefetch_related('questions', 'questions__choices')
+            for q in quizzes:
+                questions_data = []
+                for qn in q.questions.all().order_by('order', 'id'):
+                    choices_data = []
+                    for ch in qn.choices.all().order_by('order', 'id'):
+                        c_text = getattr(ch, 'choice_text', None) or getattr(ch, 'title', '') or ''
+                        choices_data.append({
+                            "choice_id": ch.choice_id,
+                            "title": c_text,
+                            "choice_text": c_text,
+                            "is_correct": ch.is_correct,
+                        })
+                    q_text = getattr(qn, 'question_text', None) or getattr(qn, 'title', '') or ''
+                    questions_data.append({
+                        "question_id": qn.question_id,
+                        "title": q_text,
+                        "question_text": q_text,
+                        "question_type": getattr(qn, 'question_type', 'multiple_choice') or 'multiple_choice',
+                        "explanation": getattr(qn, 'explanation', '') or "",
+                        "order": qn.order,
+                        "choices": choices_data,
+                    })
+                quizzes_list.append({
+                    "quiz_id": q.quiz_id,
+                    "title": q.title,
+                    "quiz_type": q.quiz_type,
+                    "total_questions": len(questions_data),
+                    "questions": questions_data,
+                })
+
+        # 4. Riwayat Percobaan Kuis (Zero N+1 dengan select_related penuh + preload integrity)
+        attempt_limit = 50 if is_snapshot else 500
+        attempts_qs = list(
+            api_models.QuizAttempt.objects.filter(quiz__course_id__in=related_course_ids)
+            .select_related(
+                'user',
+                'user__profile',
+                'user__profile__organization_unit',
+                'user__profile__position',
+                'quiz',
+            )
+            .order_by('-date_attempted')[:attempt_limit]
+        )
+
+        attempt_user_ids = list({att.user_id for att in attempts_qs if att.user_id})
+        enr_integrity_map = {}
+        if attempt_user_ids:
+            for uid, istatus, inotes in api_models.EnrolledCourse.objects.filter(
+                user_id__in=attempt_user_ids,
+                course_id__in=related_course_ids,
+            ).values_list('user_id', 'integrity_status', 'integrity_notes'):
+                if uid not in enr_integrity_map:
+                    enr_integrity_map[uid] = (istatus or 'verified', inotes)
 
         attempts_list = []
         for att in attempts_qs:
@@ -4397,28 +4732,19 @@ class AdminCourseEvaluationAPIView(APIView):
                 if pos:
                     jabatan_val = getattr(pos, 'name', str(pos))
 
-            # Hitung durasi pengerjaan dalam detik
-            time_sec = None
-            if att.time_taken:
-                time_sec = int(att.time_taken.total_seconds())
-
-            # Cek integritas pengerjaan attempt
+            time_sec = int(att.time_taken.total_seconds()) if att.time_taken else None
             min_expected_sec = max(15, att.total_questions * 3)
             is_anomaly = (time_sec is not None and time_sec < min_expected_sec and att.total_questions > 0)
             anomaly_reasons = []
             if is_anomaly:
-                anomaly_reasons.append(f"Waktu pengerjaan tidak wajar ({time_sec} detik untuk {att.total_questions} butir soal)")
+                anomaly_reasons.append(
+                    f"Waktu pengerjaan tidak wajar ({time_sec} detik untuk {att.total_questions} butir soal)"
+                )
 
-            # Cari status integritas enrollment siswa
-            enr = api_models.EnrolledCourse.objects.filter(user=att.user, course_id__in=related_course_ids).first()
-            integrity_status = "verified"
-            if enr:
-                integ_data = enr.check_integrity_status()
-                integrity_status = integ_data.get("status", "verified")
-                if integ_data.get("reasons"):
-                    anomaly_reasons.extend(integ_data.get("reasons", []))
+            integrity_status, integrity_notes = enr_integrity_map.get(att.user_id, ('verified', None))
+            if integrity_status == 'rejected' and integrity_notes:
+                anomaly_reasons.append(integrity_notes)
 
-            # Format Attempt ID
             raw_att_id = att.attempt_id or str(att.id)
             display_att_id = raw_att_id if raw_att_id.startswith("ATTEMPT-") else f"ATTEMPT-{raw_att_id}"
             user_full_name = att.user.get_full_name() or getattr(att.user, 'full_name', '') or att.user.username
@@ -4446,21 +4772,19 @@ class AdminCourseEvaluationAPIView(APIView):
                 "date_attempted_display": att.date_attempted.strftime("%d %b %Y %H:%M") if att.date_attempted else "-",
                 "integrity_status": integrity_status,
                 "anomaly_flag": len(anomaly_reasons) > 0,
-                "anomaly_reasons": list(set(anomaly_reasons))
+                "anomaly_reasons": list(set(anomaly_reasons)),
             })
 
-        # 6. Kumpulkan Daftar Unit Kerja Unik
+        # 5. Kumpulkan Daftar Unit Kerja Unik
         unit_kerja_set = set()
         for s in leaderboard:
-            u_info = s.get("employee_info", {})
-            u_name = u_info.get("unit_kerja")
+            u_name = s.get("employee_info", {}).get("unit_kerja")
             if u_name and u_name != "-":
                 unit_kerja_set.add(u_name)
         for a in attempts_list:
             if a["unit_kerja"] and a["unit_kerja"] != "-":
                 unit_kerja_set.add(a["unit_kerja"])
 
-        # Standar unit kerja Setjen DPD RI (Kantor Daerah & Sekretariat)
         common_units = [
             "Kantor DPD RI Provinsi Jawa Timur",
             "Kantor DPD RI Provinsi Jawa Barat",
@@ -4473,34 +4797,31 @@ class AdminCourseEvaluationAPIView(APIView):
             "Biro Keuangan dan Perencanaan",
             "Pusat Kajian Daerah dan Anggaran",
             "Pusat Perancangan dan Kajian Kebijakan Hukum",
-            "Inspektorat"
+            "Inspektorat",
         ]
-        for cu in common_units:
-            unit_kerja_set.add(cu)
+        unit_kerja_set.update(common_units)
 
-        # 7. Ringkasan Eksekutif
-        total_enrolled = len(leaderboard)
-        completed_count = sum(1 for s in leaderboard if s.get("completion_stats", {}).get("is_completed"))
-        completion_rate = round((completed_count / total_enrolled * 100), 1) if total_enrolled > 0 else 0.0
-        total_jp_issued = completed_count * total_jp
-        flagged_count = sum(1 for s in leaderboard if s.get("integrity_check", {}).get("status") == "pending_review")
-
-        post_scores = [s.get("learning_stats", {}).get("post_score") for s in leaderboard if s.get("learning_stats", {}).get("post_score") is not None]
-        avg_post_score = round(sum(post_scores) / len(post_scores), 1) if post_scores else 0.0
-
-        return Response({
+        return {
             "course": {
                 "id": course.id,
                 "course_id": course.course_id,
                 "title": course.title,
                 "slug": course.slug,
-                "image": (course.image.url if hasattr(course.image, "url") else str(course.image)) if course.image else None,
+                "image": (
+                    (course.image.url if hasattr(course.image, "url") else str(course.image))
+                    if course.image
+                    else None
+                ),
                 "category": course.category.title if course.category else "-",
-                "teacher_name": course.teacher.user.full_name if (course.teacher and course.teacher.user) else "Instruktur Setjen DPD RI",
+                "teacher_name": (
+                    course.teacher.user.full_name
+                    if (course.teacher and course.teacher.user)
+                    else "Instruktur Setjen DPD RI"
+                ),
                 "level": course.level,
                 "platform_status": course.platform_status,
                 "total_jp": total_jp,
-                "date_created": course.date.strftime("%d %b %Y") if course.date else "-"
+                "date_created": course.date.strftime("%d %b %Y") if course.date else "-",
             },
             "metrics": {
                 "total_enrolled": total_enrolled,
@@ -4510,14 +4831,422 @@ class AdminCourseEvaluationAPIView(APIView):
                 "total_jp_issued": total_jp_issued,
                 "flagged_count": flagged_count,
                 "avg_post_score": avg_post_score,
-                "total_attempts": len(attempts_list)
+                "total_attempts": total_attempts_count,
             },
             "unit_kerja_list": sorted(list(unit_kerja_set)),
             "attempts": attempts_list,
             "quizzes": quizzes_list,
             "leaderboard": leaderboard,
-            "evaluation": lb_data.get("evaluation", {})
-        }, status=status.HTTP_200_OK)
+            "evaluation": lb_data.get("evaluation", {}),
+        }
+
+    def get(self, request, course_id):
+        import time
+        from django.core.cache import cache
+
+        user = request.user
+        is_admin_or_staff = getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)
+        if not is_admin_or_staff:
+            return Response(
+                {"error": "Akses ditolak. Fitur ini khusus Administrator Setjen DPD RI."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        course = None
+        if str(course_id).isdigit():
+            course = api_models.Course.objects.filter(
+                Q(course_id=str(course_id)) | Q(id=int(course_id))
+            ).select_related('category', 'teacher', 'teacher__user').first()
+        if not course:
+            course = api_models.Course.objects.filter(course_id=str(course_id)).select_related(
+                'category', 'teacher', 'teacher__user'
+            ).first()
+        if not course:
+            course = api_models.Course.objects.filter(slug=str(course_id)).select_related(
+                'category', 'teacher', 'teacher__user'
+            ).first()
+        if not course:
+            enr = api_models.EnrolledCourse.objects.filter(
+                enrollment_id=str(course_id)
+            ).select_related('course', 'course__category', 'course__teacher', 'course__teacher__user').first()
+            if enr:
+                course = enr.course
+
+        if not course:
+            return Response(
+                {"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        related_course_ids = (
+            course.get_related_course_ids()
+            if hasattr(course, 'get_related_course_ids')
+            else {course.id}
+        )
+        canonical_id = min(related_course_ids)
+        is_snapshot = request.query_params.get('mode') == 'snapshot'
+        mode_tag = "snapshot" if is_snapshot else "full"
+
+        fresh_key = f"admin_course_eval:{mode_tag}:v1:{canonical_id}:fresh"
+        stale_key = f"admin_course_eval:{mode_tag}:v1:{canonical_id}:stale"
+        lock_key = f"admin_course_eval:{mode_tag}:v1:{canonical_id}:lock"
+
+        if request.query_params.get('refresh') != '1':
+            cached_payload = cache.get(fresh_key)
+            if cached_payload is not None:
+                resp = Response(cached_payload, status=status.HTTP_200_OK)
+                resp["X-Cache"] = "HIT"
+                return resp
+
+        lock_acquired = cache.add(lock_key, "1", timeout=self.LOCK_TTL_SECONDS)
+        if not lock_acquired:
+            stale_payload = cache.get(stale_key)
+            if stale_payload is not None:
+                resp = Response(stale_payload, status=status.HTTP_200_OK)
+                resp["X-Cache"] = "STALE"
+                return resp
+            for _ in range(10):
+                time.sleep(0.1)
+                cached_payload = cache.get(fresh_key)
+                if cached_payload is not None:
+                    resp = Response(cached_payload, status=status.HTTP_200_OK)
+                    resp["X-Cache"] = "HIT"
+                    return resp
+
+        try:
+            payload = self._compute_evaluation_payload(
+                request, course, course_id, related_course_ids, is_snapshot
+            )
+            cache.set(fresh_key, payload, timeout=self.FRESH_TTL_SECONDS)
+            cache.set(stale_key, payload, timeout=self.STALE_TTL_SECONDS)
+            resp = Response(payload, status=status.HTTP_200_OK)
+            resp["X-Cache"] = "MISS"
+            return resp
+        finally:
+            if lock_acquired:
+                cache.delete(lock_key)
+
+
+def _resolve_admin_eval_course(course_id):
+    course = None
+    if str(course_id).isdigit():
+        course = api_models.Course.objects.filter(
+            Q(course_id=str(course_id)) | Q(id=int(course_id))
+        ).first()
+    if not course:
+        course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+    if not course:
+        course = api_models.Course.objects.filter(slug=str(course_id)).first()
+    if not course:
+        enr = api_models.EnrolledCourse.objects.filter(
+            enrollment_id=str(course_id)
+        ).select_related('course').first()
+        if enr:
+            course = enr.course
+    return course
+
+
+class AdminCourseEvaluationAttemptsAPIView(APIView):
+    """
+    Server-side paginated & searchable QuizAttempts API for
+    Tab Manajemen Integritas & Reset Ujian (.ace-table-responsive).
+    Scales cleanly to millions of attempts via SQL LIMIT/OFFSET + Zero N+1.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        user = request.user
+        if not (getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)):
+            return Response(
+                {"error": "Akses ditolak. Fitur ini khusus Administrator Setjen DPD RI."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        course = _resolve_admin_eval_course(course_id)
+        if not course:
+            return Response(
+                {"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        related_course_ids = (
+            course.get_related_course_ids()
+            if hasattr(course, 'get_related_course_ids')
+            else {course.id}
+        )
+
+        qs = (
+            api_models.QuizAttempt.objects.filter(quiz__course_id__in=related_course_ids)
+            .select_related(
+                'user',
+                'user__profile',
+                'user__profile__organization_unit',
+                'user__profile__position',
+                'quiz',
+            )
+            .order_by('-date_attempted')
+        )
+
+        search = request.query_params.get('search', '').strip()
+        if search:
+            clean_search = search.replace('ATTEMPT-', '').strip()
+            qs = qs.filter(
+                Q(attempt_id__icontains=clean_search)
+                | Q(user__full_name__icontains=search)
+                | Q(user__username__icontains=search)
+                | Q(user__nip__icontains=search)
+                | Q(user__profile__organization_unit__name__icontains=search)
+            )
+
+        attempt_type = request.query_params.get('attempt_type', 'all').strip()
+        if attempt_type and attempt_type != 'all':
+            qs = qs.filter(attempt_type=attempt_type)
+
+        status_filter = request.query_params.get('status', 'all').strip()
+        if status_filter == 'passed':
+            qs = qs.filter(is_passed=True)
+        elif status_filter == 'failed':
+            qs = qs.filter(is_passed=False)
+        elif status_filter == 'anomaly':
+            flagged_user_ids = api_models.EnrolledCourse.objects.filter(
+                course_id__in=related_course_ids,
+                integrity_status='pending_review',
+            ).values_list('user_id', flat=True)
+            qs = qs.filter(
+                Q(user_id__in=flagged_user_ids)
+                | Q(total_questions__gt=0, time_taken__lt=timedelta(seconds=15))
+            )
+
+        paginator = PageNumberPagination()
+        paginator.page_size = 25
+        paginator.page_size_query_param = 'page_size'
+        paginator.max_page_size = 100
+        page_items = list(paginator.paginate_queryset(qs, request, view=self))
+
+        page_user_ids = list({att.user_id for att in page_items if att.user_id})
+        enr_integrity_map = {}
+        if page_user_ids:
+            for uid, istatus, inotes in api_models.EnrolledCourse.objects.filter(
+                user_id__in=page_user_ids,
+                course_id__in=related_course_ids,
+            ).values_list('user_id', 'integrity_status', 'integrity_notes'):
+                if uid not in enr_integrity_map:
+                    enr_integrity_map[uid] = (istatus or 'verified', inotes)
+
+        results = []
+        for att in page_items:
+            prof = getattr(att.user, 'profile', None)
+            unit_name = "-"
+            nip_val = getattr(att.user, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
+            jabatan_val = "-"
+            if prof:
+                org_unit = getattr(prof, 'organization_unit', None)
+                if org_unit:
+                    unit_name = getattr(org_unit, 'name', str(org_unit))
+                pos = getattr(prof, 'position', None)
+                if pos:
+                    jabatan_val = getattr(pos, 'name', str(pos))
+
+            time_sec = int(att.time_taken.total_seconds()) if att.time_taken else None
+            min_expected_sec = max(15, att.total_questions * 3)
+            is_anomaly = (time_sec is not None and time_sec < min_expected_sec and att.total_questions > 0)
+            anomaly_reasons = []
+            if is_anomaly:
+                anomaly_reasons.append(
+                    f"Waktu pengerjaan tidak wajar ({time_sec} detik untuk {att.total_questions} butir soal)"
+                )
+
+            integrity_status, integrity_notes = enr_integrity_map.get(att.user_id, ('verified', None))
+            if integrity_status == 'rejected' and integrity_notes:
+                anomaly_reasons.append(integrity_notes)
+
+            raw_att_id = att.attempt_id or str(att.id)
+            display_att_id = raw_att_id if raw_att_id.startswith("ATTEMPT-") else f"ATTEMPT-{raw_att_id}"
+            user_full_name = att.user.get_full_name() or getattr(att.user, 'full_name', '') or att.user.username
+
+            results.append({
+                "id": att.id,
+                "attempt_id": display_att_id,
+                "raw_attempt_id": raw_att_id,
+                "user_id": att.user.id,
+                "user_name": user_full_name,
+                "email": att.user.email,
+                "nip": nip_val,
+                "unit_kerja": unit_name,
+                "jabatan": jabatan_val,
+                "quiz_id": att.quiz.quiz_id,
+                "quiz_title": att.quiz.title,
+                "quiz_type": att.quiz.quiz_type,
+                "attempt_type": att.attempt_type or 'quiz',
+                "score": float(att.score),
+                "total_questions": att.total_questions,
+                "correct_answers": att.correct_answers,
+                "is_passed": att.is_passed,
+                "time_taken_seconds": time_sec,
+                "date_attempted": att.date_attempted.isoformat() if att.date_attempted else None,
+                "date_attempted_display": att.date_attempted.strftime("%d %b %Y %H:%M") if att.date_attempted else "-",
+                "integrity_status": integrity_status,
+                "anomaly_flag": len(anomaly_reasons) > 0,
+                "anomaly_reasons": list(set(anomaly_reasons)),
+            })
+
+        return paginator.get_paginated_response(results)
+
+
+class AdminCourseEvaluationRecapAPIView(APIView):
+    """
+    Server-side paginated & searchable EnrolledCourse Recap API for
+    Tab Rekapitulasi Peserta Lintas Unit Kerja (.ace-table-responsive).
+    Supports 100% of enrolled participants (not capped at Top 50) at million-row scale.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def get(self, request, course_id):
+        user = request.user
+        if not (getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)):
+            return Response(
+                {"error": "Akses ditolak. Fitur ini khusus Administrator Setjen DPD RI."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        course = _resolve_admin_eval_course(course_id)
+        if not course:
+            return Response(
+                {"error": f"Kursus dengan ID '{course_id}' tidak ditemukan"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        related_course_ids = (
+            course.get_related_course_ids()
+            if hasattr(course, 'get_related_course_ids')
+            else {course.id}
+        )
+
+        qs = (
+            api_models.EnrolledCourse.objects.filter(
+                course_id__in=related_course_ids,
+                user_id__isnull=False,
+            )
+            .select_related(
+                'user',
+                'user__profile',
+                'user__profile__organization_unit',
+                'user__profile__position',
+            )
+            .order_by('-cached_completion_percentage', '-date')
+        )
+
+        unit = request.query_params.get('unit', 'all').strip()
+        if unit and unit != 'all':
+            qs = qs.filter(user__profile__organization_unit__name__iexact=unit)
+
+        status_filter = request.query_params.get('status', 'all').strip()
+        if status_filter == 'passed':
+            cert_user_ids = api_models.Certificate.objects.filter(
+                course_id__in=related_course_ids, is_valid=True
+            ).values_list('user_id', flat=True)
+            qs = qs.filter(
+                Q(cached_completion_percentage__gte=100.0) | Q(user_id__in=cert_user_ids)
+            )
+        elif status_filter == 'learning':
+            qs = qs.filter(cached_completion_percentage__lt=100.0)
+        elif status_filter == 'pending_review':
+            qs = qs.filter(integrity_status='pending_review')
+
+        search = request.query_params.get('search', '').strip()
+        if search:
+            qs = qs.filter(
+                Q(user__full_name__icontains=search)
+                | Q(user__username__icontains=search)
+                | Q(user__nip__icontains=search)
+                | Q(user__profile__position__name__icontains=search)
+            )
+
+        paginator = PageNumberPagination()
+        paginator.page_size = 25
+        paginator.page_size_query_param = 'page_size'
+        paginator.max_page_size = 100
+        page_enrs = list(paginator.paginate_queryset(qs, request, view=self))
+
+        page_user_ids = list({e.user_id for e in page_enrs if e.user_id})
+        first_pre = {}
+        best_post = {}
+        if page_user_ids:
+            for att in (
+                api_models.QuizAttempt.objects.filter(
+                    user_id__in=page_user_ids,
+                    quiz__course_id__in=related_course_ids,
+                    quiz__quiz_type='pre_post_test',
+                    attempt_type__in=['pre_test', 'post_test'],
+                )
+                .order_by('date_attempted')
+            ):
+                if att.attempt_type == 'pre_test' and att.user_id not in first_pre:
+                    first_pre[att.user_id] = float(att.score)
+                elif att.attempt_type == 'post_test':
+                    sc = float(att.score)
+                    if att.user_id not in best_post or sc > best_post[att.user_id]:
+                        best_post[att.user_id] = sc
+
+        cert_map = {}
+        if page_user_ids:
+            for cert in api_models.Certificate.objects.filter(
+                user_id__in=page_user_ids,
+                course_id__in=related_course_ids,
+                is_valid=True,
+            ):
+                if cert.user_id not in cert_map:
+                    cert_map[cert.user_id] = cert
+
+        results = []
+        for enr in page_enrs:
+            u = enr.user
+            prof = getattr(u, 'profile', None)
+            full_name = getattr(u, 'full_name', '') or (getattr(prof, 'full_name', '') if prof else '') or u.get_full_name() or u.username
+            nip = getattr(u, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
+            unit_kerja = "-"
+            jabatan = "-"
+            if prof:
+                if prof.organization_unit:
+                    unit_kerja = getattr(prof.organization_unit, 'name', str(prof.organization_unit))
+                if prof.position:
+                    jabatan = getattr(prof.position, 'name', str(prof.position))
+
+            pre_score = first_pre.get(u.id)
+            post_score = best_post.get(u.id)
+            improvement = round(post_score - pre_score, 1) if (pre_score is not None and post_score is not None) else 0.0
+            cert = cert_map.get(u.id)
+            is_completed = (float(enr.cached_completion_percentage or 0.0) >= 100.0) or (cert is not None)
+
+            results.append({
+                "user_id": u.id,
+                "username": u.username,
+                "full_name": full_name,
+                "avatar": resolve_profile_avatar_url(user=u, request=request),
+                "employee_info": {
+                    "nip": nip,
+                    "unit_kerja": unit_kerja,
+                    "jabatan": jabatan,
+                },
+                "learning_stats": {
+                    "pre_score": pre_score,
+                    "post_score": post_score,
+                    "improvement": improvement,
+                },
+                "completion_stats": {
+                    "is_completed": is_completed,
+                    "completion_percentage": round(float(enr.cached_completion_percentage or 0.0), 1),
+                },
+                "integrity_check": {
+                    "status": enr.integrity_status or "verified",
+                    "has_certificate": cert is not None,
+                    "certificate_id": cert.certificate_id if cert else None,
+                },
+            })
+
+        return paginator.get_paginated_response(results)
 
 
 class AdminResetQuizAttemptAPIView(APIView):

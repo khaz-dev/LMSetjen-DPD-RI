@@ -4273,33 +4273,37 @@ function CourseEditCurriculum() {
         try {
             setUiState(prev => ({ ...prev, loading: true }));
 
-            // ✨ PHASE 4.177: Only fetch categories if not already loaded
-            // Skip if category is already populated to avoid duplicate API calls
-            if (!category || category.length === 0) {
-                const categoriesResponse = await useAxios.get(`course/category/`);
-                setCategory(categoriesResponse.data);
+            // ✨ PHASE 4.177+: Fetch categories (if needed), quizzes, SCORM modules, and course details in parallel
+            const needCategories = !category || category.length === 0;
+            const [catRes, quizRes, scormRes, courseRes] = await Promise.allSettled([
+                needCategories ? useAxios.get(`course/category/`) : Promise.resolve(null),
+                useAxios.get(`quiz/list-create/?course_id=${param.course_id}`),
+                useAxios.get(`teacher/upload-elearning-module/?course_id=${param.course_id}`),
+                useAxios.get(`teacher/course-detail/${param.course_id}/`),
+            ]);
+
+            if (needCategories && catRes.status === "fulfilled" && catRes.value?.data) {
+                setCategory(catRes.value.data);
             }
 
-            // ✨ Fetch course quizzes for curriculum insertion and pre/post-test detection
-            try {
-                const quizResponse = await useAxios.get(`quiz/list-create/?course_id=${param.course_id}`);
-                const quizList = Array.isArray(quizResponse.data) ? quizResponse.data : (quizResponse.data?.results || []);
+            if (quizRes.status === "fulfilled" && quizRes.value) {
+                const quizList = Array.isArray(quizRes.value.data) ? quizRes.value.data : (quizRes.value.data?.results || []);
                 setCourseQuizzes(quizList);
-            } catch (qErr) {
-                console.warn("[CourseEditCurriculum] Could not fetch course quizzes:", qErr);
+            } else if (quizRes.status === "rejected") {
+                console.warn("[CourseEditCurriculum] Could not fetch course quizzes:", quizRes.reason);
             }
 
-            // ✨ Fetch available SCORM / H5P modules for curriculum insertion
-            try {
-                const scormResponse = await useAxios.get(`teacher/upload-elearning-module/?course_id=${param.course_id}`);
-                const moduleList = Array.isArray(scormResponse.data?.modules) ? scormResponse.data.modules : [];
+            if (scormRes.status === "fulfilled" && scormRes.value) {
+                const moduleList = Array.isArray(scormRes.value.data?.modules) ? scormRes.value.data.modules : [];
                 setAvailableScormModules(moduleList);
-            } catch (sErr) {
-                console.warn("[CourseEditCurriculum] Could not fetch SCORM modules:", sErr);
+            } else if (scormRes.status === "rejected") {
+                console.warn("[CourseEditCurriculum] Could not fetch SCORM modules:", scormRes.reason);
             }
 
-            // Fetch course details
-            const courseResponse = await useAxios.get(`teacher/course-detail/${param.course_id}/`);
+            if (courseRes.status === "rejected") {
+                throw courseRes.reason;
+            }
+            const courseResponse = courseRes.value;
             setCourse(courseResponse.data);
 
             // Set variants with proper mapping from backend Variant/VariantItem structure

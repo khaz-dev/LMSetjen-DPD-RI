@@ -25,6 +25,15 @@ function Dashboard() {
     // ✨ PHASE 11.12+: Wrap fetch logic for usePageCache
     const fetchDashboardData = useCallback(async () => {
         const teacherId = UserData()?.teacher_id;
+        if (!teacherId) {
+            return {
+                stats: {},
+                courses: [],
+                students: [],
+                reviews: [],
+                bestCourses: []
+            };
+        }
 
         const [
             statsResponse,
@@ -34,10 +43,10 @@ function Dashboard() {
             bestCoursesResponse
         ] = await Promise.all([
             useAxios.get(`teacher/summary/${teacherId}/`),
-            useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard`),
-            useAxios.get(`teacher/student-lists/${teacherId}/`),
-            useAxios.get(`teacher/review-lists/${teacherId}/`),
-            useAxios.get(`teacher/best-course-earning/${teacherId}/`)
+            useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard&page=1&page_size=100`),
+            useAxios.get(`teacher/student-lists/${teacherId}/?limit=20`),
+            useAxios.get(`teacher/review-lists/${teacherId}/?limit=20`),
+            useAxios.get(`teacher/best-course-earning/${teacherId}/?limit=10`)
         ]);
 
         // Normalize responses to arrays (handle both array and paginated responses)
@@ -47,7 +56,7 @@ function Dashboard() {
         const bestCoursesData = Array.isArray(bestCoursesResponse.data) ? bestCoursesResponse.data : (bestCoursesResponse.data?.results || []);
 
         return {
-            stats: statsResponse.data[0] || {},
+            stats: statsResponse.data?.[0] || {},
             courses: coursesData,
             students: studentsData,
             reviews: reviewsData,
@@ -138,18 +147,22 @@ function Dashboard() {
         };
     }, [courses, stats.total_courses]);
 
-    // Memoize enhanced statistics calculation (Notifikasi Belum Dibaca & Pertanyaan Tertunda removed)
+    // Memoize enhanced statistics calculation (prefer SQL-aggregated summary stats, fallback to reviews list)
     const enhancedStats = useMemo(() => {
         const reviewsArray = Array.isArray(reviews) ? reviews : [];
-        const averageRating = reviewsArray.length > 0
-            ? (reviewsArray.reduce((sum, review) => sum + (parseFloat(review.rating) || 0), 0) / reviewsArray.length).toFixed(1)
-            : "0.0";
+        const hasSummaryRating = stats.average_rating !== undefined && stats.average_rating !== null;
+        const hasSummaryReviews = stats.total_reviews !== undefined && stats.total_reviews !== null;
+        const averageRating = hasSummaryRating
+            ? Number(stats.average_rating).toFixed(1)
+            : (reviewsArray.length > 0
+                ? (reviewsArray.reduce((sum, review) => sum + (parseFloat(review.rating) || 0), 0) / reviewsArray.length).toFixed(1)
+                : "0.0");
 
         return {
             averageRating,
-            totalReviews: reviewsArray.length
+            totalReviews: hasSummaryReviews ? stats.total_reviews : reviewsArray.length
         };
-    }, [reviews]);
+    }, [reviews, stats.average_rating, stats.total_reviews]);
 
     // Memoize total content duration calculation
     const totalContentDuration = useMemo(() => {

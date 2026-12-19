@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import Sidebar from "./Partials/Sidebar";
@@ -19,10 +19,24 @@ import "./Courses.css";
 function Courses() {
     const isCollapsed = useInstructorSidebarCollapse();
     const [searchQuery, setSearchQuery] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [selectedStatus, setSelectedStatus] = useState("all");
     const [selectedLevel, setSelectedLevel] = useState("all");
     const [sortBy, setSortBy] = useState("newest");
+    const [currentPage, setCurrentPage] = useState(1);
+    const pageSize = 12;
     const [isRefreshing, setIsRefreshing] = useState(false);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const trimmed = searchQuery.trim();
+            if (trimmed !== debouncedSearch) {
+                setCurrentPage(1);
+                setDebouncedSearch(trimmed);
+            }
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchQuery, debouncedSearch]);
 
     // View mode: 'grid' or 'list', persisted in localStorage
     const [viewMode, setViewMode] = useState(() => {
@@ -34,27 +48,51 @@ function Courses() {
         localStorage.setItem("instructorCoursesViewMode", mode);
     };
 
-    // Fetch courses data for instructor
+    // Fetch courses data for instructor (server-side paginated & filtered)
     const fetchCoursesData = useCallback(async () => {
-        const response = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/?view=dashboard`);
+        const teacherId = UserData()?.teacher_id;
+        if (!teacherId) {
+            return { results: [], count: 0, summary: null };
+        }
 
-        // Handle both array and paginated response formats
-        const coursesData = Array.isArray(response.data)
-            ? response.data
-            : (response.data?.results || []);
+        const params = new URLSearchParams({
+            view: "dashboard",
+            page: String(currentPage),
+            page_size: String(pageSize),
+            sort: sortBy,
+        });
+        if (debouncedSearch) params.set("search", debouncedSearch);
+        if (selectedStatus !== "all") params.set("status", selectedStatus);
+        if (selectedLevel !== "all") params.set("level", selectedLevel);
 
-        return coursesData;
-    }, []);
+        const response = await useAxios.get(`teacher/course-lists/${teacherId}/?${params.toString()}`);
+
+        if (Array.isArray(response.data)) {
+            return { results: response.data, count: response.data.length, summary: null };
+        }
+        return {
+            results: response.data?.results || [],
+            count: response.data?.count ?? (response.data?.results?.length || 0),
+            summary: response.data?.summary || null,
+        };
+    }, [currentPage, pageSize, debouncedSearch, selectedStatus, selectedLevel, sortBy]);
+
+    const cacheKey = `instructor-courses:p${currentPage}:s${debouncedSearch}:st${selectedStatus}:lv${selectedLevel}:so${sortBy}`;
 
     // Page cache hook
-    const { data: rawCourses, loading, refetch } = usePageCache(
-        "instructor-courses",
+    const { data: rawPayload, loading, refetch } = usePageCache(
+        cacheKey,
         fetchCoursesData,
         { showLoadingOnStale: false }
     );
 
-    // Ensure courses is always an array even if cache returns null
-    const courses = useMemo(() => (Array.isArray(rawCourses) ? rawCourses : []), [rawCourses]);
+    const courses = useMemo(
+        () => (Array.isArray(rawPayload) ? rawPayload : (Array.isArray(rawPayload?.results) ? rawPayload.results : [])),
+        [rawPayload]
+    );
+    const totalCount = Array.isArray(rawPayload) ? rawPayload.length : (rawPayload?.count ?? courses.length);
+    const serverSummary = !Array.isArray(rawPayload) ? rawPayload?.summary : null;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
     // Refresh handler
     const handleRefresh = async () => {
@@ -76,8 +114,12 @@ function Courses() {
         }
     };
 
-    // KPI Metrics calculation with Monev support
+    // KPI Metrics calculation with Monev support (prefer server-side SQL summary when paginated)
     const metrics = useMemo(() => {
+        if (serverSummary) {
+            return serverSummary;
+        }
+
         const total = courses.length;
         if (total === 0) {
             return {
@@ -141,7 +183,7 @@ function Courses() {
             avgCompletionRate: avgCompletionRate,
             totalPendingIntegrity: totalPendingIntegrity,
         };
-    }, [courses]);
+    }, [courses, serverSummary]);
 
     // Filter and Sort Courses
     const filteredCourses = useMemo(() => {
@@ -194,7 +236,9 @@ function Courses() {
                 return new Date(a.date || 0) - new Date(b.date || 0);
             }
             if (sortBy === "students_desc") {
-                return (b.students?.length || 0) - (a.students?.length || 0);
+                const bCount = b.students_count ?? (Array.isArray(b.students) ? b.students.length : (b.students || 0));
+                const aCount = a.students_count ?? (Array.isArray(a.students) ? a.students.length : (a.students || 0));
+                return bCount - aCount;
             }
             if (sortBy === "title_asc") {
                 return (a.title || "").localeCompare(b.title || "");
@@ -211,9 +255,11 @@ function Courses() {
     // Reset filters
     const handleResetFilters = () => {
         setSearchQuery("");
+        setDebouncedSearch("");
         setSelectedStatus("all");
         setSelectedLevel("all");
         setSortBy("newest");
+        setCurrentPage(1);
     };
 
     const isFilterActive = searchQuery.trim() !== "" || selectedStatus !== "all" || selectedLevel !== "all" || sortBy !== "newest";
@@ -390,10 +436,10 @@ function Courses() {
                                                 <select
                                                     className="form-select courses-select"
                                                     value={selectedStatus}
-                                                    onChange={(e) => setSelectedStatus(e.target.value)}
+                                                    onChange={(e) => { setCurrentPage(1); setSelectedStatus(e.target.value); }}
                                                     title="Filter berdasarkan status"
                                                 >
-                                                    <option value="all">Semua Status ({courses.length})</option>
+                                                    <option value="all">Semua Status ({metrics.totalCourses})</option>
                                                     <option value="Published">Dipublikasikan — Monev Aktif ({metrics.publishedCourses})</option>
                                                     <option value="Draft">Draf ({metrics.draftCourses})</option>
                                                     <option value="Review">Menunggu Review</option>
@@ -406,7 +452,7 @@ function Courses() {
                                                 <select
                                                     className="form-select courses-select"
                                                     value={selectedLevel}
-                                                    onChange={(e) => setSelectedLevel(e.target.value)}
+                                                    onChange={(e) => { setCurrentPage(1); setSelectedLevel(e.target.value); }}
                                                     title="Filter berdasarkan level"
                                                 >
                                                     <option value="all">Semua Level</option>
@@ -421,7 +467,7 @@ function Courses() {
                                                 <select
                                                     className="form-select courses-select"
                                                     value={sortBy}
-                                                    onChange={(e) => setSortBy(e.target.value)}
+                                                    onChange={(e) => { setCurrentPage(1); setSortBy(e.target.value); }}
                                                     title="Urutkan kursus"
                                                 >
                                                     <option value="newest">Terbaru</option>
@@ -471,21 +517,21 @@ function Courses() {
                                                     {selectedStatus !== "all" && (
                                                         <span className="filter-chip">
                                                             Status: {selectedStatus}
-                                                            <i className="fas fa-times ms-1" onClick={() => setSelectedStatus("all")}></i>
+                                                            <i className="fas fa-times ms-1" onClick={() => { setCurrentPage(1); setSelectedStatus("all"); }}></i>
                                                         </span>
                                                     )}
 
                                                     {selectedLevel !== "all" && (
                                                         <span className="filter-chip">
                                                             Level: {selectedLevel}
-                                                            <i className="fas fa-times ms-1" onClick={() => setSelectedLevel("all")}></i>
+                                                            <i className="fas fa-times ms-1" onClick={() => { setCurrentPage(1); setSelectedLevel("all"); }}></i>
                                                         </span>
                                                     )}
 
                                                     {sortBy !== "newest" && (
                                                         <span className="filter-chip">
                                                             Urutan: {sortBy === "oldest" ? "Terlama" : sortBy === "students_desc" ? "Peserta Terbanyak" : sortBy === "title_asc" ? "Judul A-Z" : "Judul Z-A"}
-                                                            <i className="fas fa-times ms-1" onClick={() => setSortBy("newest")}></i>
+                                                            <i className="fas fa-times ms-1" onClick={() => { setCurrentPage(1); setSortBy("newest"); }}></i>
                                                         </span>
                                                     )}
 
@@ -499,7 +545,7 @@ function Courses() {
                                                 </div>
 
                                                 <span className="filtered-count-badge text-muted">
-                                                    Menampilkan <strong>{filteredCourses.length}</strong> dari {courses.length} kursus
+                                                    Menampilkan <strong>{filteredCourses.length}</strong> dari {totalCount} kursus
                                                 </span>
                                             </div>
                                         )}
@@ -525,6 +571,32 @@ function Courses() {
                                             />
                                         )}
                                     </div>
+
+                                    {totalPages > 1 && (
+                                        <div className="d-flex justify-content-between align-items-center mt-4 pt-3 border-top flex-wrap gap-2">
+                                            <span className="text-muted small">
+                                                Halaman <strong>{currentPage}</strong> dari <strong>{totalPages}</strong> ({totalCount} kursus)
+                                            </span>
+                                            <div className="btn-group btn-group-sm">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-secondary"
+                                                    disabled={currentPage <= 1}
+                                                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                                >
+                                                    <i className="fas fa-chevron-left me-1"></i> Sebelumnya
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-secondary"
+                                                    disabled={currentPage >= totalPages}
+                                                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                                >
+                                                    Berikutnya <i className="fas fa-chevron-right ms-1"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </>
                             )}
 

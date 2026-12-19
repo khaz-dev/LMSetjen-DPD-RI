@@ -35,13 +35,16 @@ function InstructorNotifications() {
     const [totalCount, setTotalCount] = useState(0);
     const isCollapsed = useInstructorSidebarCollapse();
 
-    // Debounce search input to avoid excessive API requests
+    // Debounce search input to avoid excessive API requests and reset to page 1 on change
     useEffect(() => {
         const timer = setTimeout(() => {
-            setDebouncedSearch(searchTerm);
+            if (searchTerm !== debouncedSearch) {
+                setPage(1);
+                setDebouncedSearch(searchTerm);
+            }
         }, 300);
         return () => clearTimeout(timer);
-    }, [searchTerm]);
+    }, [searchTerm, debouncedSearch]);
 
     // Points breakdown state
     const [pointsData, setPointsData] = useState(null);
@@ -154,8 +157,12 @@ function InstructorNotifications() {
 
     // Fetch instructor courses
     const fetchData = async () => {
+        const teacherId = UserData()?.teacher_id;
+        if (!teacherId) {
+            return { courses: [] };
+        }
         try {
-            const coursesRes = await useAxios.get(`teacher/course-lists/${UserData()?.teacher_id}/?view=dashboard`);
+            const coursesRes = await useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard&page=1&page_size=100`);
             const coursesData = Array.isArray(coursesRes.data) ? coursesRes.data : (coursesRes.data?.results || []);
             setCourses(coursesData);
             return { courses: coursesData };
@@ -206,11 +213,9 @@ function InstructorNotifications() {
                     params.append('search', debouncedSearch.trim());
                 }
 
-                // Standard DRF PageNumberPagination & LimitOffsetPagination compatibility
+                // Standard DRF PageNumberPagination
                 params.append('page', page);
                 params.append('page_size', pageSize);
-                params.append('limit', pageSize);
-                params.append('offset', (page - 1) * pageSize);
 
                 const response = await useAxios.get(`instructor/activities/?${params.toString()}`);
 

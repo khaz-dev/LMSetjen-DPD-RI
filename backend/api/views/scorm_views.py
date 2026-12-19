@@ -59,7 +59,7 @@ class UploadElearningModuleAPIView(APIView):
                 Q(author=request.user) | Q(course__teacher__user=request.user) | Q(course__isnull=True)
             )
 
-        queryset = queryset.distinct().order_by('-tanggal_dibuat')
+        queryset = queryset.select_related('course', 'author').distinct().order_by('-tanggal_dibuat')
         serializer = LearningModuleSerializer(queryset, many=True, context={'request': request})
         return Response({"modules": serializer.data}, status=status.HTTP_200_OK)
 

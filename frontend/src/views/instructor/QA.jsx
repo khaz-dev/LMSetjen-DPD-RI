@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import dayjs, { moment } from "../../utils/dayjs";
 
@@ -118,7 +118,7 @@ function QA() {
             throw new Error("Teacher ID not found. Please make sure you are logged in as a teacher.");
         }
 
-        const response = await useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard`);
+        const response = await useAxios.get(`teacher/course-lists/${teacherId}/?view=dashboard&page=1&page_size=100`);
 
         // Handle both array and paginated response formats
         const courseData = Array.isArray(response.data) ? response.data : (response.data?.results || []);
@@ -156,9 +156,15 @@ function QA() {
             const teacherId = UserData()?.teacher_id;
             const userId = UserData()?.user_id;  // ✨ PHASE 7.25: Get current user_id for like status
 
-            // ✨ PHASE 7.25: Pass user_id as query parameter so serializer can determine like status
+            const targetCourseId = course?.published_version?.course_id || course?.course_id || course?.id;
+            // ✨ PHASE 7.25: Pass user_id & course_id so backend filters in SQL & determines like status
             const response = await useAxios.get(`teacher/question-answer-list/${teacherId}/`, {
-                params: { user_id: userId }
+                params: {
+                    user_id: userId,
+                    ...(targetCourseId ? { course_id: targetCourseId } : {}),
+                    page: 1,
+                    page_size: 50,
+                }
             });
 
             // Extract all questions
@@ -357,6 +363,36 @@ function QA() {
     useEffect(() => {
         console.log("[Selected Course State] Updated - course_id:", selectedCourse?.course_id, "qa_count:", selectedCourse?.qa_count, "title:", selectedCourse?.title);
     }, [selectedCourse]);
+
+    // Derive sections & lessons for filter dropdowns (from selectedCourse.curriculum or loaded questions)
+    const availableSections = useMemo(() => {
+        if (Array.isArray(selectedCourse?.curriculum) && selectedCourse.curriculum.length > 0) {
+            return selectedCourse.curriculum;
+        }
+        const map = new Map();
+        questions.forEach((q) => {
+            if (q.variant?.variant_id) {
+                const key = String(q.variant.variant_id);
+                if (!map.has(key)) {
+                    map.set(key, {
+                        variant_id: q.variant.variant_id,
+                        title: q.variant.title,
+                        variant_items: []
+                    });
+                }
+                if (q.variant_item?.variant_item_id) {
+                    const sec = map.get(key);
+                    if (!sec.variant_items.some((i) => String(i.variant_item_id) === String(q.variant_item.variant_item_id))) {
+                        sec.variant_items.push({
+                            variant_item_id: q.variant_item.variant_item_id,
+                            title: q.variant_item.title
+                        });
+                    }
+                }
+            }
+        });
+        return Array.from(map.values());
+    }, [selectedCourse, questions]);
 
     // ✨ PHASE 7.8-7.9: Filter questions by search term, bagian, and pelajaran
     useEffect(() => {
@@ -681,14 +717,24 @@ function QA() {
 
         console.log(`[Forum Polling] Starting polling for QA ID: ${qaId}`);
 
-        // Poll every 3 seconds to fetch updated conversation data
+        // Poll every 15 seconds (paused when tab is hidden)
         pollingIntervalRef.current = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
             try {
                 // Fetch the latest questions which includes the current conversation
                 const teacherId = UserData()?.teacher_id;
+                const userId = UserData()?.user_id;
                 if (!teacherId || !selectedCourse) return;
 
-                const response = await useAxios.get(`teacher/question-answer-list/${teacherId}/`);
+                const targetCourseId = selectedCourse?.published_version?.course_id || selectedCourse?.course_id || selectedCourse?.id;
+                const response = await useAxios.get(`teacher/question-answer-list/${teacherId}/`, {
+                    params: {
+                        user_id: userId,
+                        ...(targetCourseId ? { course_id: targetCourseId } : {}),
+                        page: 1,
+                        page_size: 50,
+                    }
+                });
                 const questionsArray = Array.isArray(response.data?.results) ? response.data.results : (Array.isArray(response.data) ? response.data : []);
 
                 // Find the current conversation in the latest data
@@ -698,16 +744,15 @@ function QA() {
                     // Update selected conversation with latest data
                     setSelectedConversation(updatedConversation);
 
-                    // Update questions list
+                    // Update questions list (filter effect will update filteredQuestions)
                     setQuestions(questionsArray);
-                    setFilteredQuestions(questionsArray);
 
                     console.log(`[Forum Polling] Updated QA ${qaId}: likes_count=${updatedConversation.likes_count}, messages=${updatedConversation.messages?.length}`);
                 }
             } catch (error) {
                 console.log("[Forum Polling] Error fetching updates:", error.message);
             }
-        }, 3000); // Poll every 3 seconds
+        }, 15000); // Poll every 15 seconds
     };
 
     // ✨ PHASE 7.24: Stop polling when closing conversation
@@ -728,8 +773,9 @@ function QA() {
 
         console.log("[Report Polling] Starting polling for report status updates");
 
-        // Poll every 3 seconds to fetch updated report status
+        // Poll every 15 seconds to fetch updated report status (paused when tab is hidden)
         reportPollingIntervalRef.current = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
             try {
                 if (!selectedCourse || !reportingQuestion) return;
 
@@ -766,7 +812,7 @@ function QA() {
             } catch (error) {
                 console.log("[Report Polling] Error fetching report updates:", error.message);
             }
-        }, 3000); // Poll every 3 seconds
+        }, 15000); // Poll every 15 seconds
     };
 
     // ✨ PHASE 7.26: Stop polling for report status
@@ -787,17 +833,24 @@ function QA() {
 
         console.log("[Questions Polling] Starting polling for questions list updates");
 
-        // Poll every 3 seconds to fetch updated questions with latest like counts and user_liked status
+        // Poll every 15 seconds (paused when tab is hidden)
         questionsPollingIntervalRef.current = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
             try {
                 const teacherId = UserData()?.teacher_id;
                 const userId = UserData()?.user_id;
 
                 if (!teacherId || !courseToPolled) return;
 
-                // Fetch fresh questions from API
+                const targetCourseId = courseToPolled?.published_version?.course_id || courseToPolled?.course_id || courseToPolled?.id;
+                // Fetch fresh questions from API (filtered by course_id in SQL)
                 const response = await useAxios.get(`teacher/question-answer-list/${teacherId}/`, {
-                    params: { user_id: userId }
+                    params: {
+                        user_id: userId,
+                        ...(targetCourseId ? { course_id: targetCourseId } : {}),
+                        page: 1,
+                        page_size: 50,
+                    }
                 });
 
                 const allQA = response.data?.results || response.data || [];
@@ -813,9 +866,8 @@ function QA() {
                     String(q.course) === String(draftCourseId)
                 );
 
-                // Update questions list with fresh data
+                // Update questions list with fresh data (filter effect will update filteredQuestions)
                 setQuestions(courseQuestions);
-                setFilteredQuestions(courseQuestions);
 
                 // If viewing a conversation, also update it with fresh data
                 if (selectedConversation?.qa_id) {
@@ -830,7 +882,7 @@ function QA() {
             } catch (error) {
                 console.log("[Questions Polling] Error fetching questions:", error.message);
             }
-        }, 3000); // Poll every 3 seconds
+        }, 15000); // Poll every 15 seconds
     };
 
     // ✨ PHASE 7.27: Stop polling for questions list
@@ -1433,7 +1485,7 @@ function QA() {
                                                 }}
                                             >
                                                 <option value="">Semua Bagian</option>
-                                                {selectedCourse?.curriculum?.map((variant) => (
+                                                {availableSections.map((variant) => (
                                                     <option key={variant.variant_id} value={variant.variant_id}>
                                                         {variant.title}
                                                     </option>
@@ -1450,7 +1502,7 @@ function QA() {
                                                 disabled={!discussionFilters.bagian}
                                             >
                                                 <option value="">Semua Pelajaran</option>
-                                                {discussionFilters.bagian && selectedCourse?.curriculum?.find(v => String(v.variant_id) === String(discussionFilters.bagian))?.variant_items?.map((item) => (
+                                                {discussionFilters.bagian && availableSections.find(v => String(v.variant_id) === String(discussionFilters.bagian))?.variant_items?.map((item) => (
                                                     <option key={item.variant_item_id} value={item.variant_item_id}>
                                                         {item.title}
                                                     </option>

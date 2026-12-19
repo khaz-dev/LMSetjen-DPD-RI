@@ -6,52 +6,77 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [filterCategory, setFilterCategory] = useState("all"); // 'all' | 'high' | 'medium' | 'low' | 'pending'
+    const [currentPage, setCurrentPage] = useState(1);
+    const pageSize = 25;
 
     useEffect(() => {
+        const timer = setTimeout(() => {
+            const trimmed = searchTerm.trim();
+            if (trimmed !== debouncedSearch) {
+                setCurrentPage(1);
+                setDebouncedSearch(trimmed);
+            }
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchTerm, debouncedSearch]);
+
+    useEffect(() => {
+        let isMounted = true;
         const fetchLevel2Analytics = async () => {
             if (!courseId) return;
             try {
-                setLoading(true);
-                const res = await apiInstance.get(`course/kirkpatrick-level2-analytics/${courseId}/`);
-                if (res.data) {
+                if (!data) setLoading(true);
+                const params = {
+                    page: currentPage,
+                    page_size: pageSize,
+                };
+                if (debouncedSearch) params.search = debouncedSearch;
+                if (filterCategory && filterCategory !== "all") params.category = filterCategory;
+
+                const res = await apiInstance.get(`course/kirkpatrick-level2-analytics/${courseId}/`, { params });
+                if (isMounted && res.data) {
                     setData(res.data);
                 }
             } catch (err) {
                 console.error("Gagal memuat analitik evaluasi Kirkpatrick Level 2:", err);
             } finally {
-                setLoading(false);
+                if (isMounted) setLoading(false);
             }
         };
 
         fetchLevel2Analytics();
-    }, [courseId]);
+        return () => {
+            isMounted = false;
+        };
+    }, [courseId, currentPage, pageSize, debouncedSearch, filterCategory]);
 
-    // Filter roster peserta
+    // Roster sudah terfilter & terpaginasi dari backend
     const filteredRoster = useMemo(() => {
         if (!data?.students_roster) return [];
-        return data.students_roster.filter((s) => {
-            const matchesSearch =
-                (s.full_name && s.full_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                (s.nip && s.nip.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                (s.unit_kerja && s.unit_kerja.toLowerCase().includes(searchTerm.toLowerCase()));
+        return data.students_roster;
+    }, [data]);
 
-            if (!matchesSearch) return false;
-
-            if (filterCategory === "high") return s.normalized_gain !== null && s.normalized_gain >= 70.0;
-            if (filterCategory === "medium") return s.normalized_gain !== null && s.normalized_gain >= 30.0 && s.normalized_gain < 70.0;
-            if (filterCategory === "low") return s.normalized_gain !== null && s.normalized_gain < 30.0;
-            if (filterCategory === "pending") return s.normalized_gain === null || (!s.has_pre || !s.has_post);
-
-            return true;
-        });
-    }, [data, searchTerm, filterCategory]);
-
-    // Ekspor CSV Roster
-    const handleExportCSV = () => {
-        if (!filteredRoster.length) return;
+    // Ekspor CSV Roster Lengkap (ambil seluruh baris terfilter tanpa paginasi)
+    const handleExportCSV = async () => {
+        let exportRows = filteredRoster;
+        try {
+            if ((data?.roster_total || 0) > filteredRoster.length) {
+                const params = {};
+                if (debouncedSearch) params.search = debouncedSearch;
+                if (filterCategory && filterCategory !== "all") params.category = filterCategory;
+                const fullRes = await apiInstance.get(`course/kirkpatrick-level2-analytics/${courseId}/`, { params });
+                if (Array.isArray(fullRes.data?.students_roster)) {
+                    exportRows = fullRes.data.students_roster;
+                }
+            }
+        } catch (err) {
+            console.error("Fallback ekspor CSV halaman aktif:", err);
+        }
+        if (!exportRows.length) return;
         const headers = ["No", "Nama Pegawai", "NIP", "Unit Kerja", "Progres Kursus", "Pre-Test", "Post-Test", "Delta (Poin)", "N-Gain (%)", "Status Efektivitas"];
-        const rows = filteredRoster.map((s, idx) => [
+        const rows = exportRows.map((s, idx) => [
             idx + 1,
             `"${s.full_name || "-"}"`,
             `"${s.nip || "-"}"`,
@@ -414,7 +439,7 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
                             <div>
                                 <h6 className="fw-bold text-dark mb-0" style={{ fontSize: "0.88rem" }}>
                                     <i className="fas fa-user-check text-success me-2"></i>
-                                    Roster Komparasi Hasil Belajar Peserta ({filteredRoster.length} dari {totalEnrolled} pegawai)
+                                    Roster Komparasi Hasil Belajar Peserta ({data?.roster_total ?? filteredRoster.length} dari {totalEnrolled} pegawai)
                                 </h6>
                                 <small className="text-muted" style={{ fontSize: "0.74rem" }}>
                                     Pemantauan perolehan kompetensi individual aparatur Setjen DPD RI
@@ -434,7 +459,7 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
                                         onChange={(e) => setSearchTerm(e.target.value)}
                                     />
                                     {searchTerm && (
-                                        <button className="btn btn-outline-secondary" onClick={() => setSearchTerm("")}>
+                                        <button className="btn btn-outline-secondary" onClick={() => { setSearchTerm(""); setDebouncedSearch(""); setCurrentPage(1); }}>
                                             <i className="fas fa-times"></i>
                                         </button>
                                     )}
@@ -445,7 +470,7 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
                                     className="form-select form-select-sm"
                                     style={{ width: "170px" }}
                                     value={filterCategory}
-                                    onChange={(e) => setFilterCategory(e.target.value)}
+                                    onChange={(e) => { setCurrentPage(1); setFilterCategory(e.target.value); }}
                                 >
                                     <option value="all">Semua Efektivitas</option>
                                     <option value="high">Efektivitas Tinggi (g ≥ 70%)</option>
@@ -475,7 +500,7 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
                                     {filteredRoster.length > 0 ? (
                                         filteredRoster.map((st, idx) => (
                                             <tr key={st.user_id || idx}>
-                                                <td className="text-center text-muted">{idx + 1}</td>
+                                                <td className="text-center text-muted">{(currentPage - 1) * pageSize + idx + 1}</td>
                                                 <td>
                                                     <div className="d-flex align-items-center gap-2">
                                                         {st.avatar ? (
@@ -569,6 +594,31 @@ function KirkpatrickLevel2AnalyticsView({ courseId, courseTitle }) {
                                 </tbody>
                             </table>
                         </div>
+                        {(data?.roster_total_pages || 1) > 1 && (
+                            <div className="d-flex justify-content-between align-items-center mt-3 pt-2 border-top flex-wrap gap-2">
+                                <span className="text-muted small">
+                                    Halaman <strong>{data?.roster_page || currentPage}</strong> dari <strong>{data?.roster_total_pages}</strong> ({data?.roster_total ?? filteredRoster.length} peserta)
+                                </span>
+                                <div className="btn-group btn-group-sm">
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-secondary"
+                                        disabled={currentPage <= 1}
+                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                    >
+                                        <i className="fas fa-chevron-left me-1"></i> Sebelumnya
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-secondary"
+                                        disabled={currentPage >= (data?.roster_total_pages || 1)}
+                                        onClick={() => setCurrentPage((p) => Math.min(data?.roster_total_pages || 1, p + 1))}
+                                    >
+                                        Berikutnya <i className="fas fa-chevron-right ms-1"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </>
             )}

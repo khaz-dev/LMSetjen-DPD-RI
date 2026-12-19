@@ -54,6 +54,7 @@ const resolveUserAvatar = (user) => {
 function UsersAdmin() {
     const [users, setUsers] = useState([]);
     const [filteredUsers, setFilteredUsers] = useState([]);
+    const [totalUsersCount, setTotalUsersCount] = useState(0);
     const [loading, setLoading] = useState(true);
     const [syncing, setSyncing] = useState(false);
     const [syncProgress, setSyncProgress] = useState({
@@ -76,10 +77,22 @@ function UsersAdmin() {
         return null;
     });
     const [searchTerm, setSearchTerm] = useState("");
+    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
     const [roleFilter, setRoleFilter] = useState("all");
     const [userTypeFilter, setUserTypeFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all");
     const [currentPage, setCurrentPage] = useState(1);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const trimmed = searchTerm.trim();
+            if (trimmed !== debouncedSearchTerm) {
+                setCurrentPage(1);
+                setDebouncedSearchTerm(trimmed);
+            }
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchTerm, debouncedSearchTerm]);
     // ✨ PHASE X: Make itemsPerPage configurable (ISSUE FIX #2)
     const [itemsPerPage, setItemsPerPage] = useState(25); // Display 25 users per page by default
     const [showModal, setShowModal] = useState(false);
@@ -198,9 +211,9 @@ function UsersAdmin() {
 
     // ✨ PHASE X: Fetch aggregated user stats from backend (ISSUE FIX #1-4)
     // This gets stats for ALL users, not just loaded pages
-    const fetchUserStats = useCallback(async () => {
+    const fetchUserStats = useCallback(async (forceRefresh = false) => {
         try {
-            const response = await api.get(`/admin/user-stats/?_t=${Date.now()}`);
+            const response = await api.get(`/admin/user-stats/${forceRefresh ? '?refresh=1' : ''}`);
             if (response.data) {
                 setBackendStats({
                     total_users: response.data.total_users || 0,
@@ -211,6 +224,7 @@ function UsersAdmin() {
                     inactive_users: response.data.inactive_users || 0,
                     new_30d: response.data.new_30d || 0,
                     active_7d: response.data.active_7d || 0,
+                    online_users: response.data.online_users ?? 0,
                     active_rate: response.data.active_rate || 0
                 });
             }
@@ -223,31 +237,43 @@ function UsersAdmin() {
     // ✨ PHASE X: Load additional pages on-demand (PERFORMANCE FIX: Load only page 1 on mount)
     // ✨ PHASE 67: Removed loadMorePages - no longer needed with all-data loading
 
-    // ✨ PHASE 67: Simplified fetch - Load ALL users at once
-    // New backend endpoint /admin/user-management/all/ returns all users without pagination
-    // This eliminates complex on-demand loading logic (1000+ lines reduced to 15 lines)
-    const fetchUsers = useCallback(async () => {
+    // Server-side paginated & filtered fetch (/admin/user-management/)
+    const fetchUsers = useCallback(async (silent = false) => {
         try {
-            setLoading(true);
-            
-            // ✨ PHASE 67: Load all users in a single request
-            const response = await api.get(`/admin/user-management/all/?_t=${Date.now()}`);
-            const usersData = response.data;
-            
-            // Handle response format: { count, results }
-            const allUsers = usersData.results || usersData || [];
-            setUsers(allUsers);
-            setFilteredUsers(allUsers);
-            setLoading(false);
-        } catch (error) {
-            console.error("Error fetching users:", error);
-            Toast().fire({
-                icon: "error",
-                title: "Gagal mengambil data pengguna"
+            if (!silent) setLoading(true);
+            const params = new URLSearchParams({
+                page: String(currentPage),
+                page_size: String(itemsPerPage),
             });
-            setLoading(false);
+            if (debouncedSearchTerm) params.set("search", debouncedSearchTerm);
+            if (roleFilter !== "all") params.set("role", roleFilter);
+            if (userTypeFilter !== "all") params.set("user_type", userTypeFilter);
+            if (statusFilter !== "all") params.set("status", statusFilter);
+
+            const response = await api.get(`/admin/user-management/?${params.toString()}`);
+            const usersData = response.data;
+            const pageUsers = Array.isArray(usersData) ? usersData : (usersData?.results || []);
+            const count = Array.isArray(usersData) ? usersData.length : (usersData?.count ?? pageUsers.length);
+
+            setUsers(pageUsers);
+            setFilteredUsers(pageUsers);
+            setTotalUsersCount(count);
+        } catch (error) {
+            if (!silent) {
+                console.error("Error fetching users:", error);
+                Toast().fire({
+                    icon: "error",
+                    title: "Gagal mengambil data pengguna"
+                });
+            }
+        } finally {
+            if (!silent) setLoading(false);
         }
-    }, [api]);
+    }, [api, currentPage, itemsPerPage, debouncedSearchTerm, roleFilter, userTypeFilter, statusFilter]);
+
+    useEffect(() => {
+        fetchUsers(false);
+    }, [fetchUsers]);
 
     // Helper: Cek apakah user sedang online (prioritaskan timestamp agar akurat secara real-time)
     const [onlineNowTick, setOnlineNowTick] = useState(() => Date.now());
@@ -259,22 +285,14 @@ function UsersAdmin() {
         return () => clearInterval(tickInterval);
     }, []);
 
-    // Silent background refresh setiap 60 detik agar status online user baru ikut terbarui
+    // Silent background refresh setiap 60 detik (jeda otomatis saat tab tidak aktif)
     useEffect(() => {
-        const bgInterval = setInterval(async () => {
-            try {
-                const response = await api.get(`/admin/user-management/all/?_t=${Date.now()}`);
-                const usersData = response.data;
-                const allUsers = usersData.results || usersData || [];
-                if (Array.isArray(allUsers) && allUsers.length > 0) {
-                    setUsers(allUsers);
-                }
-            } catch (e) {
-                // Silent fail on background poll
-            }
+        const bgInterval = setInterval(() => {
+            if (typeof document !== "undefined" && document.hidden) return;
+            fetchUsers(true);
         }, 60000);
         return () => clearInterval(bgInterval);
-    }, [api]);
+    }, [fetchUsers]);
 
     const isUserOnline = useCallback((u) => {
         if (!u) return false;
@@ -287,8 +305,11 @@ function UsersAdmin() {
     }, [onlineNowTick]);
 
     const onlineUsersCount = useMemo(() => {
+        if (typeof backendStats?.online_users === "number") {
+            return backendStats.online_users;
+        }
         return users.filter(u => isUserOnline(u)).length;
-    }, [users, isUserOnline]);
+    }, [backendStats, users, isUserOnline]);
 
     // Filter users based on search and filters - OPTIMIZED
     // Use useMemo to avoid recreating the filtered array
@@ -340,51 +361,31 @@ function UsersAdmin() {
         return filtered;
     }, [searchTerm, roleFilter, userTypeFilter, statusFilter, users, isUserOnline]);
 
-    // Apply filters and reset pagination
-    // ✨ PHASE 4.22: Only reset page when FILTERS change, not when data is added (pages loaded)
-    // This fixes the bug where last page button didn't work - pages would load but page reset to 1
+    // Server-side filtered & paginated: keep filteredUsers synced with current page users
     useEffect(() => {
-        // Check if filters actually changed (not just data updated)
-        const filtersChanged = 
-            prevFilterState.current.searchTerm !== searchTerm ||
+        const filtersChanged =
             prevFilterState.current.roleFilter !== roleFilter ||
             prevFilterState.current.userTypeFilter !== userTypeFilter ||
             prevFilterState.current.statusFilter !== statusFilter;
-        
-        // Update filtered users
-        setFilteredUsers(filteredUsersData);
-        
-        // Only reset to page 1 if filters actually changed
+
+        setFilteredUsers(users);
+
         if (filtersChanged) {
             setCurrentPage(1);
-            // Update the stored filter state
             prevFilterState.current = { searchTerm, roleFilter, userTypeFilter, statusFilter };
         }
-    }, [filteredUsersData, searchTerm, roleFilter, userTypeFilter, statusFilter]);
+    }, [users, searchTerm, roleFilter, userTypeFilter, statusFilter]);
 
-    // Keep applyFilters for backward compatibility (no-op now)
-    const applyFilters = useCallback(() => {
-        // Filtering is now handled by filteredUsersData useMemo
-    }, []);
+    const applyFilters = useCallback(() => {}, []);
 
-    // ✨ PHASE 67: Removed on-demand pagination state - all data loaded at once
-    
-    // ✨ PHASE 67: Simplified pagination - all data already loaded, just change displayed page
     const handlePageChange = useCallback((newPage) => {
         setCurrentPage(newPage);
     }, []);
 
-    // ✨ PHASE 67: Simple pagination calculation - all data already loaded
-    const totalPages = Math.ceil(filteredUsers.length / itemsPerPage) || 1;
-    
+    const totalPages = Math.max(1, Math.ceil(totalUsersCount / itemsPerPage));
     const startIndex = (currentPage - 1) * itemsPerPage;
-    // Handle last page correctly - may have fewer items than itemsPerPage
-    const isLastPage = currentPage === totalPages;
-    const endIndex = isLastPage 
-        ? Math.min(startIndex + itemsPerPage, filteredUsers.length)
-        : startIndex + itemsPerPage;
-    // ✨ PHASE 67: Simple pagination - all data loaded, so no loading state needed
-    const paginatedUsers = filteredUsers.slice(startIndex, endIndex);
+    const endIndex = Math.min(startIndex + filteredUsers.length, totalUsersCount);
+    const paginatedUsers = filteredUsers;
     
     // Validate password strength
     const validatePassword = useCallback((password) => {
@@ -1277,7 +1278,7 @@ function UsersAdmin() {
                                     {searchTerm && (
                                         <button
                                             className="search-clear-btn-compact"
-                                            onClick={() => setSearchTerm("")}
+                                            onClick={() => { setSearchTerm(""); setDebouncedSearchTerm(""); setCurrentPage(1); }}
                                             title="Hapus pencarian"
                                         >
                                             <FaTimes />
@@ -1286,9 +1287,9 @@ function UsersAdmin() {
                                 </div>
 
                                 <div className="filter-count-badge">
-                                    <span className="badge-count-num">{filteredUsers.length}</span>
+                                    <span className="badge-count-num">{totalUsersCount}</span>
                                     <span className="badge-count-text">
-                                        {filteredUsers.length === users.length ? "Pengguna" : `dari ${users.length} pengguna`}
+                                        {totalUsersCount === (backendStats?.total_users || totalUsersCount) ? "Pengguna" : `dari ${backendStats?.total_users || totalUsersCount} pengguna`}
                                     </span>
                                 </div>
                             </div>
@@ -1357,9 +1358,11 @@ function UsersAdmin() {
                                         className="btn-filter-reset" 
                                         onClick={() => {
                                             setSearchTerm("");
+                                            setDebouncedSearchTerm("");
                                             setRoleFilter("all");
                                             setUserTypeFilter("all");
                                             setStatusFilter("all");
+                                            setCurrentPage(1);
                                         }}
                                         title="Reset semua filter"
                                     >
@@ -1606,8 +1609,11 @@ function UsersAdmin() {
                                                         className="btn-empty-reset"
                                                         onClick={() => {
                                                             setSearchTerm("");
+                                                            setDebouncedSearchTerm("");
                                                             setRoleFilter("all");
+                                                            setUserTypeFilter("all");
                                                             setStatusFilter("all");
+                                                            setCurrentPage(1);
                                                         }}
                                                     >
                                                         Reset Filter
@@ -1623,8 +1629,8 @@ function UsersAdmin() {
                         {/* Compact Pagination Footer */}
                         <div className="users-pagination-bar">
                             <div className="pagination-info-text">
-                                Menampilkan <strong>{filteredUsers.length > 0 ? startIndex + 1 : 0}</strong> - <strong>{Math.min(endIndex, filteredUsers.length)}</strong> dari <strong>{filteredUsers.length}</strong> pengguna
-                                {filteredUsers.length !== users.length && (
+                                Menampilkan <strong>{totalUsersCount > 0 ? startIndex + 1 : 0}</strong> - <strong>{endIndex}</strong> dari <strong>{totalUsersCount}</strong> pengguna
+                                {totalUsersCount !== (backendStats?.total_users || totalUsersCount) && (
                                     <span className="text-muted-custom ms-1">(terfilter dari total {users.length})</span>
                                 )}
                             </div>

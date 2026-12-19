@@ -1895,8 +1895,23 @@ class CourseDetailAPIView(generics.RetrieveAPIView):
             'learning_outcomes',
             'resources',
             'games',
+            'curriculum__variant_items',
         )
         return get_object_or_404(queryset, slug=slug)
+
+    def retrieve(self, request, *args, **kwargs):
+        from django.core.cache import cache
+        slug = self.kwargs.get('slug')
+        cache_key = f"course_detail:v1:{slug}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return Response(cached, status=status.HTTP_200_OK)
+
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        data = serializer.data
+        cache.set(cache_key, data, timeout=120)
+        return Response(data, status=status.HTTP_200_OK)
 
 
 
@@ -2216,9 +2231,15 @@ class QuizListCreateAPIView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         course_id = self.request.query_params.get('course_id')
+        qs = api_models.Quiz.objects.select_related('course').prefetch_related(
+            'questions__choices',
+            'questions__variant',
+        )
         if course_id:
-            return api_models.Quiz.objects.filter(course__course_id=course_id).order_by('-date')
-        return api_models.Quiz.objects.all()
+            if str(course_id).isdigit():
+                return qs.filter(Q(course__course_id=str(course_id)) | Q(course__id=int(course_id))).order_by('-date')
+            return qs.filter(course__course_id=course_id).order_by('-date')
+        return qs.all()
 
     def perform_create(self, serializer):
         course_id = self.request.data.get('course_id')
@@ -2273,9 +2294,12 @@ class QuizQuestionListCreateAPIView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         quiz_id = self.request.query_params.get('quiz_id')
+        qs = api_models.QuizQuestion.objects.select_related('quiz', 'variant').prefetch_related('choices')
         if quiz_id:
-            return api_models.QuizQuestion.objects.filter(quiz__quiz_id=quiz_id).order_by('order')
-        return api_models.QuizQuestion.objects.all()
+            if str(quiz_id).isdigit():
+                return qs.filter(Q(quiz__quiz_id=str(quiz_id)) | Q(quiz__id=int(quiz_id))).order_by('order')
+            return qs.filter(quiz__quiz_id=quiz_id).order_by('order')
+        return qs.all()
 
     def perform_create(self, serializer):
         quiz_id = self.request.data.get('quiz_id')
@@ -2733,9 +2757,12 @@ class CourseGameListCreateAPIView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         course_id = self.request.query_params.get('course_id')
+        qs = api_models.CourseGame.objects.select_related('course')
         if course_id:
-            return api_models.CourseGame.objects.filter(course__course_id=course_id).order_by('order', 'date')
-        return api_models.CourseGame.objects.all().order_by('order', 'date')
+            if str(course_id).isdigit():
+                return qs.filter(Q(course__course_id=str(course_id)) | Q(course__id=int(course_id))).order_by('order', 'date')
+            return qs.filter(course__course_id=course_id).order_by('order', 'date')
+        return qs.all().order_by('order', 'date')
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

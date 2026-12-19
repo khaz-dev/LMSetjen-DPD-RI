@@ -92,14 +92,16 @@ function CourseGamification() {
         ]
     });
 
-    // Fetch Course & Games
+    // Fetch Course & Games in parallel (lightweight evaluation header + games list)
     const fetchData = async () => {
         try {
             setIsLoading(true);
-            const courseRes = await apiInstance.get(`teacher/course-detail/${course_id}/`);
+            const [courseRes, gamesRes] = await Promise.all([
+                apiInstance.get(`teacher/course-detail/${course_id}/?mode=evaluation`),
+                apiInstance.get(`game/list-create/?course_id=${course_id}`),
+            ]);
             setCourse(courseRes.data);
 
-            const gamesRes = await apiInstance.get(`game/list-create/?course_id=${course_id}`);
             const rawGames = gamesRes.data?.results || gamesRes.data;
             setGames(Array.isArray(rawGames) ? rawGames : []);
         } catch (error) {

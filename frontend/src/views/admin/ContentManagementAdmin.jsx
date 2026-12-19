@@ -52,7 +52,7 @@ function ContentManagementAdmin() {
         setLiveMetrics(prev => ({ ...prev, loading: true }));
         try {
             const [coursesRes, testimonialsRes, categoriesRes, requestsRes] = await Promise.allSettled([
-                apiInstance.get("/admin/courses-pending-review/?status=Review&view=table"),
+                apiInstance.get("/admin/courses-pending-review/?status=Review&view=table&page=1&page_size=1"),
                 apiInstance.get("/admin/testimonials/pending/"),
                 apiInstance.get("admin/category/"),
                 apiInstance.get("/admin/instructor-requests/?status=PENDING")

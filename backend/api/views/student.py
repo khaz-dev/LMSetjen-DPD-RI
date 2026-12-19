@@ -5982,265 +5982,352 @@ class CourseKirkpatrickLevel2AnalyticsAPIView(APIView):
             if not (is_owner or is_staff):
                 return Response({'error': 'Akses ditolak. Fitur ini khusus Instruktur dan Pengelola SDM Setjen DPD RI.'}, status=status.HTTP_403_FORBIDDEN)
 
+            from django.core.cache import cache
+
             related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+            cache_key = f"kirkpatrick_l2:v1:{course.id}"
+            full_payload = cache.get(cache_key)
 
-            # 1. Temukan kuis Pre & Post-Test
-            pre_post_quiz = api_models.Quiz.objects.filter(
-                course_id__in=related_course_ids,
-                quiz_type='pre_post_test',
-                is_active=True
-            ).first()
+            if full_payload is None:
+                # 1. Temukan kuis Pre & Post-Test
+                pre_post_quiz = api_models.Quiz.objects.filter(
+                    course_id__in=related_course_ids,
+                    quiz_type='pre_post_test',
+                    is_active=True
+                ).first()
 
-            has_pre_post = bool(pre_post_quiz)
-            passing_score = float(pre_post_quiz.passing_score) if pre_post_quiz and getattr(pre_post_quiz, 'passing_score', None) else 70.0
+                has_pre_post = bool(pre_post_quiz)
+                passing_score = float(pre_post_quiz.passing_score) if pre_post_quiz and getattr(pre_post_quiz, 'passing_score', None) else 70.0
 
-            # 2. Ambil seluruh peserta terdaftar
-            enrollments = api_models.EnrolledCourse.objects.filter(
-                course_id__in=related_course_ids
-            ).select_related('user', 'user__profile')
-
-            total_enrolled = enrollments.count()
-            if total_enrolled == 0:
-                return Response({
-                    'course_id': course.course_id,
-                    'course_title': course.title,
-                    'has_pre_post': has_pre_post,
-                    'passing_score': passing_score,
-                    'total_enrolled': 0,
-                    'total_completed': 0,
-                    'completion_rate': 0.0,
-                    'pre_test_stats': {'takers': 0, 'avg_score': 0.0},
-                    'post_test_stats': {'takers': 0, 'avg_score': 0.0, 'passing_rate': 0.0},
-                    'n_gain_stats': {
-                        'avg_gain_score': 0.0,
-                        'avg_normalized_gain': 0.0,
-                        'class_effectiveness': 'Belum Ada Data',
-                        'high_count': 0,
-                        'medium_count': 0,
-                        'low_count': 0,
-                        'pending_count': 0
-                    },
-                    'composite_learning_index': 0.0,
-                    'composite_predicate': 'Belum Ada Data',
-                    'students_roster': [],
-                    'recommendations': ['Belum ada peserta yang terdaftar pada kursus ini.']
-                }, status=status.HTTP_200_OK)
-
-            # 3. Kuis reguler kursus
-            regular_quizzes = api_models.Quiz.objects.filter(
-                course_id__in=related_course_ids,
-                quiz_type='quiz',
-                is_active=True
-            )
-
-            # 4. Kumpulkan data per peserta
-            students_roster = []
-            pre_scores = []
-            post_scores = []
-            normalized_gains = []
-            raw_gains = []
-            passed_post_count = 0
-            completed_course_count = 0
-
-            high_count = 0
-            medium_count = 0
-            low_count = 0
-            pending_count = 0
-
-            for enr in enrollments:
-                u = enr.user
-                if not u:
-                    continue
-
-                prof = getattr(u, 'profile', None)
-                unit_kerja = "-"
-                nip_val = getattr(u, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
-                if prof:
-                    org_unit = getattr(prof, 'organization_unit', None)
-                    if org_unit:
-                        unit_kerja = getattr(org_unit, 'name', str(org_unit))
-
-                # Cek ketuntasan materi
-                is_comp = enr.is_course_completed()
-                if is_comp:
-                    completed_course_count += 1
-
-                # Hitung Pre-test & Post-test jika ada
-                pre_score = None
-                post_score = None
-                has_pre = False
-                has_post = False
-                user_n_gain = 0.0
-                raw_gain = 0.0
-                gain_status = "Belum Ada Ujian"
-                gain_badge = "secondary"
-
-                if has_pre_post:
-                    attempts = api_models.QuizAttempt.objects.filter(
-                        user=u,
-                        quiz=pre_post_quiz
-                    ).order_by('date_attempted')
-
-                    pre_att = attempts.filter(attempt_type='pre_test').first() or attempts.first()
-                    if pre_att:
-                        has_pre = True
-                        pre_score = float(pre_att.score)
-                        pre_scores.append(pre_score)
-
-                    post_att = attempts.filter(attempt_type='post_test').first()
-                    if not post_att and attempts.count() >= 2:
-                        post_att = attempts.last()
-
-                    if post_att and post_att != pre_att:
-                        has_post = True
-                        post_score = float(post_att.score)
-                        post_scores.append(post_score)
-                        if post_score >= passing_score:
-                            passed_post_count += 1
-
-                    if has_pre and has_post:
-                        raw_gain = round(post_score - pre_score, 1)
-                        raw_gains.append(raw_gain)
-
-                        # Rumus Hake's Normalized Gain
-                        if pre_score < 100.0:
-                            hake_gain = ((post_score - pre_score) / (100.0 - pre_score)) * 100.0
-                            user_n_gain = round(max(0.0, min(100.0, hake_gain)), 1)
-                        else:
-                            user_n_gain = 100.0 if post_score >= 100.0 else 0.0
-
-                        normalized_gains.append(user_n_gain)
-
-                        if user_n_gain >= 70.0:
-                            gain_status = "Efektivitas Tinggi"
-                            gain_badge = "success"
-                            high_count += 1
-                        elif user_n_gain >= 30.0:
-                            gain_status = "Efektivitas Sedang"
-                            gain_badge = "primary"
-                            medium_count += 1
-                        else:
-                            gain_status = "Peningkatan Rendah"
-                            gain_badge = "warning"
-                            low_count += 1
-                    elif has_pre:
-                        gain_status = "Menunggu Post-test"
-                        gain_badge = "info"
-                        pending_count += 1
-                    else:
-                        gain_status = "Belum Pre-test"
-                        gain_badge = "secondary"
-                        pending_count += 1
-
-                # Evaluasi kuis reguler
-                passed_reg_quizzes = sum(
-                    1 for q in regular_quizzes 
-                    if api_models.QuizAttempt.objects.filter(user=u, quiz=q, is_passed=True).exists()
+                # 2. Ambil seluruh peserta terdaftar dengan select_related lengkap (Zero N+1)
+                enrollments = list(
+                    api_models.EnrolledCourse.objects.filter(
+                        course_id__in=related_course_ids,
+                        user_id__isnull=False,
+                    )
+                    .select_related('user', 'user__profile', 'user__profile__organization_unit')
+                    .order_by('-date')
                 )
-                reg_quizzes_pct = round((passed_reg_quizzes / regular_quizzes.count()) * 100) if regular_quizzes.count() > 0 else 100
 
-                students_roster.append({
-                    'user_id': u.id,
-                    'full_name': u.full_name or u.username,
-                    'email': u.email,
-                    'nip': nip_val,
-                    'unit_kerja': unit_kerja,
-                    'avatar': prof.profile_picture.url if prof and getattr(prof, 'profile_picture', None) else None,
-                    'is_completed': is_comp,
-                    'completion_percentage': round(enr.completion_percentage()),
-                    'has_pre': has_pre,
-                    'has_post': has_post,
-                    'pre_test_score': pre_score,
-                    'post_test_score': post_score,
-                    'raw_gain': raw_gain if (has_pre and has_post) else None,
-                    'normalized_gain': user_n_gain if (has_pre and has_post) else None,
-                    'gain_status': gain_status,
-                    'gain_badge': gain_badge,
-                    'is_passed': post_score >= passing_score if has_post else False,
-                    'regular_quizzes_pct': reg_quizzes_pct,
-                })
+                total_enrolled = len(enrollments)
+                if total_enrolled == 0:
+                    full_payload = {
+                        'course_id': course.course_id,
+                        'course_title': course.title,
+                        'has_pre_post': has_pre_post,
+                        'passing_score': passing_score,
+                        'total_enrolled': 0,
+                        'total_completed': 0,
+                        'completion_rate': 0.0,
+                        'pre_test_stats': {'takers': 0, 'avg_score': 0.0},
+                        'post_test_stats': {'takers': 0, 'avg_score': 0.0, 'passing_rate': 0.0},
+                        'n_gain_stats': {
+                            'avg_gain_score': 0.0,
+                            'avg_normalized_gain': 0.0,
+                            'class_effectiveness': 'Belum Ada Data',
+                            'high_count': 0,
+                            'medium_count': 0,
+                            'low_count': 0,
+                            'pending_count': 0
+                        },
+                        'composite_learning_index': 0.0,
+                        'composite_predicate': 'Belum Ada Data',
+                        'students_roster': [],
+                        'recommendations': ['Belum ada peserta yang terdaftar pada kursus ini.']
+                    }
+                else:
+                    enrolled_user_ids = {enr.user_id for enr in enrollments if enr.user_id}
 
-            # 5. Agregasi Statistik Kelas
-            avg_pre = round(sum(pre_scores) / len(pre_scores), 1) if pre_scores else 0.0
-            avg_post = round(sum(post_scores) / len(post_scores), 1) if post_scores else 0.0
-            avg_raw_gain = round(sum(raw_gains) / len(raw_gains), 1) if raw_gains else 0.0
-            avg_n_gain = round(sum(normalized_gains) / len(normalized_gains), 1) if normalized_gains else 0.0
+                    # 3. Bulk preload Certificates & QuizAttempts (Zero N+1!)
+                    cert_user_ids = set(
+                        api_models.Certificate.objects.filter(
+                            course_id__in=related_course_ids,
+                            user_id__in=enrolled_user_ids,
+                        ).values_list('user_id', flat=True)
+                    )
 
-            post_takers_count = len(post_scores)
-            passing_rate = round((passed_post_count / post_takers_count) * 100, 1) if post_takers_count > 0 else 0.0
-            completion_rate = round((completed_course_count / total_enrolled) * 100, 1) if total_enrolled > 0 else 0.0
+                    pre_post_attempts_by_user = {}
+                    if has_pre_post and enrolled_user_ids:
+                        for uid, att_id, att_type, score in (
+                            api_models.QuizAttempt.objects.filter(
+                                quiz=pre_post_quiz,
+                                user_id__in=enrolled_user_ids,
+                            )
+                            .order_by('user_id', 'date_attempted')
+                            .values_list('user_id', 'id', 'attempt_type', 'score')
+                        ):
+                            pre_post_attempts_by_user.setdefault(uid, []).append((att_id, att_type, score))
 
-            # Predikat Efektivitas Kelas
-            if avg_n_gain >= 70.0:
-                class_effectiveness = "Efektivitas Sangat Tinggi"
-            elif avg_n_gain >= 30.0:
-                class_effectiveness = "Efektivitas Sedang"
-            elif avg_n_gain > 0.0:
-                class_effectiveness = "Peningkatan Terbatas"
+                    reg_quiz_ids = list(
+                        api_models.Quiz.objects.filter(
+                            course_id__in=related_course_ids,
+                            quiz_type='quiz',
+                            is_active=True
+                        ).values_list('id', flat=True)
+                    )
+                    reg_quizzes_count = len(reg_quiz_ids)
+                    passed_quizzes_by_user = {}
+                    if reg_quiz_ids and enrolled_user_ids:
+                        for uid, qid in (
+                            api_models.QuizAttempt.objects.filter(
+                                quiz_id__in=reg_quiz_ids,
+                                user_id__in=enrolled_user_ids,
+                                is_passed=True,
+                            )
+                            .values_list('user_id', 'quiz_id')
+                            .distinct()
+                        ):
+                            passed_quizzes_by_user.setdefault(uid, set()).add(qid)
+
+                    # 4. Kumpulkan data per peserta di memori (O(N), 0 SQL queries di dalam loop)
+                    students_roster = []
+                    pre_scores = []
+                    post_scores = []
+                    normalized_gains = []
+                    raw_gains = []
+                    passed_post_count = 0
+                    completed_course_count = 0
+
+                    high_count = 0
+                    medium_count = 0
+                    low_count = 0
+                    pending_count = 0
+
+                    for enr in enrollments:
+                        u = enr.user
+                        if not u:
+                            continue
+
+                        prof = getattr(u, 'profile', None)
+                        unit_kerja = "-"
+                        nip_val = getattr(u, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
+                        if prof:
+                            org_unit = getattr(prof, 'organization_unit', None)
+                            if org_unit:
+                                unit_kerja = getattr(org_unit, 'name', str(org_unit))
+
+                        # Cek ketuntasan materi via cached_completion_percentage + Certificate
+                        pct_val = float(getattr(enr, 'cached_completion_percentage', 0.0) or 0.0)
+                        is_comp = pct_val >= 100.0 or (u.id in cert_user_ids)
+                        if is_comp:
+                            completed_course_count += 1
+
+                        # Hitung Pre-test & Post-test dari bulk map
+                        pre_score = None
+                        post_score = None
+                        has_pre = False
+                        has_post = False
+                        user_n_gain = 0.0
+                        raw_gain = 0.0
+                        gain_status = "Belum Ada Ujian"
+                        gain_badge = "secondary"
+
+                        if has_pre_post:
+                            u_attempts = pre_post_attempts_by_user.get(u.id, [])
+                            pre_att = next((a for a in u_attempts if a[1] == 'pre_test'), None) or (u_attempts[0] if u_attempts else None)
+                            if pre_att:
+                                has_pre = True
+                                pre_score = float(pre_att[2])
+                                pre_scores.append(pre_score)
+
+                            post_att = next((a for a in u_attempts if a[1] == 'post_test'), None)
+                            if not post_att and len(u_attempts) >= 2:
+                                post_att = u_attempts[-1]
+
+                            if post_att and (not pre_att or post_att[0] != pre_att[0]):
+                                has_post = True
+                                post_score = float(post_att[2])
+                                post_scores.append(post_score)
+                                if post_score >= passing_score:
+                                    passed_post_count += 1
+
+                            if has_pre and has_post:
+                                raw_gain = round(post_score - pre_score, 1)
+                                raw_gains.append(raw_gain)
+
+                                if pre_score < 100.0:
+                                    hake_gain = ((post_score - pre_score) / (100.0 - pre_score)) * 100.0
+                                    user_n_gain = round(max(0.0, min(100.0, hake_gain)), 1)
+                                else:
+                                    user_n_gain = 100.0 if post_score >= 100.0 else 0.0
+
+                                normalized_gains.append(user_n_gain)
+
+                                if user_n_gain >= 70.0:
+                                    gain_status = "Efektivitas Tinggi"
+                                    gain_badge = "success"
+                                    high_count += 1
+                                elif user_n_gain >= 30.0:
+                                    gain_status = "Efektivitas Sedang"
+                                    gain_badge = "primary"
+                                    medium_count += 1
+                                else:
+                                    gain_status = "Peningkatan Rendah"
+                                    gain_badge = "warning"
+                                    low_count += 1
+                            elif has_pre:
+                                gain_status = "Menunggu Post-test"
+                                gain_badge = "info"
+                                pending_count += 1
+                            else:
+                                gain_status = "Belum Pre-test"
+                                gain_badge = "secondary"
+                                pending_count += 1
+
+                        # Evaluasi kuis reguler dari bulk map
+                        passed_reg_quizzes = len(passed_quizzes_by_user.get(u.id, ()))
+                        reg_quizzes_pct = round((passed_reg_quizzes / reg_quizzes_count) * 100) if reg_quizzes_count > 0 else 100
+
+                        students_roster.append({
+                            'user_id': u.id,
+                            'full_name': u.full_name or u.username,
+                            'email': u.email,
+                            'nip': nip_val,
+                            'unit_kerja': unit_kerja,
+                            'avatar': prof.profile_picture.url if prof and getattr(prof, 'profile_picture', None) else None,
+                            'is_completed': is_comp,
+                            'completion_percentage': round(pct_val),
+                            'has_pre': has_pre,
+                            'has_post': has_post,
+                            'pre_test_score': pre_score,
+                            'post_test_score': post_score,
+                            'raw_gain': raw_gain if (has_pre and has_post) else None,
+                            'normalized_gain': user_n_gain if (has_pre and has_post) else None,
+                            'gain_status': gain_status,
+                            'gain_badge': gain_badge,
+                            'is_passed': post_score >= passing_score if has_post else False,
+                            'regular_quizzes_pct': reg_quizzes_pct,
+                        })
+
+                    # 5. Agregasi Statistik Kelas
+                    avg_pre = round(sum(pre_scores) / len(pre_scores), 1) if pre_scores else 0.0
+                    avg_post = round(sum(post_scores) / len(post_scores), 1) if post_scores else 0.0
+                    avg_raw_gain = round(sum(raw_gains) / len(raw_gains), 1) if raw_gains else 0.0
+                    avg_n_gain = round(sum(normalized_gains) / len(normalized_gains), 1) if normalized_gains else 0.0
+
+                    post_takers_count = len(post_scores)
+                    passing_rate = round((passed_post_count / post_takers_count) * 100, 1) if post_takers_count > 0 else 0.0
+                    completion_rate = round((completed_course_count / total_enrolled) * 100, 1) if total_enrolled > 0 else 0.0
+
+                    if avg_n_gain >= 70.0:
+                        class_effectiveness = "Efektivitas Sangat Tinggi"
+                    elif avg_n_gain >= 30.0:
+                        class_effectiveness = "Efektivitas Sedang"
+                    elif avg_n_gain > 0.0:
+                        class_effectiveness = "Peningkatan Terbatas"
+                    else:
+                        class_effectiveness = "Belum Terukur"
+
+                    comp_index = round((avg_n_gain * 0.4) + (avg_post * 0.3) + (passing_rate * 0.2) + (completion_rate * 0.1), 1)
+                    if comp_index >= 85.0:
+                        comp_predicate = "Sangat Unggul"
+                    elif comp_index >= 70.0:
+                        comp_predicate = "Memuaskan"
+                    elif comp_index >= 55.0:
+                        comp_predicate = "Cukup"
+                    else:
+                        comp_predicate = "Perlu Penguatan Kurikulum"
+
+                    recs = []
+                    if avg_n_gain >= 70.0:
+                        recs.append("Metode pembelajaran terbukti sangat efektif meningkatkan pemahaman materi peserta secara signifikan.")
+                    elif avg_n_gain >= 30.0:
+                        recs.append("Terdapat peningkatan pemahaman yang memadai. Disarankan pengayaan studi kasus nyata di lingkungan DPD RI.")
+                    elif has_pre_post and len(normalized_gains) > 0:
+                        recs.append("Peningkatan kompetensi pasca-pelatihan masih rendah. Disarankan evaluasi tingkat kejelasan modul dan durasi materi.")
+
+                    if passing_rate > 0 and passing_rate < 65.0:
+                        recs.append(f"Tingkat kelulusan ujian akhir ({passing_rate}%) masih di bawah target 65%. Pertimbangkan sesi review atau remedial terarah.")
+
+                    if pending_count > 0:
+                        recs.append(f"Terdapat {pending_count} pegawai yang belum menyelesaikan Post-test akhir; disarankan pengiriman notifikasi pengingat belajar (learning nudge).")
+
+                    if not recs:
+                        recs.append("Pantau partisipasi pegawai hingga seluruh peserta menyelesaikan Pre-test dan Post-test.")
+
+                    full_payload = {
+                        'course_id': course.course_id,
+                        'course_title': course.title,
+                        'has_pre_post': has_pre_post,
+                        'passing_score': passing_score,
+                        'total_enrolled': total_enrolled,
+                        'total_completed': completed_course_count,
+                        'completion_rate': completion_rate,
+                        'pre_test_stats': {
+                            'takers': len(pre_scores),
+                            'avg_score': avg_pre
+                        },
+                        'post_test_stats': {
+                            'takers': post_takers_count,
+                            'avg_score': avg_post,
+                            'passed_count': passed_post_count,
+                            'passing_rate': passing_rate
+                        },
+                        'n_gain_stats': {
+                            'avg_gain_score': avg_raw_gain,
+                            'avg_normalized_gain': avg_n_gain,
+                            'class_effectiveness': class_effectiveness,
+                            'high_count': high_count,
+                            'medium_count': medium_count,
+                            'low_count': low_count,
+                            'pending_count': pending_count
+                        },
+                        'composite_learning_index': comp_index,
+                        'composite_predicate': comp_predicate,
+                        'students_roster': students_roster,
+                        'recommendations': recs
+                    }
+
+                cache.set(cache_key, full_payload, timeout=120)
+
+            # Optional server-side filtering & pagination over students_roster
+            roster = full_payload.get('students_roster', [])
+            search_q = (request.query_params.get('search') or '').strip().lower()
+            category_q = (request.query_params.get('category') or 'all').strip().lower()
+
+            if search_q or (category_q and category_q != 'all'):
+                filtered_roster = []
+                for s in roster:
+                    if search_q:
+                        hay = f"{s.get('full_name') or ''} {s.get('nip') or ''} {s.get('unit_kerja') or ''}".lower()
+                        if search_q not in hay:
+                            continue
+                    ng = s.get('normalized_gain')
+                    if category_q == 'high' and not (ng is not None and ng >= 70.0):
+                        continue
+                    elif category_q == 'medium' and not (ng is not None and 30.0 <= ng < 70.0):
+                        continue
+                    elif category_q == 'low' and not (ng is not None and ng < 30.0):
+                        continue
+                    elif category_q == 'pending' and not (ng is None or not s.get('has_pre') or not s.get('has_post')):
+                        continue
+                    filtered_roster.append(s)
             else:
-                class_effectiveness = "Belum Terukur"
+                filtered_roster = roster
 
-            # 6. Indeks Pembelajaran Komposit Level 2 (Skala 0 - 100)
-            comp_index = round((avg_n_gain * 0.4) + (avg_post * 0.3) + (passing_rate * 0.2) + (completion_rate * 0.1), 1)
-            if comp_index >= 85.0:
-                comp_predicate = "Sangat Unggul"
-            elif comp_index >= 70.0:
-                comp_predicate = "Memuaskan"
-            elif comp_index >= 55.0:
-                comp_predicate = "Cukup"
-            else:
-                comp_predicate = "Perlu Penguatan Kurikulum"
+            page_param = request.query_params.get('page')
+            page_size_param = request.query_params.get('page_size')
+            if page_param or page_size_param:
+                page_num = int(page_param) if (page_param and str(page_param).isdigit() and int(page_param) > 0) else 1
+                page_size_num = min(int(page_size_param), 100) if (page_size_param and str(page_size_param).isdigit() and int(page_size_param) > 0) else 25
+                roster_total = len(filtered_roster)
+                start_idx = (page_num - 1) * page_size_num
+                paged_roster = filtered_roster[start_idx:start_idx + page_size_num]
+                response_data = dict(full_payload)
+                response_data['students_roster'] = paged_roster
+                response_data['roster_total'] = roster_total
+                response_data['roster_page'] = page_num
+                response_data['roster_page_size'] = page_size_num
+                response_data['roster_total_pages'] = max(1, (roster_total + page_size_num - 1) // page_size_num)
+                return Response(response_data, status=status.HTTP_200_OK)
 
-            # 7. Rekomendasi Otomatis untuk Pengajar / SDM
-            recs = []
-            if avg_n_gain >= 70.0:
-                recs.append("Metode pembelajaran terbukti sangat efektif meningkatkan pemahaman materi peserta secara signifikan.")
-            elif avg_n_gain >= 30.0:
-                recs.append("Terdapat peningkatan pemahaman yang memadai. Disarankan pengayaan studi kasus nyata di lingkungan DPD RI.")
-            elif has_pre_post and len(normalized_gains) > 0:
-                recs.append("Peningkatan kompetensi pasca-pelatihan masih rendah. Disarankan evaluasi tingkat kejelasan modul dan durasi materi.")
+            if search_q or (category_q and category_q != 'all'):
+                response_data = dict(full_payload)
+                response_data['students_roster'] = filtered_roster
+                response_data['roster_total'] = len(filtered_roster)
+                return Response(response_data, status=status.HTTP_200_OK)
 
-            if passing_rate > 0 and passing_rate < 65.0:
-                recs.append(f"Tingkat kelulusan ujian akhir ({passing_rate}%) masih di bawah target 65%. Pertimbangkan sesi review atau remedial terarah.")
-
-            if pending_count > 0:
-                recs.append(f"Terdapat {pending_count} pegawai yang belum menyelesaikan Post-test akhir; disarankan pengiriman notifikasi pengingat belajar (learning nudge).")
-
-            if not recs:
-                recs.append("Pantau partisipasi pegawai hingga seluruh peserta menyelesaikan Pre-test dan Post-test.")
-
-            return Response({
-                'course_id': course.course_id,
-                'course_title': course.title,
-                'has_pre_post': has_pre_post,
-                'passing_score': passing_score,
-                'total_enrolled': total_enrolled,
-                'total_completed': completed_course_count,
-                'completion_rate': completion_rate,
-                'pre_test_stats': {
-                    'takers': len(pre_scores),
-                    'avg_score': avg_pre
-                },
-                'post_test_stats': {
-                    'takers': post_takers_count,
-                    'avg_score': avg_post,
-                    'passed_count': passed_post_count,
-                    'passing_rate': passing_rate
-                },
-                'n_gain_stats': {
-                    'avg_gain_score': avg_raw_gain,
-                    'avg_normalized_gain': avg_n_gain,
-                    'class_effectiveness': class_effectiveness,
-                    'high_count': high_count,
-                    'medium_count': medium_count,
-                    'low_count': low_count,
-                    'pending_count': pending_count
-                },
-                'composite_learning_index': comp_index,
-                'composite_predicate': comp_predicate,
-                'students_roster': students_roster,
-                'recommendations': recs
-            }, status=status.HTTP_200_OK)
+            return Response(full_payload, status=status.HTTP_200_OK)
 
         except Exception as e:
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
