@@ -19,6 +19,7 @@ function SystemAdmin() {
     const [searchParams, setSearchParams] = useSearchParams();
     const [activeTab, setActiveTab] = useState(() => {
         const tab = searchParams.get("tab");
+        if (tab === "health" || tab === "system" || tab === "server-health") return "health";
         if (tab === "diagnostics" || tab === "system-test" || tab === "test") return "diagnostics";
         if (tab === "versioning" || tab === "version" || tab === "updates" || tab === "changelog" || tab === "update-log") return "versioning";
         if (tab === "mantatype" || tab === "game" || tab === "wordbank") return "mantatype";
@@ -66,8 +67,114 @@ function SystemAdmin() {
     const serverInfo = systemHealth?.server_information || {};
     const isHealthy = systemHealth?.system_status === "healthy" || !systemHealth?.error;
 
+    const fieldTranslations = {
+        database_size: "Ukuran Database",
+        total_users: "Total Pengguna Terdaftar",
+        total_students: "Total Peserta",
+        total_teachers: "Total Instruktur",
+        total_courses: "Total Kursus Aktif",
+        total_lessons: "Total Materi Pelajaran",
+        total_enrollments: "Total Pendaftaran",
+        total_certificates: "Total Sertifikat Terbit",
+        total_quizzes: "Total Kuis Tersedia",
+        total_reviews: "Total Ulasan Pengguna",
+        total_tables: "Total Tabel Database",
+        active_connections: "Koneksi Aktif",
+        cache_hit_ratio: "Rasio Cache Hit",
+        query_count: "Jumlah Query",
+        last_backup: "Backup Terakhir",
+        operating_system: "Sistem Operasi",
+        app_version: "Versi Aplikasi",
+        python_version: "Versi Python",
+        django_version: "Versi Django",
+        database_engine: "Engine Database",
+        postgresql_version: "Versi PostgreSQL",
+        server_uptime: "Waktu Aktif Server",
+        debug_mode: "Mode Debug",
+        timezone: "Zona Waktu",
+        server_time: "Waktu Server",
+        server_name: "Nama Server"
+    };
+    const translateFieldName = (key) => fieldTranslations[key] || key.replace(/_/g, " ");
+
     // Tabs definition
     const tabs = [
+        {
+            id: "health",
+            label: "Kesehatan Server & DB",
+            icon: "fas fa-heartbeat",
+            badge: (
+                <span className={`tab-badge ${isHealthy ? "tab-badge-neutral" : "tab-badge-pending"}`}>
+                    {isHealthy ? "Optimal" : "Periksa"}
+                </span>
+            ),
+            description: "Statistik database PostgreSQL, metrik operasional sistem, dan informasi lingkungan server backend",
+            component: systemHealth ? (
+                <div className="p-2">
+                    <div className="row g-3">
+                        <div className="col-lg-8">
+                            <div className="card border-0 shadow-sm h-100">
+                                <div className="card-header bg-white d-flex justify-content-between align-items-center">
+                                    <h6 className="mb-0 fw-bold">
+                                        <i className="fas fa-database text-primary me-2"></i>
+                                        Statistik Database & Rekor Sistem
+                                    </h6>
+                                    <span className="badge bg-light text-dark border">Nilai Live dari Database</span>
+                                </div>
+                                <div className="card-body">
+                                    <div className="row g-2">
+                                        {Object.entries(systemHealth.database_statistics || {}).map(([key, value]) => (
+                                            <div key={key} className="col-sm-6 col-md-4">
+                                                <div className="p-2 rounded border bg-light-subtle h-100">
+                                                    <div className="small text-muted fw-semibold">{translateFieldName(key)}</div>
+                                                    <div className="fs-5 fw-bold text-dark">
+                                                        {typeof value === "number" ? value.toLocaleString("id-ID") : value}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="col-lg-4">
+                            <div className="card border-0 shadow-sm h-100">
+                                <div className="card-header bg-white">
+                                    <h6 className="mb-0 fw-bold">
+                                        <i className="fas fa-microchip text-indigo me-2"></i>
+                                        Lingkungan Server
+                                    </h6>
+                                </div>
+                                <div className="card-body p-0">
+                                    <ul className="list-group list-group-flush">
+                                        {Object.entries(serverInfo).map(([key, value]) => (
+                                            <li key={key} className="list-group-item d-flex justify-content-between align-items-center small">
+                                                <span className="text-muted">{translateFieldName(key)}</span>
+                                                <span className="fw-semibold text-end">
+                                                    {typeof value === "boolean" ? (
+                                                        value ? (
+                                                            <span className="badge bg-warning-subtle text-warning">Aktif</span>
+                                                        ) : (
+                                                            <span className="badge bg-secondary-subtle text-secondary">Nonaktif</span>
+                                                        )
+                                                    ) : (
+                                                        String(value)
+                                                    )}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div className="p-4 text-center text-muted">
+                    <i className="fas fa-spinner fa-spin me-2"></i>Memuat telemetri server & database...
+                </div>
+            )
+        },
         {
             id: "docs",
             label: "Dokumentasi & Arsitektur",

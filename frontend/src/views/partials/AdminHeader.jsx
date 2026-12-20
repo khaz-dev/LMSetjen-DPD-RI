@@ -139,6 +139,9 @@ function AdminHeader() {
         if (path === '/admin/dashboard/' && (location.pathname === '/admin/' || location.pathname === '/admin/dashboard/')) {
             return true;
         }
+        if (path === '/admin/evaluation/' && (location.pathname.includes('/admin/evaluation') || location.pathname.includes('/evaluation'))) {
+            return true;
+        }
         return location.pathname.includes(path) && path !== '/admin/dashboard/';
     };
 
@@ -248,14 +251,15 @@ function AdminHeader() {
         return safeAdminNotifications;
     }, [safeAdminNotifications, notiFilterStatus, getAdminNotiMeta]);
 
-    // Admin menu items
+    // Admin menu items (6 Menu Utama berbasis Domain Tugas)
     const adminMenuItems = [
-        { to: "/admin/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard", requiresSuperAdmin: false },
-        { to: "/admin/users/", icon: "fas fa-users", text: "Kelola Pengguna", requiresSuperAdmin: false },
-        { to: "/admin/content-management/", icon: "fas fa-cogs", text: "Manajemen Konten", requiresSuperAdmin: false },
-        { to: "/admin/reports/", icon: "fas fa-shield-alt", text: "Moderasi & Masukan", requiresSuperAdmin: false },
-        { to: "/admin/system/", icon: "fas fa-server", text: "Diagnostik & Sistem", requiresSuperAdmin: true },
-        { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar", requiresSuperAdmin: false }
+        { to: "/admin/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard", shortText: "Dashboard", requiresSuperAdmin: false },
+        { to: "/admin/users/", icon: "fas fa-users", text: "Kelola Pengguna", shortText: "Pengguna", requiresSuperAdmin: false },
+        { to: "/admin/content-management/", icon: "fas fa-cogs", text: "Manajemen Konten", shortText: "Konten", requiresSuperAdmin: false },
+        { to: "/admin/evaluation/", icon: "fas fa-chart-line", text: "Evaluasi & Audit JP", shortText: "Evaluasi & JP", requiresSuperAdmin: false },
+        { to: "/admin/reports/", icon: "fas fa-shield-alt", text: "Moderasi & Masukan", shortText: "Moderasi", requiresSuperAdmin: false },
+        { to: "/admin/system/", icon: "fas fa-server", text: "Diagnostik & Sistem", shortText: "Sistem", requiresSuperAdmin: true },
+        { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar", shortText: "Keluar", requiresSuperAdmin: false }
     ];
 
     const filteredMenuItems = adminMenuItems.filter(item => 
@@ -301,7 +305,7 @@ function AdminHeader() {
     );
 
     return (
-        <nav className="admin-header navbar navbar-expand-xxl">
+        <nav className="admin-header navbar navbar-expand-xl">
             <div className="container-fluid px-3 px-xl-4 footer-container">
                 {/* Brand */}
                 <Link className="navbar-brand admin-brand" to="/admin/dashboard/">
@@ -329,6 +333,25 @@ function AdminHeader() {
 
                 {/* Responsive Admin Navigation */}
                 <div className="collapse navbar-collapse" id="adminNavbar">
+                    {/* Horizontal 6-Menu Primary Navigation */}
+                    <ul className="admin-horizontal-nav">
+                        {filteredMenuItems
+                            .filter((item) => item.to !== "/logout/")
+                            .map((item) => (
+                                <li key={item.to} className="admin-horizontal-nav-item">
+                                    <Link
+                                        to={item.to}
+                                        title={item.text}
+                                        className={`admin-horizontal-nav-link ${isActive(item.to) ? "active" : ""}`}
+                                    >
+                                        <i className={item.icon}></i>
+                                        <span className="nav-label-short">{item.shortText || item.text}</span>
+                                        <span className="nav-label-full">{item.text}</span>
+                                    </Link>
+                                </li>
+                            ))}
+                    </ul>
+
                     <div className="navbar-nav ms-auto align-items-center">
                         {/* Live Online Users Stat */}
                         <div className="nav-item admin-quick-stats">
@@ -336,7 +359,7 @@ function AdminHeader() {
                                 <span className="stat-pulse-dot"></span>
                                 <i className="fas fa-users text-primary me-1"></i>
                                 <span className="stat-label">
-                                    Pengguna Online: <strong>{headerStats.online_users || 1}</strong>
+                                    <span className="d-none d-xxl-inline">Pengguna </span>Online: <strong>{headerStats.online_users || 1}</strong>
                                 </span>
                             </span>
                         </div>

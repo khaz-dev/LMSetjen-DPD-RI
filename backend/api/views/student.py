@@ -4905,7 +4905,77 @@ class CourseLeaderboardAPIView(APIView):
                 course = enr.course
         return course
 
-    def _compute_leaderboard_payload(self, course, related_course_ids, request):
+    def _extract_employee_info(self, user, forced_user_type=None):
+        prof = getattr(user, 'profile', None)
+        full_display_name = (
+            getattr(user, 'full_name', '')
+            or (getattr(prof, 'full_name', '') if prof else '')
+            or user.get_full_name()
+            or user.username
+        )
+        nip = getattr(user, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
+        unit_kerja = "-"
+        jabatan = "-"
+        golongan = getattr(user, 'golongan', None) or (getattr(prof, 'golongan', None) if prof else None) or "-"
+        pangkat_golongan = (
+            (getattr(prof, 'pangkat_golongan', None) if prof else None)
+            or golongan
+        )
+        if not pangkat_golongan or not str(pangkat_golongan).strip():
+            pangkat_golongan = "-"
+        else:
+            pangkat_golongan = str(pangkat_golongan).strip()
+
+        unit_langsung = (getattr(prof, 'unor_nama', None) if prof else None) or ""
+        unit_organisasi = (getattr(prof, 'unor_induk_nama', None) if prof else None) or ""
+        jenjang_jabatan = (getattr(prof, 'asn_jenjang_jabatan', None) if prof else None) or ""
+        raw_user_type = forced_user_type or (
+            (getattr(prof, 'user_type', None) if prof else None)
+            or getattr(user, 'user_type', None)
+            or 'UMUM'
+        )
+        user_type = str(raw_user_type).strip().upper() or 'UMUM'
+        user_type_labels = {
+            'INTERNAL': 'Internal Setjen DPD RI',
+            'ASN': 'ASN Luar / Instansi Lain',
+            'UMUM': 'Masyarakat Umum',
+        }
+        user_type_label = user_type_labels.get(user_type, 'Masyarakat Umum')
+
+        try:
+            if prof:
+                if prof.organization_unit:
+                    unit_kerja = getattr(prof.organization_unit, 'name', str(prof.organization_unit))
+                if prof.position:
+                    jabatan = getattr(prof.position, 'name', str(prof.position))
+        except Exception:
+            pass
+
+        unit_langsung_clean = str(unit_langsung).strip() or (unit_kerja if unit_kerja != "-" else "-")
+        unit_organisasi_clean = str(unit_organisasi).strip() or "-"
+        jenjang_jabatan_clean = str(jenjang_jabatan).strip() or "-"
+        raw_phone = (
+            (getattr(prof, 'phone', None) if prof else None)
+            or getattr(user, 'phone', None)
+            or ""
+        )
+        phone_clean = str(raw_phone).strip()
+
+        return full_display_name, {
+            "nip": nip,
+            "phone": phone_clean,
+            "user_type": user_type,
+            "user_type_label": user_type_label,
+            "unit_kerja": unit_kerja,
+            "unit_langsung": unit_langsung_clean,
+            "unit_organisasi": unit_organisasi_clean,
+            "jabatan": jabatan,
+            "jenjang_jabatan": jenjang_jabatan_clean,
+            "golongan": golongan,
+            "pangkat_golongan": pangkat_golongan,
+        }
+
+    def _compute_leaderboard_payload(self, course, related_course_ids, request, include_all=False):
         # 2. Ambil seluruh peserta terdaftar di kursus ini dengan relasi profil lengkap (1 query)
         enrollments = (
             api_models.EnrolledCourse.objects.filter(course_id__in=related_course_ids)
@@ -5005,6 +5075,7 @@ class CourseLeaderboardAPIView(APIView):
         best_passed_quiz = {}   # (user_id, quiz_title) -> float score
         first_pre_att = {}      # user_id -> QuizAttempt
         best_post_att = {}      # user_id -> QuizAttempt
+        users_with_activity = set()
 
         if enrolled_user_ids:
             quiz_attempts = (
@@ -5017,6 +5088,7 @@ class CourseLeaderboardAPIView(APIView):
             )
             for att in quiz_attempts:
                 uid = att.user_id
+                users_with_activity.add(uid)
                 q = att.quiz
                 if q.quiz_type == 'quiz' and att.is_passed:
                     k = (uid, q.title)
@@ -5038,6 +5110,7 @@ class CourseLeaderboardAPIView(APIView):
                 learning_module__in=scored_scorm_modules,
             ).order_by('-score_raw')
             for prog in scorm_progs:
+                users_with_activity.add(prog.user_id)
                 k = (prog.user_id, prog.learning_module_id)
                 if k not in best_scorm:
                     best_scorm[k] = prog
@@ -5053,6 +5126,7 @@ class CourseLeaderboardAPIView(APIView):
                 .order_by('-score', 'time_taken')
             )
             for ga in game_attempts:
+                users_with_activity.add(ga.user_id)
                 k = (ga.user_id, ga.game.game_type)
                 if k not in best_game_att:
                     best_game_att[k] = ga
@@ -5248,26 +5322,12 @@ class CourseLeaderboardAPIView(APIView):
                 level_name, level_icon, level_color = "Pemula", "fas fa-seedling", "#64748b"
 
             avatar_url = resolve_profile_avatar_url(user=user, request=request)
-            prof = getattr(user, 'profile', None)
-            full_display_name = (
-                getattr(user, 'full_name', '')
-                or (getattr(prof, 'full_name', '') if prof else '')
-                or user.get_full_name()
-                or user.username
+            full_display_name, employee_info = self._extract_employee_info(user)
+            has_started = bool(
+                completion_pct > 0
+                or uid in users_with_activity
+                or cert is not None
             )
-
-            nip = getattr(user, 'nip', None) or (getattr(prof, 'nip', None) if prof else None) or "-"
-            unit_kerja = "-"
-            jabatan = "-"
-            golongan = getattr(user, 'golongan', None) or (getattr(prof, 'golongan', None) if prof else None) or "-"
-            try:
-                if prof:
-                    if prof.organization_unit:
-                        unit_kerja = getattr(prof.organization_unit, 'name', str(prof.organization_unit))
-                    if prof.position:
-                        jabatan = getattr(prof.position, 'name', str(prof.position))
-            except Exception:
-                pass
 
             leaderboard_data.append({
                 "_enr": enr,
@@ -5276,12 +5336,7 @@ class CourseLeaderboardAPIView(APIView):
                 "username": user.username,
                 "full_name": full_display_name,
                 "avatar": avatar_url,
-                "employee_info": {
-                    "nip": nip,
-                    "unit_kerja": unit_kerja,
-                    "jabatan": jabatan,
-                    "golongan": golongan,
-                },
+                "employee_info": employee_info,
                 "is_current_user": False,
                 "total_points": total_course_xp,
                 "quiz_stats": {
@@ -5310,7 +5365,10 @@ class CourseLeaderboardAPIView(APIView):
                     "points": gamification_points,
                 },
                 "completion_stats": {
+                    "is_enrolled": True,
                     "is_completed": is_completed,
+                    "completion_percentage": round(completion_pct, 1),
+                    "has_started": has_started,
                     "start_time": start_time.isoformat() if start_time else None,
                     "finish_time": finish_time.isoformat() if finish_time else None,
                     "duration_seconds": duration_seconds,
@@ -5348,6 +5406,74 @@ class CourseLeaderboardAPIView(APIView):
 
         total_students_count = len(leaderboard_data)
 
+        if include_all:
+            # Sertakan seluruh pegawai aktif Internal Setjen DPD RI yang belum enroll
+            non_enrolled_internal = (
+                User.objects.filter(is_active=True)
+                .filter(Q(user_type='INTERNAL') | Q(profile__user_type='INTERNAL'))
+                .exclude(id__in=enrolled_user_ids)
+                .select_related('profile', 'profile__organization_unit', 'profile__position')
+                .order_by('full_name', 'username')
+            )
+            for u in non_enrolled_internal:
+                u_name, u_emp = self._extract_employee_info(u, forced_user_type='INTERNAL')
+                u_avatar = resolve_profile_avatar_url(user=u, request=request)
+                leaderboard_data.append({
+                    "_enr": None,
+                    "_cert": None,
+                    "user_id": u.id,
+                    "username": u.username,
+                    "full_name": u_name,
+                    "avatar": u_avatar,
+                    "employee_info": u_emp,
+                    "is_current_user": False,
+                    "rank": None,
+                    "medal": None,
+                    "total_points": 0,
+                    "quiz_stats": {
+                        "total_quizzes": total_eval_items,
+                        "passed_quizzes": 0,
+                        "avg_score": 0.0,
+                        "points": 0.0,
+                    },
+                    "learning_stats": {
+                        "has_pre": False,
+                        "has_post": False,
+                        "pre_score": None,
+                        "post_score": None,
+                        "improvement": 0.0,
+                        "normalized_gain": 0.0,
+                        "status": "Belum Mendaftar",
+                        "badge": "secondary",
+                        "points": 0.0,
+                    },
+                    "gamification_stats": {
+                        "total_games": len(course_games),
+                        "completed_games": 0,
+                        "avg_score": 0.0,
+                        "total_time_seconds": 0,
+                        "total_reward_points": 0,
+                        "points": 0.0,
+                    },
+                    "completion_stats": {
+                        "is_enrolled": False,
+                        "is_completed": False,
+                        "completion_percentage": 0.0,
+                        "has_started": False,
+                        "start_time": None,
+                        "finish_time": None,
+                        "duration_seconds": None,
+                        "duration_human": "Belum Mendaftar",
+                        "points": 0.0,
+                    },
+                    "global_stats": {
+                        "lifetime_points": 0,
+                        "level_name": "Pemula",
+                        "level_icon": "fas fa-seedling",
+                        "level_color": "#64748b",
+                    },
+                })
+
         def finalize_entry(item):
             enr_obj = item.pop("_enr", None)
             cert_obj = item.pop("_cert", None)
@@ -5373,21 +5499,25 @@ class CourseLeaderboardAPIView(APIView):
                     }
             return item
 
-        top_leaderboard = [finalize_entry(item) for item in leaderboard_data[:self.TOP_N]]
-        # Index ringan untuk pengguna di luar Top N (hanya untuk fallback my_stats saat cache MISS)
-        extra_by_user = {}
-        for item in leaderboard_data[self.TOP_N:]:
-            item.pop("_enr", None)
-            cert_obj = item.pop("_cert", None)
-            item["integrity_check"] = {
-                "is_valid": True,
-                "status": "verified",
-                "is_manual_approved": False,
-                "reasons": [],
-                "has_certificate": cert_obj is not None and cert_obj.is_valid,
-                "certificate_id": cert_obj.certificate_id if cert_obj else None,
-            }
-            extra_by_user[item["user_id"]] = item
+        if include_all:
+            top_leaderboard = [finalize_entry(item) for item in leaderboard_data]
+            extra_by_user = {}
+        else:
+            top_leaderboard = [finalize_entry(item) for item in leaderboard_data[:self.TOP_N]]
+            # Index ringan untuk pengguna di luar Top N (hanya untuk fallback my_stats saat cache MISS)
+            extra_by_user = {}
+            for item in leaderboard_data[self.TOP_N:]:
+                item.pop("_enr", None)
+                cert_obj = item.pop("_cert", None)
+                item["integrity_check"] = {
+                    "is_valid": True,
+                    "status": "verified",
+                    "is_manual_approved": False,
+                    "reasons": [],
+                    "has_certificate": cert_obj is not None and cert_obj.is_valid,
+                    "certificate_id": cert_obj.certificate_id if cert_obj else None,
+                }
+                extra_by_user[item["user_id"]] = item
 
         podium = top_leaderboard[:3]
 
@@ -5513,17 +5643,23 @@ class CourseLeaderboardAPIView(APIView):
         if req_user_id and not current_user:
             current_user = User.objects.filter(id=req_user_id).first()
 
+        include_all = (
+            str(request.query_params.get('mode', '')).strip().lower() == 'evaluation'
+            or str(request.query_params.get('include_all', '')).strip().lower() in ('1', 'true', 'yes')
+        )
+
         related_course_ids = (
             course.get_related_course_ids()
             if hasattr(course, 'get_related_course_ids')
             else {course.id}
         )
         canonical_id = min(related_course_ids)
-        fresh_key = f"course_leaderboard:v1:{canonical_id}:fresh"
-        stale_key = f"course_leaderboard:v1:{canonical_id}:stale"
-        extra_key = f"course_leaderboard:v1:{canonical_id}:extra"
-        extra_stale_key = f"course_leaderboard:v1:{canonical_id}:extra_stale"
-        lock_key = f"course_leaderboard:v1:{canonical_id}:lock"
+        cache_scope = "eval:v3" if include_all else "v2"
+        fresh_key = f"course_leaderboard:{cache_scope}:{canonical_id}:fresh"
+        stale_key = f"course_leaderboard:{cache_scope}:{canonical_id}:stale"
+        extra_key = f"course_leaderboard:{cache_scope}:{canonical_id}:extra"
+        extra_stale_key = f"course_leaderboard:{cache_scope}:{canonical_id}:extra_stale"
+        lock_key = f"course_leaderboard:{cache_scope}:{canonical_id}:lock"
 
         cached_shared = cache.get(fresh_key)
         if cached_shared is not None:
@@ -5561,7 +5697,7 @@ class CourseLeaderboardAPIView(APIView):
 
         try:
             shared_payload, extra_by_user = self._compute_leaderboard_payload(
-                course, related_course_ids, request
+                course, related_course_ids, request, include_all=include_all
             )
             cache.set(fresh_key, shared_payload, timeout=self.FRESH_TTL_SECONDS)
             cache.set(stale_key, shared_payload, timeout=self.STALE_TTL_SECONDS)

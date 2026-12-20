@@ -69,6 +69,7 @@ RANKING_MARKER_FILE="${DEPLOY_STATE_DIR}/ranking_rules_version"
 # Backup paths
 BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 DB_BACKUP_FILE="${BACKUP_DIR}/lmsdb_backup_${BACKUP_TIMESTAMP}.sql"
+DB_BACKUP_CREATED="false"
 APP_BACKUP_DIR="${BACKUP_DIR}/app_backup_${BACKUP_TIMESTAMP}"
 COMPOSE_BIN=""
 
@@ -158,9 +159,9 @@ show_help() {
 
 run_compose() {
     if [ "$COMPOSE_BIN" = "docker compose" ]; then
-        docker compose "$@"
+        docker compose -f "$DOCKER_COMPOSE_FILE" "$@"
     else
-        docker-compose "$@"
+        docker-compose -f "$DOCKER_COMPOSE_FILE" "$@"
     fi
 }
 
@@ -186,7 +187,12 @@ load_environment() {
 
     get_env_value() {
         local key="$1"
-        awk -F'=' -v search_key="$key" '$1 == search_key { sub(/\r$/, "", $2); print substr($0, index($0, "=") + 1); exit }' "$ENV_FILE"
+        local val
+        val="$(awk -F'=' -v search_key="$key" '$1 == search_key { val = substr($0, index($0, "=") + 1); sub(/\r$/, "", val); print val; exit }' "$ENV_FILE")"
+        if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then
+            val="${BASH_REMATCH[1]}"
+        fi
+        printf '%s' "$val"
     }
 
     DB_NAME="$(get_env_value "DB_NAME")"
@@ -384,26 +390,63 @@ setup_public_stats_cache_and_cron() {
 
     local docker_bin
     docker_bin="$(command -v docker || echo /usr/bin/docker)"
-    local cron_job="*/4 * * * * ${docker_bin} exec lms_backend python manage.py refresh_public_stats >/dev/null 2>&1"
-    local current_crontab
-    current_crontab="$(crontab -l 2>/dev/null || true)"
 
-    if printf '%s\n' "$current_crontab" | grep -qE '^[[:space:]]*[^#].*refresh_public_stats'; then
-        print_success "Public stats cron job is already active; skipping"
-    elif printf '%s\n' "$current_crontab" | grep -q 'refresh_public_stats'; then
-        print_info "Found paused/commented public stats cron job; resuming..."
-        local updated_crontab
-        updated_crontab="$(printf '%s\n' "$current_crontab" | sed -E 's/^[[:space:]]*#+[[:space:]]*(.*refresh_public_stats.*)$/\1/')"
-        printf '%s\n' "$updated_crontab" | crontab -
-        print_success "Public stats cron job resumed (every 4 minutes)"
-    else
-        print_info "Adding public stats cache-warming cron job (every 4 minutes)..."
-        if [ -n "$current_crontab" ]; then
-            printf '%s\n%s\n' "$current_crontab" "$cron_job" | crontab -
+    ensure_cron_job() {
+        local marker="$1"
+        local cron_line="$2"
+        local label="$3"
+        local current_crontab
+        current_crontab="$(crontab -l 2>/dev/null || true)"
+
+        if printf '%s\n' "$current_crontab" | grep -qE "^[[:space:]]*[^#].*${marker}"; then
+            print_success "${label} cron job is already active; skipping"
+        elif printf '%s\n' "$current_crontab" | grep -q "${marker}"; then
+            print_info "Found paused/commented ${label} cron job; resuming..."
+            local updated_crontab
+            updated_crontab="$(printf '%s\n' "$current_crontab" | sed -E "s/^[[:space:]]*#+[[:space:]]*(.*${marker}.*)$/\1/")"
+            printf '%s\n' "$updated_crontab" | crontab -
+            print_success "${label} cron job resumed"
         else
-            printf '%s\n' "$cron_job" | crontab -
+            print_info "Adding ${label} cron job..."
+            if [ -n "$current_crontab" ]; then
+                printf '%s\n%s\n' "$current_crontab" "$cron_line" | crontab -
+            else
+                printf '%s\n' "$cron_line" | crontab -
+            fi
+            print_success "${label} cron job created"
         fi
-        print_success "Public stats cron job created (every 4 minutes)"
+    }
+
+    ensure_cron_job \
+        "refresh_public_stats" \
+        "*/4 * * * * ${docker_bin} exec lms_backend python manage.py refresh_public_stats >/dev/null 2>&1" \
+        "Public stats (every 4 minutes)"
+
+    ensure_cron_job \
+        "sync_external_users" \
+        "0 17 * * * ${docker_bin} exec lms_backend python manage.py sync_external_users >> /var/log/lms_external_user_sync.log 2>&1" \
+        "External user sync (00:00 WIB / 17:00 UTC daily)"
+
+    # Configure logrotate for /var/log/lms_external_user_sync.log
+    if [ -d /etc/logrotate.d ]; then
+        local logrotate_file="/etc/logrotate.d/lms-external-user-sync"
+        local logrotate_cfg="/var/log/lms_external_user_sync.log {
+    weekly
+    rotate 4
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}"
+        if [ -w /etc/logrotate.d ]; then
+            printf '%s\n' "$logrotate_cfg" > "$logrotate_file"
+            print_success "Configured logrotate for /var/log/lms_external_user_sync.log"
+        elif command -v sudo > /dev/null 2>&1; then
+            printf '%s\n' "$logrotate_cfg" | sudo tee "$logrotate_file" > /dev/null 2>&1 && \
+                print_success "Configured logrotate for /var/log/lms_external_user_sync.log" || \
+                print_warning "Could not write $logrotate_file (insufficient permissions)"
+        fi
     fi
 }
 
@@ -496,6 +539,21 @@ check_prerequisites() {
     print_success "All prerequisites met"
 }
 
+_finalize_db_backup() {
+    local tmp_sql="$1"
+    local err_log="$2"
+    if [ -s "$tmp_sql" ]; then
+        mv "$tmp_sql" "$DB_BACKUP_FILE"
+        rm -f "$err_log"
+        chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
+        DB_BACKUP_CREATED="true"
+        print_success "Database backed up to: $DB_BACKUP_FILE"
+        print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
+        return 0
+    fi
+    return 1
+}
+
 backup_database() {
     print_step "Backing up production database"
     
@@ -506,32 +564,35 @@ backup_database() {
     local err_log="${DB_BACKUP_FILE}.err"
     rm -f "$tmp_sql" "$err_log"
 
-    # Prefer host pg_dump if available (matches host PostgreSQL version), otherwise use backend container
+    # 1. Prefer running backend container (has postgresql-client-18 compatible with PG 17.6+ and exact container DB env)
+    if docker ps --filter "name=^lms_backend$" --filter "status=running" --format '{{.Names}}' | grep -q '^lms_backend$'; then
+        if run_compose exec -T backend sh -c 'PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME"' > "$tmp_sql" 2>"$err_log" && _finalize_db_backup "$tmp_sql" "$err_log"; then
+            return 0
+        fi
+        if [ -s "$err_log" ]; then
+            print_warning "Container exec pg_dump attempt failed: $(tr '\n' ' ' < "$err_log")"
+        fi
+        rm -f "$tmp_sql" "$err_log"
+    fi
+
+    # 2. Try host pg_dump (if installed and version-compatible with PostgreSQL 17.6)
     if command -v pg_dump >/dev/null 2>&1; then
         local host_db_host="$DB_HOST"
         if [ "$host_db_host" = "host.docker.internal" ]; then
             host_db_host="127.0.0.1"
         fi
-        if PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$tmp_sql" 2>"$err_log"; then
-            if [ -s "$tmp_sql" ]; then
-                mv "$tmp_sql" "$DB_BACKUP_FILE"
-                rm -f "$err_log"
-                chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
-                print_success "Database backed up to: $DB_BACKUP_FILE"
-                print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
-                return 0
-            fi
+        if PGPASSWORD="$DB_PASSWORD" pg_dump -h "$host_db_host" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$tmp_sql" 2>"$err_log" && _finalize_db_backup "$tmp_sql" "$err_log"; then
+            return 0
         fi
-        rm -f "$tmp_sql"
+        if [ -s "$err_log" ]; then
+            print_warning "Host pg_dump attempt failed: $(tr '\n' ' ' < "$err_log")"
+        fi
+        rm -f "$tmp_sql" "$err_log"
     fi
 
-    if run_compose exec -T backend env PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" > "$tmp_sql" 2>"$err_log"; then
-        if [ -s "$tmp_sql" ]; then
-            mv "$tmp_sql" "$DB_BACKUP_FILE"
-            rm -f "$err_log"
-            chown 1000:1000 "$DB_BACKUP_FILE" 2>/dev/null || chmod 664 "$DB_BACKUP_FILE" 2>/dev/null || true
-            print_success "Database backed up to: $DB_BACKUP_FILE"
-            print_verbose "Backup size: $(du -h "$DB_BACKUP_FILE" | cut -f1)"
+    # 3. Fallback: ephemeral backend container (only if backend image already exists locally, to avoid triggering a pre-pull build)
+    if [ -n "$(run_compose images -q backend 2>/dev/null || true)" ]; then
+        if run_compose run --rm --no-deps -T --entrypoint "" backend sh -c 'PGPASSWORD="$DB_PASSWORD" pg_dump -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME"' > "$tmp_sql" 2>"$err_log" && _finalize_db_backup "$tmp_sql" "$err_log"; then
             return 0
         fi
     fi
@@ -608,8 +669,8 @@ deploy_full_clean_build() {
     
     read -p "Press Enter to continue or Ctrl+C to cancel: "
     
-    # Backup first
-    backup_database
+    # Backup first (allow full-clean-build to continue on a fresh server with no DB yet)
+    backup_database || print_warning "Database backup failed or skipped (continuing full clean build)"
     backup_application
     
     # Execute deployment
@@ -689,8 +750,8 @@ deploy_update_with_data_refresh() {
     print_info "  - Run database migrations"
     print_info ""
     
-    # Backup first
-    backup_database
+    # Backup first (allow full-clean-build to continue on a fresh server with no DB yet)
+    backup_database || print_warning "Database backup failed or skipped (continuing full clean build)"
     backup_application
     
     # Execute deployment
@@ -743,7 +804,11 @@ show_deployment_info() {
     print_info ""
     print_info "Database and backups:"
     print_info "  Backups location: ${BACKUP_DIR}"
-    print_info "  Latest backup: ${DB_BACKUP_FILE}"
+    if [ "$DB_BACKUP_CREATED" = "true" ]; then
+        print_info "  Latest DB backup: ${DB_BACKUP_FILE}"
+    else
+        print_info "  Latest DB backup: (not created in this run)"
+    fi
     print_info ""
     print_info "Useful commands:"
     print_info "  View logs: ${COMPOSE_BIN} logs -f"
@@ -778,16 +843,16 @@ main() {
         exit 1
     fi
     
-    # Execute deployment based on mode
+    # Execute deployment based on mode (do not wrap in `|| exit 1` so `set -e` remains active inside functions)
     case "$MODE" in
         full-clean-build)
-            deploy_full_clean_build || exit 1
+            deploy_full_clean_build
             ;;
         update-only)
-            deploy_update_only || exit 1
+            deploy_update_only
             ;;
         update-with-data-refresh)
-            deploy_update_with_data_refresh || exit 1
+            deploy_update_with_data_refresh
             ;;
     esac
 

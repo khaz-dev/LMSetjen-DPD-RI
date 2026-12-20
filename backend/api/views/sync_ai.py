@@ -128,7 +128,12 @@ def compare_users_data(external_user, existing_user):
     for ext_val, db_val in profile_comparisons:
         if str(ext_val or '').strip() != str(db_val or '').strip():
             return True
-    
+
+    ext_phone = str(external_user.get('phone') or '').strip()
+    db_phone = str(getattr(profile, 'phone', None) or '').strip()
+    if ext_phone and ext_phone != db_phone:
+        return True
+
     return False
 
 
@@ -228,11 +233,16 @@ class SyncExternalUsersAPIView(APIView):
             return timezone.now()
 
     def _pick_first_value(self, data, keys, default=None):
-        """Pick first non-empty value from multiple candidate keys."""
+        """Pick first non-empty value from multiple candidate keys (with case-insensitive fallback)."""
         if not isinstance(data, dict):
             return default
         for key in keys:
             value = data.get(key)
+            if value is not None and str(value).strip() != '':
+                return value
+        lower_data = {str(k).lower(): v for k, v in data.items()}
+        for key in keys:
+            value = lower_data.get(str(key).lower())
             if value is not None and str(value).strip() != '':
                 return value
         return default
@@ -662,7 +672,18 @@ class SyncExternalUsersAPIView(APIView):
 
     def _normalize_external_user(self, raw_user, idx):
         """Normalize external API user payload to serializer-compatible shape."""
-        raw_json = raw_user.get('json') if isinstance(raw_user.get('json'), dict) else {}
+        raw_json_val = raw_user.get('json')
+        if isinstance(raw_json_val, dict):
+            raw_json = raw_json_val
+        elif isinstance(raw_json_val, str) and raw_json_val.strip().startswith('{'):
+            try:
+                import json as _json
+                parsed_json = _json.loads(raw_json_val)
+                raw_json = parsed_json if isinstance(parsed_json, dict) else {}
+            except Exception:
+                raw_json = {}
+        else:
+            raw_json = {}
 
         # Support both nested ('unit_organisasi': {...}) and flat ('unit_organisasi_id' / 'unit_organisasi_name') shapes
         raw_org = self._pick_first_value(raw_user, ['unit_organisasi', 'unit_kerja', 'organisasi', 'unit'])
@@ -715,6 +736,11 @@ class SyncExternalUsersAPIView(APIView):
         if not kelas_jabatan and raw_json:
             kelas_jabatan = self._pick_first_value(raw_json, ['kelas_jabatan', 'kelasJabatan'])
 
+        phone_keys = ['noHP', 'no_hp', 'noHp', 'phone', 'noTelp', 'no_telp', 'telepon', 'telp', 'hp', 'handphone', 'whatsapp', 'wa']
+        raw_phone = self._pick_first_value(raw_user, phone_keys)
+        if not raw_phone and raw_json:
+            raw_phone = self._pick_first_value(raw_json, phone_keys)
+
         normalized = {
             'id': self._pick_first_value(raw_user, ['id', 'external_id', 'pegawai_id', 'id_pegawai', 'nip']),
             'name': self._pick_first_value(raw_user, ['name', 'nama', 'full_name', 'nama_pegawai'], default='Unknown User'),
@@ -735,6 +761,7 @@ class SyncExternalUsersAPIView(APIView):
             'unor_induk_id': str(unor_induk_id).strip() if unor_induk_id is not None else None,
             'unor_induk_nama': str(unor_induk_nama).strip() if unor_induk_nama is not None else None,
             'asn_jenjang_jabatan': str(asn_jenjang_jabatan).strip()[:150] if asn_jenjang_jabatan is not None else None,
+            'phone': str(raw_phone).strip()[:30] if raw_phone is not None else None,
         }
 
         if not normalized['id']:
@@ -915,6 +942,10 @@ class SyncExternalUsersAPIView(APIView):
                 else:
                     pangkat_gol = pangkat or gol
             jenis_kelamin = self._pick_first_value(item, ['jenis_kelamin', 'jenisKelamin', 'gender'])
+            peta_phone = self._pick_first_value(
+                item,
+                ['phone', 'no_hp', 'noHp', 'no_telp', 'noTelp', 'telepon', 'telp', 'hp', 'handphone', 'whatsapp']
+            )
             bawahan_list = sorted(
                 subordinates_by_nip.get(nip_key, []),
                 key=lambda sub: (sub.get('nama') or '').lower()
@@ -924,6 +955,7 @@ class SyncExternalUsersAPIView(APIView):
                 **atasan_info,
                 'pangkat_golongan': str(pangkat_gol).strip()[:100] if pangkat_gol is not None else None,
                 'jenis_kelamin': str(jenis_kelamin).strip()[:30] if jenis_kelamin is not None else None,
+                'phone': str(peta_phone).strip()[:30] if peta_phone is not None else None,
                 'bawahan_langsung': bawahan_list,
             }
 
@@ -1311,6 +1343,12 @@ class SyncExternalUsersAPIView(APIView):
                     nip_key = str(validated_data.get('nip') or user.nip or '').strip()
                     atasan_info = peta_map.get(nip_key) if nip_key else None
 
+                    synced_phone = (
+                        validated_data.get('phone')
+                        or validated_data.get('no_hp')
+                        or (atasan_info.get('phone') if atasan_info else None)
+                        or ''
+                    ).strip()[:30]
                     profile_defaults = {
                         'organization_unit': org_unit,
                         'position': position,
@@ -1320,10 +1358,12 @@ class SyncExternalUsersAPIView(APIView):
                         'unor_induk_id': validated_data.get('unor_induk_id') or None,
                         'unor_induk_nama': validated_data.get('unor_induk_nama') or None,
                         'asn_jenjang_jabatan': validated_data.get('asn_jenjang_jabatan') or None,
+                        'phone': synced_phone or None,
                         'user_type': 'INTERNAL',
                     }
                     if atasan_info:
-                        profile_defaults.update(atasan_info)
+                        peta_fields = {k: v for k, v in atasan_info.items() if k != 'phone'}
+                        profile_defaults.update(peta_fields)
                         profile_defaults['atasan_synced_at'] = atasan_sync_now
 
                     profile, created = Profile.objects.get_or_create(
@@ -1340,6 +1380,8 @@ class SyncExternalUsersAPIView(APIView):
                         profile.unor_induk_id = validated_data.get('unor_induk_id') or None
                         profile.unor_induk_nama = validated_data.get('unor_induk_nama') or None
                         profile.asn_jenjang_jabatan = validated_data.get('asn_jenjang_jabatan') or None
+                        if synced_phone:
+                            profile.phone = synced_phone
                         profile.user_type = 'INTERNAL'
                         if atasan_info:
                             profile.pangkat_golongan = atasan_info['pangkat_golongan']
@@ -1420,6 +1462,15 @@ class SyncExternalUsersAPIView(APIView):
                 f"{sync_results['updated']} updated, "
                 f"{len(sync_results['errors'])} errors"
             )
+
+            # Invalidate evaluation leaderboard cache if any users were created or updated
+            if sync_results['created'] > 0 or sync_results['updated'] > 0:
+                try:
+                    from django.core.cache import cache
+                    if hasattr(cache, 'delete_pattern'):
+                        cache.delete_pattern('course_leaderboard:eval:*')
+                except Exception as cache_err:
+                    print(f"[SyncCache] Warning clearing evaluation cache: {cache_err}")
 
             sync_record.complete_sync(
                 created=sync_results['created'],

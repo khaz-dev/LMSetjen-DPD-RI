@@ -163,6 +163,7 @@ urlpatterns = [
 
     # Teacher Routes
     path("teacher/course/<course_id>/export-recap/", api_views.TeacherCourseExportRecapAPIView.as_view(), name="teacher-course-export-recap"),
+    path("teacher/course/<course_id>/send-nudge/", api_views.TeacherCourseSendNudgeAPIView.as_view(), name="teacher-course-send-nudge"),
     path("teacher/course/<course_id>/certificate-template/", api_views.TeacherCourseCertificateTemplateAPIView.as_view(), name="teacher-course-certificate-template"),
     path("teacher/course/<course_id>/certificate-template/reset/", api_views.TeacherCourseCertificateTemplateResetAPIView.as_view(), name="teacher-course-certificate-template-reset"),
     path("teacher/course/<course_id>/certificate-template/download-pptx/", api_views.TeacherCourseCertificateTemplateDownloadPPTXAPIView.as_view(), name="teacher-course-certificate-template-download-pptx"),
@@ -264,6 +265,7 @@ urlpatterns = [
     path("admin/user-update/<user_id>/", api_views.AdminUserUpdateAPIView.as_view()),
     path("admin/user-delete/<user_id>/", api_views.AdminUserDeleteAPIView.as_view()),
     path("admin/user-bulk-actions/", api_views.AdminUserBulkActionsAPIView.as_view()),
+    path("admin/user-import-phones/", api_views.AdminBulkImportPhoneAPIView.as_view(), name="admin-user-import-phones"),
     path("admin/course-management/", api_views.AdminCourseManagementAPIView.as_view()),
     path("admin/enrollment-analytics/", api_views.AdminEnrollmentAnalyticsAPIView.as_view()),
     path("admin/visitor-traffic-analytics/", api_views.AdminVisitorTrafficAnalyticsAPIView.as_view()),

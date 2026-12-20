@@ -2643,17 +2643,97 @@ class TeacherCourseExportRecapAPIView(APIView):
         if not is_staff and (not teacher or (course.teacher != teacher and not api_models.Course.objects.filter(id__in=related_course_ids, teacher=teacher).exists())):
             return Response({"error": "Akses ditolak. Anda bukan instruktur untuk kursus ini."}, status=status.HTTP_403_FORBIDDEN)
 
-        # 2. Ambil data analitik & leaderboard dari CourseLeaderboardAPIView
-        lb_view = CourseLeaderboardAPIView()
-        lb_response = lb_view.get(request, course_id)
+        # 2. Ambil data analitik & leaderboard lengkap (mode=evaluation)
+        orig_get = request.GET
+        mutable_get = orig_get.copy()
+        mutable_get["mode"] = "evaluation"
+        request._request.GET = mutable_get
+        try:
+            lb_view = CourseLeaderboardAPIView()
+            lb_response = lb_view.get(request, course_id)
+        finally:
+            request._request.GET = orig_get
+
         if lb_response.status_code != 200:
             return Response({"error": "Gagal mengagregasi data rekapitulasi kursus"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         data = lb_response.data
-        leaderboard = data.get("leaderboard", [])
+        all_leaderboard = data.get("leaderboard", [])
         evaluation = data.get("evaluation", {})
+
+        def get_progress_status(s):
+            cs = s.get("completion_stats", {})
+            if cs.get("is_enrolled") is False:
+                return "not_enrolled"
+            if s.get("integrity_check", {}).get("has_certificate") is True:
+                return "completed"
+            ls = s.get("learning_stats", {})
+            qs = s.get("quiz_stats", {})
+            gs = s.get("gamification_stats", {})
+            has_started = bool(
+                cs.get("has_started")
+                or (cs.get("completion_percentage") or 0) > 0
+                or ls.get("has_pre")
+                or ls.get("has_post")
+                or (qs.get("passed_quizzes") or 0) > 0
+                or (gs.get("completed_games") or 0) > 0
+            )
+            return "in_progress" if has_started else "not_started"
+
+        user_type_filter = str(orig_get.get("user_type", "ALL")).strip().upper()
+        progress_status_filter = str(orig_get.get("progress_status", "ALL")).strip().lower()
+        group_by_param = str(orig_get.get("group_by", "unit_organisasi")).strip()
+        group_value_param = orig_get.get("group_value")
+        search_param = str(orig_get.get("search", "")).strip().lower()
+
+        valid_group_fields = {
+            "pangkat_golongan": "Pangkat / Golongan Ruang",
+            "unit_langsung": "Unit Langsung",
+            "unit_organisasi": "Unit Organisasi",
+            "jabatan": "Jabatan Saat Ini",
+            "jenjang_jabatan": "Jenjang Jabatan",
+        }
+        if group_by_param not in valid_group_fields:
+            group_by_param = "unit_organisasi"
+
+        leaderboard = list(all_leaderboard)
+        if user_type_filter != "ALL":
+            leaderboard = [
+                s for s in leaderboard
+                if str(s.get("employee_info", {}).get("user_type", "UMUM")).upper() == user_type_filter
+            ]
+        elif progress_status_filter != "not_enrolled":
+            # Pada mode ALL (kecuali filter not_enrolled), fokus pada peserta terdaftar
+            leaderboard = [
+                s for s in leaderboard
+                if s.get("completion_stats", {}).get("is_enrolled", True) is not False
+            ]
+        if progress_status_filter in ("completed", "in_progress", "not_started", "not_enrolled"):
+            leaderboard = [s for s in leaderboard if get_progress_status(s) == progress_status_filter]
+        if user_type_filter == "INTERNAL" and group_value_param:
+            leaderboard = [
+                s for s in leaderboard
+                if (
+                    (str(s.get("employee_info", {}).get(group_by_param, "")).strip() or "Belum Diisi")
+                    if str(s.get("employee_info", {}).get(group_by_param, "")).strip() not in ("", "-")
+                    else "Belum Diisi"
+                ) == group_value_param
+            ]
+        if search_param:
+            def _matches_search(s):
+                emp = s.get("employee_info", {})
+                haystack = " ".join(
+                    str(v) for v in [
+                        s.get("full_name"), s.get("username"), emp.get("nip"),
+                        emp.get("unit_langsung"), emp.get("unit_organisasi"),
+                        emp.get("jabatan"), emp.get("jenjang_jabatan"), emp.get("pangkat_golongan"),
+                    ] if v
+                ).lower()
+                return search_param in haystack
+            leaderboard = [s for s in leaderboard if _matches_search(s)]
+
         total_students = len(leaderboard)
-        completed_students = sum(1 for s in leaderboard if s.get("completion_stats", {}).get("is_completed"))
+        completed_students = sum(1 for s in leaderboard if get_progress_status(s) == "completed")
         completion_pct = round((completed_students / total_students * 100), 1) if total_students > 0 else 0.0
 
         # Hitung JP
@@ -2702,17 +2782,17 @@ class TeacherCourseExportRecapAPIView(APIView):
         ws1.views.sheetView[0].showGridLines = True
 
         # Kop Instansi
-        ws1.merge_cells("A1:U1")
+        ws1.merge_cells("A1:Y1")
         ws1["A1"] = "SEKRETARIAT JENDERAL DEWAN PERWAKILAN DAERAH REPUBLIK INDONESIA"
         ws1["A1"].font = font_instansi
         ws1["A1"].alignment = align_center
 
-        ws1.merge_cells("A2:U2")
+        ws1.merge_cells("A2:Y2")
         ws1["A2"] = "BIRO ORGANISASI KEANGGOTAAN DAN KEPEGAWAIAN (LMS SETJEN DPD RI)"
         ws1["A2"].font = Font(name="Calibri", size=10, bold=True, color="475569")
         ws1["A2"].alignment = align_center
 
-        ws1.merge_cells("A3:U3")
+        ws1.merge_cells("A3:Y3")
         ws1["A3"] = "LAPORAN REKAPITULASI EVALUASI PELATIHAN & KEHADIRAN PEGAWAI"
         ws1["A3"].font = font_header_title
         ws1["A3"].alignment = align_center
@@ -2750,8 +2830,9 @@ class TeacherCourseExportRecapAPIView(APIView):
 
         # Headers Tabel Peserta
         headers1 = [
-            "No", "Peringkat", "NIP", "Nama Pegawai", "Unit Kerja", "Jabatan", "Gol.",
-            "Tgl Terdaftar", "Tgl Selesai", "Durasi Belajar", "Status Ketuntasan",
+            "No", "Peringkat", "NIP", "Nama Pegawai", "Tipe Peserta",
+            "Pangkat / Golongan", "Unit Langsung", "Unit Organisasi", "Jabatan", "Jenjang Jabatan",
+            "Tgl Terdaftar", "Tgl Selesai", "Durasi Belajar", "Progres (%)", "Status Ketuntasan",
             "Pre-Test", "Post-Test", "Peningkatan", "N-Gain (%)", "Efektivitas Belajar",
             "Rata-rata Kuis", "Skor Gamifikasi", "Total Poin (XP)", "Status Integritas Ujian", "No. Sertifikat"
         ]
@@ -2781,8 +2862,16 @@ class TeacherCourseExportRecapAPIView(APIView):
             fn_date = cs.get("finish_time")
             fn_fmt = fn_date[:10] if isinstance(fn_date, str) and len(fn_date) >= 10 else ("-" if not cs.get("is_completed") else "Tuntas")
 
-            # Status Ketuntasan
-            status_tuntas = "Tuntas" if cs.get("is_completed") else "Sedang Belajar"
+            # Status Ketuntasan (murni berdasarkan sertifikat valid)
+            p_status = get_progress_status(s)
+            if p_status == "completed":
+                status_tuntas = "Selesai (Sertifikat)"
+            elif p_status == "in_progress":
+                status_tuntas = "Sedang Progress"
+            elif p_status == "not_started":
+                status_tuntas = "Terdaftar, Belum Mulai"
+            else:
+                status_tuntas = "Belum Mendaftar"
 
             # Integritas
             is_valid_int = integ.get("is_valid", True)
@@ -2796,15 +2885,19 @@ class TeacherCourseExportRecapAPIView(APIView):
 
             row_vals = [
                 idx,
-                f"#{idx}",
+                f"#{s.get('rank', idx)}",
                 emp.get("nip", "-"),
                 s.get("full_name", s.get("username", "-")),
-                emp.get("unit_kerja", "-"),
+                emp.get("user_type_label", "-"),
+                emp.get("pangkat_golongan", emp.get("golongan", "-")),
+                emp.get("unit_langsung", emp.get("unit_kerja", "-")),
+                emp.get("unit_organisasi", "-"),
                 emp.get("jabatan", "-"),
-                emp.get("golongan", "-"),
+                emp.get("jenjang_jabatan", "-"),
                 st_fmt,
                 fn_fmt,
                 cs.get("duration_human", "-"),
+                cs.get("completion_percentage", 0),
                 status_tuntas,
                 ls.get("pre_score") if ls.get("pre_score") is not None else "-",
                 ls.get("post_score") if ls.get("post_score") is not None else "-",
@@ -2826,9 +2919,9 @@ class TeacherCourseExportRecapAPIView(APIView):
                 cell.border = border_thin
                 
                 # Alignments
-                if col_idx in [1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 20]:
+                if col_idx in [1, 2, 11, 12, 13, 14, 15, 16, 17, 18, 19, 24]:
                     cell.alignment = align_center
-                elif col_idx in [17, 18, 19]:
+                elif col_idx in [21, 22, 23]:
                     cell.alignment = align_right
                 else:
                     cell.alignment = align_left
@@ -2989,6 +3082,101 @@ class TeacherCourseExportRecapAPIView(APIView):
 
         ws3.column_dimensions["A"].width = 36
         ws3.column_dimensions["B"].width = 45
+
+        # ----------------- SHEET 4: REKAP INTERNAL DPD RI -----------------
+        internal_all = [
+            s for s in all_leaderboard
+            if str(s.get("employee_info", {}).get("user_type", "UMUM")).upper() == "INTERNAL"
+        ]
+        ws4 = wb.create_sheet(title="Rekap Internal DPD RI")
+        ws4.views.sheetView[0].showGridLines = True
+
+        group_label_title = valid_group_fields.get(group_by_param, "Unit Organisasi")
+        ws4.merge_cells("A1:I1")
+        ws4["A1"] = f"REKAPITULASI MONITORING PEGAWAI INTERNAL SETJEN DPD RI ({group_label_title.upper()})"
+        ws4["A1"].font = font_header_title
+        ws4["A1"].alignment = align_center
+
+        ws4.merge_cells("A2:I2")
+        ws4["A2"] = f"Kursus: {course.title} | Total Seluruh Pegawai Internal DPD RI: {len(internal_all)} Pegawai"
+        ws4["A2"].font = Font(name="Calibri", size=10, bold=True, color="475569")
+        ws4["A2"].alignment = align_center
+
+        group_map = {}
+        for s in internal_all:
+            emp = s.get("employee_info", {})
+            raw_val = str(emp.get(group_by_param, "") or "").strip()
+            g_name = raw_val if raw_val and raw_val != "-" else "Belum Diisi"
+            if g_name not in group_map:
+                group_map[g_name] = {
+                    "name": g_name,
+                    "total": 0,
+                    "completed": 0,
+                    "in_progress": 0,
+                    "not_started": 0,
+                    "not_enrolled": 0,
+                }
+            group_map[g_name]["total"] += 1
+            st = get_progress_status(s)
+            group_map[g_name][st] += 1
+
+        grouped_rows = sorted(
+            group_map.values(),
+            key=lambda g: (-g["completed"], -g["total"], g["name"])
+        )
+
+        headers4 = [
+            "No",
+            group_label_title,
+            "Total Pegawai",
+            "Sudah Menyelesaikan (Sertifikat)",
+            "Sedang Progress",
+            "Terdaftar, Belum Mulai",
+            "Belum Mendaftar",
+            "Rasio Selesai / Total",
+            "Ketuntasan (%)",
+        ]
+        row_th4 = 4
+        for col_idx, h in enumerate(headers4, start=1):
+            cell = ws4.cell(row=row_th4, column=col_idx, value=h)
+            cell.font = font_th
+            cell.fill = fill_th
+            cell.alignment = align_center
+            cell.border = border_th
+        ws4.row_dimensions[row_th4].height = 26
+
+        for idx, g in enumerate(grouped_rows, start=1):
+            r_idx = row_th4 + idx
+            pct_done = round((g["completed"] / g["total"] * 100), 1) if g["total"] > 0 else 0.0
+            vals4 = [
+                idx,
+                g["name"],
+                g["total"],
+                g["completed"],
+                g["in_progress"],
+                g["not_started"],
+                g["not_enrolled"],
+                f"{g['completed']} / {g['total']}",
+                f"{pct_done}%",
+            ]
+            fill_row = fill_white if idx % 2 == 0 else fill_alt
+            for col_idx, val in enumerate(vals4, start=1):
+                cell = ws4.cell(row=r_idx, column=col_idx, value=val)
+                cell.font = Font(name="Calibri", size=9.5)
+                cell.fill = fill_row
+                cell.border = border_thin
+                cell.alignment = align_left if col_idx == 2 else align_center
+            ws4.row_dimensions[r_idx].height = 20
+
+        ws4.column_dimensions["A"].width = 6
+        ws4.column_dimensions["B"].width = 42
+        ws4.column_dimensions["C"].width = 16
+        ws4.column_dimensions["D"].width = 30
+        ws4.column_dimensions["E"].width = 18
+        ws4.column_dimensions["F"].width = 22
+        ws4.column_dimensions["G"].width = 18
+        ws4.column_dimensions["H"].width = 20
+        ws4.column_dimensions["I"].width = 16
 
         # 4. Generate Output Buffer
         output = io.BytesIO()
@@ -3311,3 +3499,123 @@ class TeacherCourseCertificateTemplateDownloadPPTXAPIView(APIView):
         except Exception as e:
             logger.error(f"[TeacherCourseCertificatePPTX] Error generating PPTX: {e}")
             return Response({'error': f'Gagal menghasilkan master PPTX: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class TeacherCourseSendNudgeAPIView(APIView):
+    """
+    Kirim pengingat belajar (in-app notification) ke daftar peserta/pegawai yang belum tuntas
+    atau belum mendaftar pada kursus, dengan perlindungan anti-spam cooldown 24 jam.
+    Dapat diakses oleh Instruktur pengampu kursus maupun Admin/Staff.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    COOLDOWN_HOURS = 24
+    MAX_RECIPIENTS_PER_CALL = 500
+
+    def post(self, request, course_id):
+        from datetime import timedelta
+
+        course = None
+        if str(course_id).isdigit():
+            course = api_models.Course.objects.filter(
+                Q(course_id=str(course_id)) | Q(id=int(course_id))
+            ).first()
+        if not course:
+            course = api_models.Course.objects.filter(course_id=str(course_id)).first()
+        if not course:
+            course = api_models.Course.objects.filter(slug=str(course_id)).first()
+        if not course:
+            return Response({"error": "Kursus tidak ditemukan"}, status=status.HTTP_404_NOT_FOUND)
+
+        user = request.user
+        is_staff = getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)
+        teacher = api_models.Teacher.objects.filter(user=user).first()
+        related_course_ids = course.get_related_course_ids() if hasattr(course, 'get_related_course_ids') else {course.id}
+
+        if not is_staff and (not teacher or (course.teacher != teacher and not api_models.Course.objects.filter(id__in=related_course_ids, teacher=teacher).exists())):
+            return Response({"error": "Akses ditolak. Anda bukan instruktur untuk kursus ini."}, status=status.HTTP_403_FORBIDDEN)
+
+        raw_user_ids = request.data.get("user_ids") or []
+        if not isinstance(raw_user_ids, list) or len(raw_user_ids) == 0:
+            return Response({"error": "Pilih minimal satu peserta/pegawai untuk dikirimi pengingat."}, status=status.HTTP_400_BAD_REQUEST)
+
+        clean_ids = []
+        seen_ids = set()
+        for uid in raw_user_ids[:self.MAX_RECIPIENTS_PER_CALL]:
+            try:
+                val = int(uid)
+                if val not in seen_ids:
+                    seen_ids.add(val)
+                    clean_ids.append(val)
+            except (TypeError, ValueError):
+                continue
+
+        if not clean_ids:
+            return Response({"error": "Daftar ID peserta tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        custom_message = str(request.data.get("custom_message") or "").strip()
+        cutoff = timezone.now() - timedelta(hours=self.COOLDOWN_HOURS)
+        recent_nudged_ids = set(
+            api_models.Notification.objects.filter(
+                course=course,
+                type="Learning Reminder",
+                date__gte=cutoff,
+                user_id__in=clean_ids,
+            ).values_list("user_id", flat=True)
+        )
+
+        eligible_ids = [uid for uid in clean_ids if uid not in recent_nudged_ids]
+        target_users = list(User.objects.filter(id__in=eligible_ids, is_active=True))
+
+        sender_role = "Admin SDM" if is_staff else "Instruktur"
+        sender_name = getattr(user, 'full_name', None) or user.get_full_name() or user.username
+        default_msg = (
+            f"Pengingat dari {sender_role} ({sender_name}): Anda diharapkan segera mendaftar dan/atau "
+            f"menyelesaikan pelatihan '{course.title}' hingga memperoleh sertifikat."
+        )
+        final_message = f"{default_msg} Catatan: {custom_message}" if custom_message else default_msg
+        notif_title = f"Pengingat Pelatihan: {course.title}"
+
+        if target_users:
+            api_models.Notification.objects.bulk_create([
+                api_models.Notification(
+                    user=u,
+                    teacher=None,
+                    course=course,
+                    type="Learning Reminder",
+                    title=notif_title,
+                    message=final_message,
+                    seen=False,
+                )
+                for u in target_users
+            ])
+
+            try:
+                api_models.ActivityLog.objects.create(
+                    user=user,
+                    activity_type='learning_nudge_sent',
+                    role_at_time='admin' if is_staff else 'instructor',
+                    course=course,
+                    title=f"Kirim Pengingat Belajar: {course.title}",
+                    description=f"Mengirim pengingat belajar ke {len(target_users)} peserta/pegawai ({len(recent_nudged_ids)} dilewati karena cooldown {self.COOLDOWN_HOURS} jam).",
+                    success=True,
+                    metadata={
+                        'course_id': str(course.id),
+                        'sent_count': len(target_users),
+                        'skipped_cooldown_count': len(recent_nudged_ids),
+                    }
+                )
+            except Exception:
+                pass
+
+        return Response({
+            "success": True,
+            "sent_count": len(target_users),
+            "skipped_cooldown_count": len(recent_nudged_ids),
+            "cooldown_hours": self.COOLDOWN_HOURS,
+            "message": (
+                f"Pengingat berhasil dikirim ke {len(target_users)} peserta."
+                + (f" ({len(recent_nudged_ids)} peserta dilewati karena baru diingatkan < {self.COOLDOWN_HOURS} jam)." if recent_nudged_ids else "")
+            ),
+        }, status=status.HTTP_200_OK)

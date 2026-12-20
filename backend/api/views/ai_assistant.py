@@ -432,7 +432,7 @@ KNOWLEDGE_BASE = [
             "Manajemen pengguna"
         ],
         "actions": [
-            {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"},
+            {"label": "📈 Laporan & Analitik", "url": "/admin/evaluation/", "type": "route"},
             {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"}
         ]
     }
@@ -1314,7 +1314,7 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
                 {"label": "📝 Review Kursus", "url": "/admin/courses/", "type": "route"},
                 {"label": "👥 Manajemen Pengguna", "url": "/admin/users/", "type": "route"},
-                {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"}
+                {"label": "📈 Laporan & Analitik", "url": "/admin/evaluation/", "type": "route"}
             ]
             suggested_fallback_qs = [
                 "Berapa banyak kursus yang sedang menunggu review dan persetujuan admin?",
@@ -1646,7 +1646,7 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
                 {"label": f"📝 Review Kursus ({pending_reviews})" if pending_reviews > 0 else "📚 Manajemen Kursus", "url": "/admin/courses/", "type": "route"},
                 {"label": "👥 Manajemen Pengguna", "url": "/admin/users/", "type": "route"},
-                {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"}
+                {"label": "📈 Laporan & Analitik", "url": "/admin/evaluation/", "type": "route"}
             ]
             return {
                 "status": "success",
@@ -1799,7 +1799,7 @@ class AIAssistantChatAPIView(APIView):
             actions = [
                 {"label": "📝 Review Kursus Masuk", "url": "/admin/courses/", "type": "route"},
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
-                {"label": "📈 Laporan Pembelajaran", "url": "/admin/reports/", "type": "route"}
+                {"label": "📈 Laporan Pembelajaran", "url": "/admin/evaluation/", "type": "route"}
             ]
             return {
                 "status": "success",
@@ -1950,7 +1950,7 @@ class AIAssistantChatAPIView(APIView):
             actions = [
                 {"label": "📜 Pengaturan Sertifikat Global", "url": "/admin/certificate-settings/", "type": "route"},
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
-                {"label": "📈 Laporan Pembelajaran", "url": "/admin/reports/", "type": "route"}
+                {"label": "📈 Laporan Pembelajaran", "url": "/admin/evaluation/", "type": "route"}
             ]
             return {
                 "status": "success",
@@ -2193,7 +2193,7 @@ class AIAssistantChatAPIView(APIView):
                 "Anda dapat melihat laporan aktivitas harian, pemenuhan 20 JP LAN RI, dan analitik trafik pengunjung melalui menu **Laporan & Analitik**."
             )
             actions = [
-                {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"},
+                {"label": "📈 Laporan & Analitik", "url": "/admin/evaluation/", "type": "route"},
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
                 {"label": "📝 Review Kursus", "url": "/admin/courses/", "type": "route"}
             ]
@@ -5119,7 +5119,7 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📊 Dashboard Admin", "url": "/admin/dashboard/", "type": "route"},
                 {"label": "📝 Review Kursus", "url": "/admin/courses/", "type": "route"},
                 {"label": "👥 Manajemen Pengguna", "url": "/admin/users/", "type": "route"},
-                {"label": "📈 Laporan & Analitik", "url": "/admin/reports/", "type": "route"}
+                {"label": "📈 Laporan & Analitik", "url": "/admin/evaluation/", "type": "route"}
             ]
             suggested_qs = [
                 "Berapa banyak kursus yang sedang menunggu review dan persetujuan admin?",

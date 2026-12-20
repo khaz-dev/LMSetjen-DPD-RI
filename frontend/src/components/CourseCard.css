@@ -224,8 +224,8 @@
     padding: 4px 8px;
     border-radius: 6px;
     background: #ffffff;
-    border: 1px solid;
-    transition: all 0.15s ease;
+    border: 1px solid currentColor;
+    transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
 .draft-next-step-link:hover {

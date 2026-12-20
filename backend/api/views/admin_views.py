@@ -1262,7 +1262,10 @@ class AdminSummaryAPIView(generics.RetrieveAPIView):
                     {
                         'id': review.id,
                         'student': review.user.full_name if review.user else 'Unknown Student',
-                        'course': review.course.title if review.course else 'Unknown Course',
+                        'is_platform_review': review.course is None,
+                        'course': review.course.title if review.course else 'Sistem LMSetjen DPD RI',
+                        'role': getattr(review, 'role', 'student'),
+                        'review_text': (review.review or '')[:140],
                         'rating': review.rating,
                         'date': review.date
                     } for review in latest_reviews
@@ -1400,6 +1403,18 @@ class AdminUserManagementAPIView(generics.ListAPIView):
                 queryset = queryset.filter(
                     Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
                 )
+
+        phone_status = (self.request.query_params.get('phone_status') or '').strip().lower()
+        if phone_status == 'missing':
+            queryset = queryset.filter(
+                Q(profile__isnull=True)
+                | Q(profile__phone__isnull=True)
+                | Q(profile__phone='')
+            )
+        elif phone_status == 'has_phone':
+            queryset = queryset.filter(
+                Q(profile__phone__isnull=False) & ~Q(profile__phone='')
+            )
         
         search_param = (self.request.query_params.get('search') or '').strip()
         if search_param:
@@ -1535,6 +1550,18 @@ class AdminUserManagementAllAPIView(generics.ListAPIView):
                 queryset = queryset.filter(
                     Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
                 )
+
+        phone_status = (self.request.query_params.get('phone_status') or '').strip().lower()
+        if phone_status == 'missing':
+            queryset = queryset.filter(
+                Q(profile__isnull=True)
+                | Q(profile__phone__isnull=True)
+                | Q(profile__phone='')
+            )
+        elif phone_status == 'has_phone':
+            queryset = queryset.filter(
+                Q(profile__phone__isnull=False) & ~Q(profile__phone='')
+            )
         
         search_param = (self.request.query_params.get('search') or '').strip()
         if search_param:
@@ -2615,6 +2642,7 @@ class AdminUserCreateAPIView(generics.CreateAPIView):
                     'pekerjaan', 'onboarding_completed', 'asn_jenjang_jabatan',
                     'unor_nama', 'unor_induk_nama', 'pangkat_golongan',
                     'atasan_nip', 'atasan_nama', 'atasan_jabatan', 'atasan_unit',
+                    'phone',
                 ]:
                     if pf in request.data:
                         setattr(profile, pf, request.data[pf])
@@ -4763,6 +4791,10 @@ class AdminCourseEvaluationAPIView(APIView):
                 "quiz_title": att.quiz.title,
                 "quiz_type": att.quiz.quiz_type,
                 "attempt_type": att.attempt_type or 'quiz',
+                "scoring_mode": getattr(att.quiz, 'scoring_mode', 'standard') or 'standard',
+                "passing_score": float(getattr(att.quiz, 'passing_score', 70.0) or 70.0),
+                "points_earned": float(getattr(att, 'points_earned', 0.0) or 0.0),
+                "max_possible_points": float(getattr(att, 'max_possible_points', 0.0) or 0.0),
                 "score": float(att.score),
                 "total_questions": att.total_questions,
                 "correct_answers": att.correct_answers,
@@ -5079,6 +5111,10 @@ class AdminCourseEvaluationAttemptsAPIView(APIView):
                 "quiz_title": att.quiz.title,
                 "quiz_type": att.quiz.quiz_type,
                 "attempt_type": att.attempt_type or 'quiz',
+                "scoring_mode": getattr(att.quiz, 'scoring_mode', 'standard') or 'standard',
+                "passing_score": float(getattr(att.quiz, 'passing_score', 70.0) or 70.0),
+                "points_earned": float(getattr(att, 'points_earned', 0.0) or 0.0),
+                "max_possible_points": float(getattr(att, 'max_possible_points', 0.0) or 0.0),
                 "score": float(att.score),
                 "total_questions": att.total_questions,
                 "correct_answers": att.correct_answers,
@@ -6083,33 +6119,61 @@ def get_asn_competency_audit_data(target_year=None, search_query='', unit_filter
             'date': cert.date.strftime('%d-%m-%Y') if cert.date else '-'
         })
 
-    # 3. All ASN Learners (active students / employees)
-    users_qs = User.objects.filter(is_active=True).select_related(
-        'profile', 'profile__organization_unit', 'profile__position'
-    ).order_by('full_name')
+    # 3. All Internal Setjen DPD RI ASN Learners (active employees)
+    users_qs = (
+        User.objects.filter(is_active=True)
+        .filter(Q(user_type='INTERNAL') | Q(profile__user_type='INTERNAL'))
+        .distinct()
+        .select_related('profile', 'profile__organization_unit', 'profile__position')
+        .order_by('full_name')
+    )
 
     all_records = []
     unit_stats = {}
 
     for u in users_qs:
+        prof = getattr(u, 'profile', None)
         # Determine organization unit
         unit_name = "Sekretariat Jenderal DPD RI"
-        if hasattr(u, 'profile') and u.profile:
-            if u.profile.organization_unit and u.profile.organization_unit.name:
-                unit_name = u.profile.organization_unit.name
-            elif getattr(u.profile, 'instansi_asal', None):
-                unit_name = u.profile.instansi_asal
+        if prof:
+            if prof.organization_unit and prof.organization_unit.name:
+                unit_name = prof.organization_unit.name
+            elif getattr(prof, 'instansi_asal', None):
+                unit_name = prof.instansi_asal
         elif getattr(u, 'instansi_asal', None):
             unit_name = u.instansi_asal
 
+        unor_nama = (getattr(prof, 'unor_nama', None) if prof else None) or ""
+        unit_langsung = str(unor_nama).strip() or unit_name
+        unor_induk_nama = (getattr(prof, 'unor_induk_nama', None) if prof else None) or ""
+        unit_organisasi = str(unor_induk_nama).strip() or "-"
+
         pos_name = "Pegawai ASN"
-        if hasattr(u, 'profile') and u.profile and u.profile.position and u.profile.position.name:
-            pos_name = u.profile.position.name
+        if prof and prof.position and prof.position.name:
+            pos_name = prof.position.name
         elif getattr(u, 'jenis_jabatan', None):
             pos_name = u.jenis_jabatan
 
         nip_val = u.nip if u.nip and u.nip.strip() else "-"
-        gol_val = u.golongan if u.golongan and u.golongan.strip() else "-"
+        gol_val = (u.golongan if u.golongan and u.golongan.strip() else None) or (getattr(prof, 'golongan', None) if prof else None) or "-"
+        pangkat_golongan = (
+            (getattr(prof, 'pangkat_golongan', None) if prof else None)
+            or gol_val
+        )
+        pangkat_golongan = str(pangkat_golongan).strip() if pangkat_golongan and str(pangkat_golongan).strip() else "-"
+        jenjang_jabatan = (getattr(prof, 'asn_jenjang_jabatan', None) if prof else None) or "-"
+        jenjang_jabatan = str(jenjang_jabatan).strip() or "-"
+        phone_val = str(getattr(prof, 'phone', None) or "").strip()
+
+        avatar_url = None
+        if prof:
+            if getattr(prof, 'image', None):
+                try:
+                    avatar_url = prof.image.url
+                except Exception:
+                    avatar_url = None
+            elif getattr(prof, 'external_avatar', None):
+                avatar_url = prof.external_avatar
 
         earned_jp = user_jp_map.get(u.id, 0)
         c_count = user_certs_count.get(u.id, 0)
@@ -6135,9 +6199,16 @@ def get_asn_competency_audit_data(target_year=None, search_query='', unit_filter
             'nip': nip_val,
             'full_name': u.full_name or u.username,
             'email': u.email,
+            'avatar': avatar_url,
+            'phone': phone_val,
+            'user_type': 'INTERNAL',
             'unit_kerja': unit_name,
+            'unit_langsung': unit_langsung,
+            'unit_organisasi': unit_organisasi,
             'jabatan': pos_name,
+            'jenjang_jabatan': jenjang_jabatan,
             'golongan': gol_val,
+            'pangkat_golongan': pangkat_golongan,
             'total_jp': earned_jp,
             'certificates_count': c_count,
             'certificates': c_list,
@@ -6295,11 +6366,52 @@ class AdminASNCompetencyAuditExportExcelAPIView(APIView):
             return Response({'error': 'Akses ditolak. Memerlukan hak akses Administrator.'}, status=status.HTTP_403_FORBIDDEN)
 
         year = request.GET.get('year')
+        status_filter = str(request.GET.get('status', 'all')).strip().lower()
+        unit_filter = str(request.GET.get('unit', 'all')).strip()
+        group_by_param = str(request.GET.get('group_by', 'unit_organisasi')).strip()
+        group_value_param = request.GET.get('group_value')
+        search_param = str(request.GET.get('search', '')).strip().lower()
+
+        valid_group_fields = {
+            'pangkat_golongan': 'Pangkat / Golongan Ruang',
+            'unit_langsung': 'Unit Langsung',
+            'unit_organisasi': 'Unit Organisasi',
+            'jabatan': 'Jabatan Saat Ini',
+            'jenjang_jabatan': 'Jenjang Jabatan',
+        }
+        if group_by_param not in valid_group_fields:
+            group_by_param = 'unit_organisasi'
+
         data = get_asn_competency_audit_data(target_year=year)
         target_year = data['year']
         kpi = data['kpi']
         by_unit = data['by_unit_kerja']
-        records = data['all_records']
+        all_records = data['all_records']
+        records = list(all_records)
+        if status_filter and status_filter != 'all':
+            records = [r for r in records if str(r.get('status', '')).lower() == status_filter]
+        if unit_filter and unit_filter.lower() != 'all':
+            records = [r for r in records if str(r.get('unit_kerja', '')).lower() == unit_filter.lower()]
+        if group_value_param:
+            records = [
+                r for r in records
+                if (
+                    str(r.get(group_by_param, '') or '').strip()
+                    if str(r.get(group_by_param, '') or '').strip() not in ('', '-')
+                    else 'Belum Diisi'
+                ) == group_value_param
+            ]
+        if search_param:
+            records = [
+                r for r in records
+                if search_param in ' '.join(
+                    str(v) for v in [
+                        r.get('full_name'), r.get('nip'), r.get('unit_kerja'),
+                        r.get('unit_langsung'), r.get('unit_organisasi'),
+                        r.get('jabatan'), r.get('jenjang_jabatan'), r.get('pangkat_golongan'),
+                    ] if v
+                ).lower()
+            ]
         now = timezone.now()
 
         wb = openpyxl.Workbook()
@@ -6447,13 +6559,13 @@ class AdminASNCompetencyAuditExportExcelAPIView(APIView):
         ws2 = wb.create_sheet(title="Transkrip Audit Pegawai")
         ws2.views.sheetView[0].showGridLines = True
 
-        ws2.merge_cells("A1:K1")
+        ws2.merge_cells("A1:N1")
         ws2["A1"] = f"TRANSKRIP RINCIAN AUDIT KOMPETENSI PEGAWAI ASN SETJEN DPD RI - TAHUN ANGGARAN {target_year}"
         ws2["A1"].font = font_title
         ws2["A1"].fill = fill_navy
         ws2["A1"].alignment = align_center
 
-        ws2.merge_cells("A2:K2")
+        ws2.merge_cells("A2:N2")
         ws2["A2"] = "Standar Target: Minimal 20 JP per Tahun (UU No. 20/2023 Pasal 49 & Peraturan LAN No. 10/2018) | 1 JP = 45 Menit"
         ws2["A2"].font = font_subtitle
         ws2["A2"].fill = fill_teal
@@ -6463,9 +6575,10 @@ class AdminASNCompetencyAuditExportExcelAPIView(APIView):
         ws2.row_dimensions[2].height = 20
 
         headers_emp = [
-            "No", "NIP", "Nama Lengkap Pegawai", "Unit Kerja / Penempatan",
-            "Jabatan", "Golongan", "Jumlah Sertifikat", "Total JP Diperoleh",
-            "Target Tahunan", "Gap JP", "Status Kepatuhan Audit"
+            "No", "NIP", "Nama Lengkap Pegawai", "Pangkat / Golongan",
+            "Unit Langsung", "Unit Organisasi", "Jabatan", "Jenjang Jabatan",
+            "Jumlah Sertifikat", "Total JP Diperoleh", "Target Tahunan", "Gap JP",
+            "Status Kepatuhan Audit", "No. HP / WhatsApp"
         ]
         ws2.row_dimensions[4].height = 22
         for col_idx, h_text in enumerate(headers_emp, start=1):
@@ -6492,25 +6605,107 @@ class AdminASNCompetencyAuditExportExcelAPIView(APIView):
                 e_idx,
                 emp['nip'],
                 emp['full_name'],
-                emp['unit_kerja'],
+                emp.get('pangkat_golongan', emp.get('golongan', '-')),
+                emp.get('unit_langsung', emp.get('unit_kerja', '-')),
+                emp.get('unit_organisasi', '-'),
                 emp['jabatan'],
-                emp['golongan'],
+                emp.get('jenjang_jabatan', '-'),
                 emp['certificates_count'],
                 emp['total_jp'],
                 20,
                 emp['gap_jp'],
-                emp['status_label']
+                emp['status_label'],
+                emp.get('phone') or '-',
             ]
 
             for c_col, val in enumerate(emp_values, start=1):
                 cell = ws2.cell(row=r_num, column=c_col, value=val)
                 cell.fill = row_fill
                 cell.border = border_all
-                cell.font = st_font if c_col == 11 else (font_cell_bold if c_col in (3, 8) else font_cell)
-                cell.alignment = align_left if c_col in (3, 4, 5) else align_center
+                cell.font = st_font if c_col == 13 else (font_cell_bold if c_col in (3, 10) else font_cell)
+                cell.alignment = align_left if c_col in (3, 4, 5, 6, 7, 8) else align_center
+
+        # Sheet 3: Rekap Pengelompokan 20 JP (berdasarkan dimensi terpilih)
+        group_label_title = valid_group_fields.get(group_by_param, 'Unit Organisasi')
+        ws3 = wb.create_sheet(title="Rekap Pengelompokan 20 JP")
+        ws3.views.sheetView[0].showGridLines = True
+
+        ws3.merge_cells("A1:I1")
+        ws3["A1"] = f"REKAPITULASI CAPAIAN 20 JP ({target_year}) PER {group_label_title.upper()} — INTERNAL SETJEN DPD RI"
+        ws3["A1"].font = font_title
+        ws3["A1"].fill = fill_navy
+        ws3["A1"].alignment = align_center
+
+        ws3.merge_cells("A2:I2")
+        ws3["A2"] = f"Total Seluruh Pegawai Aktif Internal DPD RI: {len(all_records)} Pegawai"
+        ws3["A2"].font = font_subtitle
+        ws3["A2"].fill = fill_teal
+        ws3["A2"].alignment = align_center
+        ws3.row_dimensions[1].height = 24
+        ws3.row_dimensions[2].height = 20
+
+        group_map = {}
+        for emp in all_records:
+            raw_g = str(emp.get(group_by_param, '') or '').strip()
+            g_name = raw_g if raw_g and raw_g != '-' else 'Belum Diisi'
+            if g_name not in group_map:
+                group_map[g_name] = {
+                    'name': g_name, 'total': 0, 'compliant': 0,
+                    'in_progress': 0, 'not_started': 0, 'total_jp': 0,
+                }
+            gm = group_map[g_name]
+            gm['total'] += 1
+            gm['total_jp'] += int(emp.get('total_jp') or 0)
+            if emp.get('status') == 'MEMENUHI_SYARAT':
+                gm['compliant'] += 1
+            elif emp.get('status') == 'SEDANG_BERJALAN':
+                gm['in_progress'] += 1
+            else:
+                gm['not_started'] += 1
+
+        grouped_rows = sorted(
+            group_map.values(),
+            key=lambda g: (-g['compliant'], -g['total'], g['name'])
+        )
+        headers_grp = [
+            "No", group_label_title, "Total Pegawai",
+            "Memenuhi (≥ 20 JP)", "Sedang Progress (1-19 JP)", "Belum Memulai (0 JP)",
+            "Rasio Selesai / Total", "% Kepatuhan", "Rata-rata JP"
+        ]
+        ws3.row_dimensions[4].height = 22
+        for col_idx, h_text in enumerate(headers_grp, start=1):
+            cell = ws3.cell(row=4, column=col_idx, value=h_text)
+            cell.font = font_tbl_hdr
+            cell.fill = fill_navy
+            cell.alignment = align_center
+            cell.border = border_all
+
+        for g_idx, g in enumerate(grouped_rows, start=1):
+            r_num = 4 + g_idx
+            ws3.row_dimensions[r_num].height = 19
+            g_fill = fill_light_gray if g_idx % 2 == 0 else PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+            comp_rate = round((g['compliant'] / g['total'] * 100), 1) if g['total'] > 0 else 0.0
+            avg_jp = round((g['total_jp'] / g['total']), 1) if g['total'] > 0 else 0.0
+            vals_grp = [
+                g_idx,
+                g['name'],
+                g['total'],
+                g['compliant'],
+                g['in_progress'],
+                g['not_started'],
+                f"{g['compliant']} / {g['total']}",
+                f"{comp_rate}%",
+                f"{avg_jp} JP",
+            ]
+            for c_col, val in enumerate(vals_grp, start=1):
+                cell = ws3.cell(row=r_num, column=c_col, value=val)
+                cell.fill = g_fill
+                cell.border = border_all
+                cell.font = font_cell_bold if c_col in (2, 7, 8) else font_cell
+                cell.alignment = align_left if c_col == 2 else align_center
 
         # Auto width for columns
-        for ws in (ws1, ws2):
+        for ws in (ws1, ws2, ws3):
             for col in ws.columns:
                 max_len = 0
                 col_letter = get_column_letter(col[0].column)
@@ -6551,6 +6746,143 @@ class AdminASNCompetencyAuditExportExcelAPIView(APIView):
         )
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
+
+
+class AdminBulkImportPhoneAPIView(APIView):
+    """
+    Import massal nomor HP / WhatsApp pegawai berdasarkan NIP dari file CSV atau Excel (.xlsx).
+    Khusus Administrator / Staff SDM.
+    """
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [JWTAuthentication]
+
+    def post(self, request):
+        import csv
+        import io
+        import openpyxl
+
+        user = request.user
+        is_staff = getattr(user, 'is_staff', False) or getattr(user, 'is_admin', False)
+        if not is_staff:
+            return Response(
+                {"error": "Akses ditolak. Hanya Administrator SDM yang dapat mengimpor data nomor HP."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return Response(
+                {"error": "Berkas CSV atau Excel (.xlsx) wajib diunggah."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        filename = (uploaded.name or "").lower()
+        rows_raw = []
+
+        try:
+            if filename.endswith(".xlsx") or filename.endswith(".xlsm"):
+                wb = openpyxl.load_workbook(uploaded, read_only=True, data_only=True)
+                ws = wb.active
+                for row in ws.iter_rows(values_only=True):
+                    rows_raw.append([str(c).strip() if c is not None else "" for c in row])
+            elif filename.endswith(".csv"):
+                raw_bytes = uploaded.read()
+                try:
+                    text = raw_bytes.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    text = raw_bytes.decode("latin-1")
+                sample = text[:2048]
+                delimiter = ";" if sample.count(";") > sample.count(",") else ","
+                reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+                for row in reader:
+                    rows_raw.append([str(c).strip() for c in row])
+            else:
+                return Response(
+                    {"error": "Format berkas harus .xlsx atau .csv."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        except Exception as exc:
+            return Response(
+                {"error": f"Gagal membaca berkas: {str(exc)}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not rows_raw:
+            return Response({"error": "Berkas kosong."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Deteksi kolom NIP & No. HP dari header (baris 1)
+        nip_col = 0
+        phone_col = 1
+        start_idx = 0
+        first_row_lower = [c.lower().replace(" ", "_") for c in rows_raw[0]]
+        nip_headers = {"nip", "no_induk_pegawai", "nomor_induk", "nip_pegawai"}
+        phone_headers = {"no_hp", "nohp", "phone", "hp", "telepon", "no_telp", "whatsapp", "no_wa", "wa"}
+
+        found_nip_hdr = next((i for i, h in enumerate(first_row_lower) if h in nip_headers), None)
+        found_phone_hdr = next((i for i, h in enumerate(first_row_lower) if h in phone_headers), None)
+        if found_nip_hdr is not None and found_phone_hdr is not None:
+            nip_col = found_nip_hdr
+            phone_col = found_phone_hdr
+            start_idx = 1
+
+        nip_to_phone = {}
+        skipped_count = 0
+        for row in rows_raw[start_idx:]:
+            if len(row) <= max(nip_col, phone_col):
+                skipped_count += 1
+                continue
+            nip_val = row[nip_col].strip().replace(" ", "")
+            phone_val = row[phone_col].strip()[:30]
+            if not nip_val or not phone_val or nip_val == "-":
+                skipped_count += 1
+                continue
+            # Perbaiki jika Excel menghilangkan leading zero (misal 812... -> 0812...)
+            if phone_val.isdigit() and phone_val.startswith("8") and 9 <= len(phone_val) <= 13:
+                phone_val = "0" + phone_val
+            nip_to_phone[nip_val] = phone_val
+
+        if not nip_to_phone:
+            return Response(
+                {"error": "Tidak ada pasangan NIP dan No. HP yang valid ditemukan pada berkas."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        matched_users = (
+            User.objects.filter(nip__in=list(nip_to_phone.keys()))
+            .select_related("profile")
+        )
+        matched_by_nip = {}
+        for u in matched_users:
+            if u.nip:
+                matched_by_nip[u.nip.strip().replace(" ", "")] = u
+
+        updated_count = 0
+        not_found_nips = []
+        for nip_key, phone_val in nip_to_phone.items():
+            target_user = matched_by_nip.get(nip_key)
+            if not target_user:
+                not_found_nips.append(nip_key)
+                continue
+            prof, _ = Profile.objects.get_or_create(
+                user=target_user,
+                defaults={"full_name": getattr(target_user, "full_name", "") or target_user.username},
+            )
+            if prof.phone != phone_val:
+                prof.phone = phone_val
+                prof.save(update_fields=["phone"])
+            updated_count += 1
+
+        return Response({
+            "success": True,
+            "updated_count": updated_count,
+            "skipped_count": skipped_count,
+            "not_found_count": len(not_found_nips),
+            "not_found_sample": not_found_nips[:20],
+            "message": (
+                f"Berhasil memperbarui nomor HP/WA untuk {updated_count} pegawai."
+                + (f" ({len(not_found_nips)} NIP tidak ditemukan di sistem)." if not_found_nips else "")
+            ),
+        }, status=status.HTTP_200_OK)
 
 
 

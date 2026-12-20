@@ -97,6 +97,7 @@ const AdminCourseEdit = lazy(() => import("./views/admin/AdminCourseEdit"));
 const AdminCourseEvaluation = lazy(() => import("./views/admin/AdminCourseEvaluation"));
 // ✨ PHASE 4.210: Unified reports management page
 const ReportsAdmin = lazy(() => import("./views/admin/ReportsAdmin"));
+const EvaluationAuditAdmin = lazy(() => import("./views/admin/EvaluationAuditAdmin"));
 // ✨ PHASE 4.210 / 11.3: Dedicated System Diagnostics & Technical Architecture Center
 const SystemAdmin = lazy(() => import("./views/admin/SystemAdmin"));
 // ✨ PHASE 11.1: Admin Feedback Management
@@ -686,15 +687,6 @@ function App() {
                                     </PrivateRoute>
                                 }
                             />
-                            {/* Redirect to Unified Reports & Diagnostics Center */}
-                            <Route
-                                path="/admin/documentation/"
-                                element={<Navigate to="/admin/reports/?tab=docs" replace />}
-                            />
-                            <Route
-                                path="/admin/documentation"
-                                element={<Navigate to="/admin/reports/?tab=docs" replace />}
-                            />
                             {/* ✨ PHASE 4: Unified content management page */}
                             <Route
                                 path="/admin/content-management/"
@@ -768,6 +760,21 @@ function App() {
                                         </RoleRoute>
                                     </PrivateRoute>
                                 }
+                            />
+                            {/* ✨ Dedicated Evaluation & ASN 20 JP Competency Audit Center */}
+                            <Route
+                                path="/admin/evaluation/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["admin"]}>
+                                            <EvaluationAuditAdmin />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
+                            <Route
+                                path="/admin/evaluation"
+                                element={<Navigate to="/admin/evaluation/" replace />}
                             />
                             {/* ✨ User Feedback Management (Consolidated into Unified Reports Center) */}
                             <Route

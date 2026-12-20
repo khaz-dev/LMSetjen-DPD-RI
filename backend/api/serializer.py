@@ -182,7 +182,6 @@ class UserSerializer(serializers.ModelSerializer):
     # ✨ SPRINT 1: Use pre-calculated fields from queryset annotations instead of calling methods
     enrollment_count = serializers.IntegerField(read_only=True, source='_enrollment_count')
     course_count = serializers.IntegerField(read_only=True, source='_course_count')
-    phone = serializers.CharField(source='profile.phone', read_only=True, allow_null=True, required=False)
     image = serializers.SerializerMethodField()
     external_avatar = serializers.SerializerMethodField()
     jabatan_name = serializers.SerializerMethodField()
@@ -191,6 +190,7 @@ class UserSerializer(serializers.ModelSerializer):
     unor_induk_nama = serializers.SerializerMethodField()
     asn_jenjang_jabatan = serializers.SerializerMethodField()
     pangkat_golongan = serializers.SerializerMethodField()
+    phone = serializers.SerializerMethodField()
     jenis_kelamin = serializers.SerializerMethodField()
     atasan_nip = serializers.SerializerMethodField()
     atasan_nama = serializers.SerializerMethodField()
@@ -223,6 +223,7 @@ class UserSerializer(serializers.ModelSerializer):
             'unor_induk_nama',
             'asn_jenjang_jabatan',
             'pangkat_golongan',
+            'phone',
             'jenis_kelamin',
             'atasan_nip',
             'atasan_nama',
@@ -328,6 +329,9 @@ class UserSerializer(serializers.ModelSerializer):
     def get_pangkat_golongan(self, obj):
         return self._get_profile_attr(obj, 'pangkat_golongan')
 
+    def get_phone(self, obj):
+        return self._get_profile_attr(obj, 'phone') or ''
+
     def get_jenis_kelamin(self, obj):
         return self._get_profile_attr(obj, 'jenis_kelamin')
 
@@ -381,7 +385,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source='user.full_name', read_only=True)
     email = serializers.EmailField(source='user.email', read_only=True)
     username = serializers.CharField(source='user.username', read_only=True)
-    phone = serializers.CharField(source='user.phone', read_only=True, allow_null=True)
+    phone = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     user_type = serializers.CharField(source='user.user_type', read_only=True, allow_null=True)
     is_internal = serializers.BooleanField(source='user.is_internal', read_only=True)
     nip = serializers.CharField(source='user.nip', read_only=True, allow_null=True)
@@ -3452,6 +3456,8 @@ class ExternalUserDataSerializer(serializers.Serializer):
     unor_induk_id = serializers.CharField(allow_null=True, required=False, allow_blank=True)
     unor_induk_nama = serializers.CharField(allow_null=True, required=False, allow_blank=True)
     asn_jenjang_jabatan = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    phone = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    no_hp = serializers.CharField(allow_null=True, required=False, allow_blank=True)
 
 
 class SearchAnalyticsSerializer(serializers.ModelSerializer):

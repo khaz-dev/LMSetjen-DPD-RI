@@ -273,11 +273,21 @@ function InAppNotificationBell() {
             }
         } else {
             // Navigasi Siswa
-            const studentTarget = enrollmentId || noti.course_data?.slug || courseId;
-            if (studentTarget) {
-                navigate(`/student/courses/${studentTarget}/`);
+            if (noti.type === 'Learning Reminder') {
+                if (enrollmentId) {
+                    navigate(`/student/courses/${enrollmentId}/`);
+                } else if (noti.course_data?.slug || courseId) {
+                    navigate(`/course-detail/${noti.course_data?.slug || courseId}/`);
+                } else {
+                    navigate('/student/courses/');
+                }
             } else {
-                navigate('/student/courses/');
+                const studentTarget = enrollmentId || noti.course_data?.slug || courseId;
+                if (studentTarget) {
+                    navigate(`/student/courses/${studentTarget}/`);
+                } else {
+                    navigate('/student/courses/');
+                }
             }
         }
     };

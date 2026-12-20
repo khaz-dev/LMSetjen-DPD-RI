@@ -650,6 +650,7 @@ function Profile() {
             formdata.append("full_name", profileData.full_name || "");
             formdata.append("about", profileData.about || "");
             formdata.append("country", profileData.country || "");
+            formdata.append("phone", profileData.phone || "");
 
             const updateRes = await useAxios.patch(`user/profile/${userId}/`, formdata);
 

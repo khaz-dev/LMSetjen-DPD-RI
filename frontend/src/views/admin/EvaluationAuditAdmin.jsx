@@ -1,0 +1,227 @@
+import React, { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
+import AdminHeader from "../partials/AdminHeader";
+import Footer from "../partials/Footer";
+import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationReportsTab";
+import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
+import apiInstance from "../../utils/axios";
+import { moment } from "../../utils/dayjs";
+import "./ReportsAdmin.css";
+
+const resolveEvaluationTab = (tabParam) => {
+    if (!tabParam) return "course-evaluations";
+    const t = String(tabParam).toLowerCase().trim();
+    if (
+        t === "asn-audit" ||
+        t === "asn" ||
+        t === "audit-asn" ||
+        t === "audit" ||
+        t === "kompetensi-asn" ||
+        t === "kompetensi" ||
+        t === "20jp"
+    ) {
+        return "asn-audit";
+    }
+    return "course-evaluations";
+};
+
+/**
+ * Pusat Evaluasi Mutu Pembelajaran & Audit Kompetensi ASN (20 JP/Tahun)
+ */
+function EvaluationAuditAdmin() {
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    const [activeTab, setActiveTab] = useState(() =>
+        resolveEvaluationTab(searchParams.get("tab"))
+    );
+    const [refreshTrigger, setRefreshTrigger] = useState(0);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [lastSyncTime, setLastSyncTime] = useState(new Date());
+    const [coursesTotal, setCoursesTotal] = useState(0);
+    const [statsLoading, setStatsLoading] = useState(true);
+
+    useEffect(() => {
+        const rawTab = searchParams.get("tab");
+        const resolved = resolveEvaluationTab(rawTab);
+        setActiveTab((prev) => (prev !== resolved ? resolved : prev));
+        if (!rawTab) {
+            setSearchParams({ tab: resolved }, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
+
+    const fetchSummaryStats = useCallback(async () => {
+        try {
+            setIsRefreshing(true);
+            const res = await apiInstance.get("/admin/course-evaluations-summary/");
+            const total =
+                res.data?.stats?.total_courses ??
+                (Array.isArray(res.data?.results) ? res.data.results.length : 0);
+            setCoursesTotal(total);
+            setLastSyncTime(new Date());
+        } catch (err) {
+            console.error("Error fetching evaluation summary:", err);
+        } finally {
+            setStatsLoading(false);
+            setIsRefreshing(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchSummaryStats();
+    }, [fetchSummaryStats, refreshTrigger]);
+
+    const handleTabSelect = (tabId) => {
+        const validId = resolveEvaluationTab(tabId);
+        setActiveTab(validId);
+        setSearchParams({ tab: validId }, { replace: true });
+    };
+
+    const handleManualRefresh = () => {
+        setRefreshTrigger((prev) => prev + 1);
+        setLastSyncTime(new Date());
+    };
+
+    const handleMutationSuccess = useCallback(() => {
+        fetchSummaryStats();
+    }, [fetchSummaryStats]);
+
+    const tabs = [
+        {
+            id: "course-evaluations",
+            label: "Evaluasi Kursus",
+            icon: "fas fa-chart-line",
+            badge: statsLoading ? null : (
+                <span className="tab-badge tab-badge-neutral">
+                    {coursesTotal > 0 ? `${coursesTotal} Kursus` : "Semua"}
+                </span>
+            ),
+            description:
+                "Evaluasi mutu pembelajaran, rekapitulasi capaian ujian & JP, serta monitoring peserta per kursus Setjen DPD RI",
+            component: (
+                <CourseEvaluationReportsTab
+                    refreshTrigger={refreshTrigger}
+                    onMutationSuccess={handleMutationSuccess}
+                />
+            ),
+        },
+        {
+            id: "asn-audit",
+            label: "Audit Kompetensi ASN (20 JP)",
+            icon: "fas fa-award",
+            badge: (
+                <span
+                    className="tab-badge"
+                    style={{
+                        backgroundColor: "rgba(13, 148, 136, 0.15)",
+                        color: "#0d9488",
+                        border: "1px solid rgba(13, 148, 136, 0.3)",
+                    }}
+                >
+                    Target 20 JP
+                </span>
+            ),
+            description:
+                "Audit kepatuhan pengembangan kompetensi tahunan pegawai internal Setjen DPD RI (minimal 20 JP per tahun sesuai UU No. 20/2023 Pasal 49 & Peraturan LAN RI)",
+            component: <ASNCompetencyAuditTab refreshTrigger={refreshTrigger} />,
+        },
+    ];
+
+    const currentTabObj = tabs.find((t) => t.id === activeTab) || tabs[0];
+
+    return (
+        <div className="admin-page-wrapper">
+            <AdminHeader />
+
+            <main className="admin-dashboard-container">
+                <div className="container-fluid px-3 px-xl-4 footer-container">
+                    <div className="reports-container">
+                        {/* Compact Executive Page Header */}
+                        <div className="reports-page-header mb-3">
+                            <div className="header-left">
+                                <div className="header-meta-pill mb-1">
+                                    <i className="fas fa-award text-teal me-1"></i>
+                                    <span>LMS Setjen DPD RI &bull; Evaluasi Pembelajaran & Kepatuhan Diklat</span>
+                                </div>
+                                <h1 className="reports-page-title">
+                                    <i className="fas fa-chart-line text-teal me-2"></i>
+                                    Evaluasi & Audit Kompetensi (20 JP)
+                                </h1>
+                                <p className="reports-page-subtitle">
+                                    Pemantauan mutu kursus, hasil evaluasi peserta, dan audit capaian minimal 20 JP tahunan pegawai Setjen DPD RI
+                                </p>
+                            </div>
+
+                            <div className="header-right">
+                                <div className="live-status-pill">
+                                    <span className="live-dot bg-success"></span>
+                                    <div className="status-texts">
+                                        <span className="status-label">
+                                            {coursesTotal > 0 ? `${coursesTotal} Kursus Terpantau` : "Data Terhubung"}
+                                        </span>
+                                        <span className="status-time">
+                                            Diperbarui: {moment(lastSyncTime).format("HH:mm:ss WIB")}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-teal header-refresh-btn"
+                                    onClick={handleManualRefresh}
+                                    disabled={isRefreshing}
+                                    title="Segarkan data evaluasi & audit"
+                                >
+                                    <i className={`fas fa-sync-alt me-1 ${isRefreshing ? "fa-spin" : ""}`}></i>
+                                    <span>{isRefreshing ? "Menyinkronkan..." : "Segarkan"}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Modern Compact Tab Bar */}
+                        <div className="reports-tabs-wrapper">
+                            <div className="reports-tabs-navigation" role="tablist">
+                                {tabs.map((tab) => (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={activeTab === tab.id}
+                                        className={`reports-tab-button ${activeTab === tab.id ? "active" : ""}`}
+                                        onClick={() => handleTabSelect(tab.id)}
+                                    >
+                                        <span className="reports-tab-icon">
+                                            <i className={tab.icon}></i>
+                                        </span>
+                                        <span className="reports-tab-label">{tab.label}</span>
+                                        {tab.badge}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {/* Active Tab Sub-Bar / Context */}
+                            <div className="reports-tab-context-bar">
+                                <i className={`${currentTabObj.icon} text-teal me-2`}></i>
+                                <span className="context-desc">{currentTabObj.description}</span>
+                            </div>
+
+                            {/* Tab Content Panels */}
+                            <div className="reports-tabs-content">
+                                {tabs.map((tab) => (
+                                    <div
+                                        key={tab.id}
+                                        className={`reports-tab-pane ${activeTab === tab.id ? "active" : ""}`}
+                                    >
+                                        {tab.component}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+            <Footer />
+        </div>
+    );
+}
+
+export default React.memo(EvaluationAuditAdmin);

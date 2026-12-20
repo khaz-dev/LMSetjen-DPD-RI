@@ -656,6 +656,13 @@ class ProfileAPIView(generics.RetrieveUpdateAPIView):
                     setattr(profile, unor_field, new_val)
                     profile_needs_save = True
 
+        # Nomor HP / WhatsApp aktif
+        if 'phone' in self.request.data and self.request.data['phone'] is not None:
+            new_phone = str(self.request.data['phone']).strip()[:30] or None
+            if getattr(profile, 'phone', None) != new_phone:
+                profile.phone = new_phone
+                profile_needs_save = True
+
         if profile_needs_save:
             profile.save()
         

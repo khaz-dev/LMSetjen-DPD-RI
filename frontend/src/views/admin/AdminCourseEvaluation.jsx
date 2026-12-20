@@ -11,6 +11,12 @@ import { getCourseHealth } from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import KirkpatrickAnalyticsView from "../../components/CourseDetail/KirkpatrickAnalyticsView";
 import KirkpatrickLevel2AnalyticsView from "../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
 import OpenAssignmentResponsesPanel from "../instructor/components/OpenAssignmentResponsesPanel";
+import InternalDpdMonitoringPanel, {
+    getParticipantProgressStatus,
+    buildWhatsAppSingleUrl,
+    buildWhatsAppGroupText,
+} from "../../components/CourseDetail/InternalDpdMonitoringPanel";
+import "../instructor/components/InstructorCourseLeaderboard.css";
 import { useAvatarPreview } from "../../components/Common/AvatarPreviewContext";
 import UserAvatar from "../../components/Common/UserAvatar";
 import "./AdminCourseEvaluation.css";
@@ -74,6 +80,21 @@ function AdminCourseEvaluation() {
     const [reviewRatingFilter, setReviewRatingFilter] = useState("all");
     const [reviewSearch, setReviewSearch] = useState("");
 
+    // Tab 5 (Monitoring Peserta: Semua Tipe / Internal DPD RI / ASN Luar / Umum) States
+    const [internalStudents, setInternalStudents] = useState(null);
+    const [internalLoading, setInternalLoading] = useState(false);
+    const [monitoringTypeFilter, setMonitoringTypeFilter] = useState("ALL"); // ALL | INTERNAL | ASN | UMUM
+    const [internalGroupBy, setInternalGroupBy] = useState("unit_organisasi");
+    const [selectedInternalGroupValue, setSelectedInternalGroupValue] = useState(null);
+    const [internalStatusFilter, setInternalStatusFilter] = useState("ALL");
+    const [internalSearch, setInternalSearch] = useState("");
+    const [internalPage, setInternalPage] = useState(1);
+    const [sendingInternalNudge, setSendingInternalNudge] = useState(false);
+    const [downloadingInternalExcel, setDownloadingInternalExcel] = useState(false);
+    const [importingPhones, setImportingPhones] = useState(false);
+    const phoneFileInputRef = React.useRef(null);
+    const internalPageSize = 25;
+
     // Modal Transparansi Jawaban State
     const [selectedAttempt, setSelectedAttempt] = useState(null);
     const [showTransparencyModal, setShowTransparencyModal] = useState(false);
@@ -114,6 +135,290 @@ function AdminCourseEvaluation() {
     useEffect(() => {
         fetchData();
     }, [fetchData]);
+
+    useEffect(() => {
+        if (activeTab !== "internal_dpd" || internalStudents !== null || !course_id) return;
+        let cancelled = false;
+        const loadInternal = async () => {
+            try {
+                setInternalLoading(true);
+                const targetCourseId = data?.course?.course_id || course_id;
+                const res = await useAxios.get(`student/course-leaderboard/${targetCourseId}/?mode=evaluation`);
+                if (!cancelled && res.data?.leaderboard) {
+                    setInternalStudents(res.data.leaderboard);
+                }
+            } catch (err) {
+                console.error("Error loading Internal DPD RI monitoring:", err);
+                if (!cancelled) {
+                    Toast().fire({
+                        icon: "error",
+                        title: "Gagal memuat data monitoring Internal DPD RI",
+                    });
+                }
+            } finally {
+                if (!cancelled) setInternalLoading(false);
+            }
+        };
+        loadInternal();
+        return () => { cancelled = true; };
+    }, [activeTab, internalStudents, course_id, data?.course?.course_id]);
+
+    useEffect(() => {
+        setInternalPage(1);
+    }, [monitoringTypeFilter, internalGroupBy, selectedInternalGroupValue, internalStatusFilter, internalSearch]);
+
+    const monitoringTypeCounts = useMemo(() => {
+        const list = internalStudents || [];
+        const enrolledOnly = list.filter((s) => s.completion_stats?.is_enrolled !== false);
+        const counts = { ALL: enrolledOnly.length, INTERNAL: 0, ASN: 0, UMUM: 0 };
+        list.forEach((s) => {
+            const t = (s.employee_info?.user_type || "UMUM").toUpperCase();
+            if (t === "INTERNAL") counts.INTERNAL += 1;
+            else if (s.completion_stats?.is_enrolled !== false && counts[t] !== undefined) counts[t] += 1;
+        });
+        return counts;
+    }, [internalStudents]);
+
+    const filteredInternalList = useMemo(() => {
+        if (!internalStudents) return [];
+        let list = [...internalStudents];
+        if (monitoringTypeFilter !== "ALL") {
+            list = list.filter(
+                (s) => (s.employee_info?.user_type || "UMUM").toUpperCase() === monitoringTypeFilter
+            );
+        } else if (internalStatusFilter !== "not_enrolled") {
+            list = list.filter((s) => s.completion_stats?.is_enrolled !== false);
+        }
+        if (internalStatusFilter !== "ALL") {
+            list = list.filter((s) => getParticipantProgressStatus(s) === internalStatusFilter);
+        }
+        if (monitoringTypeFilter === "INTERNAL" && selectedInternalGroupValue !== null) {
+            list = list.filter((s) => {
+                const rawVal = s.employee_info?.[internalGroupBy];
+                const normalized = rawVal && String(rawVal).trim() !== "" && String(rawVal).trim() !== "-"
+                    ? String(rawVal).trim()
+                    : "Belum Diisi";
+                return normalized === selectedInternalGroupValue;
+            });
+        }
+        const q = internalSearch.trim().toLowerCase();
+        if (q) {
+            list = list.filter((s) => {
+                const emp = s.employee_info || {};
+                const haystack = [
+                    s.full_name, s.username, emp.nip, emp.unit_langsung,
+                    emp.unit_organisasi, emp.jabatan, emp.jenjang_jabatan, emp.pangkat_golongan,
+                ].filter(Boolean).join(" ").toLowerCase();
+                return haystack.includes(q);
+            });
+        }
+        return list;
+    }, [internalStudents, monitoringTypeFilter, internalStatusFilter, internalGroupBy, selectedInternalGroupValue, internalSearch]);
+
+    const handleImportPhonesFile = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        const formData = new FormData();
+        formData.append("file", file);
+        try {
+            setImportingPhones(true);
+            const res = await useAxios.post("admin/user-import-phones/", formData, {
+                headers: { "Content-Type": "multipart/form-data" },
+            });
+            const d = res.data || {};
+            setInternalStudents(null); // trigger fresh reload with updated phone numbers
+            await Swal.fire({
+                icon: "success",
+                title: "Import Nomor HP Selesai",
+                html: `
+                    <div class="text-start small">
+                        <p class="mb-1"><strong>Berhasil diperbarui:</strong> ${d.updated_count || 0} pegawai</p>
+                        <p class="mb-1"><strong>Baris dilewati:</strong> ${d.skipped_count || 0}</p>
+                        <p class="mb-0"><strong>NIP tidak ditemukan:</strong> ${d.not_found_count || 0}</p>
+                    </div>
+                `,
+                confirmButtonColor: "#0f766e",
+            });
+        } catch (err) {
+            console.error("Error importing phones:", err);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal mengimpor nomor HP",
+                text: err.response?.data?.error || "Pastikan format berkas (.xlsx/.csv) memiliki kolom NIP dan No_HP.",
+            });
+        } finally {
+            setImportingPhones(false);
+        }
+    };
+
+    const handleCopyInternalWhatsApp = async () => {
+        const recipients = filteredInternalList.filter(
+            (s) => getParticipantProgressStatus(s) !== "completed"
+        );
+        if (recipients.length === 0) {
+            Toast().fire({ icon: "info", title: "Semua pegawai pada filter saat ini sudah selesai" });
+            return;
+        }
+        const text = buildWhatsAppGroupText(
+            recipients,
+            course?.title || "Pelatihan",
+            selectedInternalGroupValue || ""
+        );
+        try {
+            await navigator.clipboard.writeText(text);
+            Toast().fire({
+                icon: "success",
+                title: "Pesan WhatsApp Disalin",
+                text: `${recipients.length} nama pegawai siap ditempelkan ke WhatsApp Group/koordinator.`,
+            });
+        } catch {
+            Toast().fire({ icon: "error", title: "Gagal menyalin ke clipboard" });
+        }
+    };
+
+    const handleSendInternalNudge = async () => {
+        const recipients = filteredInternalList.filter(
+            (s) => getParticipantProgressStatus(s) !== "completed"
+        );
+        if (recipients.length === 0) {
+            Toast().fire({
+                icon: "info",
+                title: "Semua pegawai pada filter saat ini sudah menyelesaikan kursus",
+            });
+            return;
+        }
+        const targetCourseId = course?.course_id || course_id;
+        const result = await Swal.fire({
+            title: "Kirim Pengingat Belajar?",
+            html: `
+                <div class="text-start small">
+                    <p class="text-muted mb-2">
+                        Notifikasi pengingat akan dikirim ke <strong>${recipients.length}</strong> pegawai Internal DPD RI yang belum memperoleh sertifikat pada filter saat ini.
+                        <br/><span class="text-info"><i class="fas fa-shield-alt me-1"></i>Pegawai yang baru diingatkan dalam 24 jam terakhir akan dilewati otomatis.</span>
+                    </p>
+                    <label class="form-label fw-semibold mb-1">Catatan Tambahan (Opsional):</label>
+                    <textarea id="admin-nudge-custom-msg" class="form-control form-control-sm" rows="2" placeholder="Contoh: Arahan pimpinan untuk segera menyelesaikan pelatihan..."></textarea>
+                </div>
+            `,
+            icon: "question",
+            showCancelButton: true,
+            confirmButtonText: `<i class="fas fa-bell me-1"></i> Kirim (${recipients.length})`,
+            cancelButtonText: "Batal",
+            confirmButtonColor: "#0f766e",
+            reverseButtons: true,
+            preConfirm: () => {
+                const el = document.getElementById("admin-nudge-custom-msg");
+                return el ? el.value : "";
+            },
+        });
+        if (!result.isConfirmed) return;
+
+        try {
+            setSendingInternalNudge(true);
+            const res = await useAxios.post(`teacher/course/${targetCourseId}/send-nudge/`, {
+                user_ids: recipients.map((r) => r.user_id),
+                custom_message: result.value || "",
+            });
+            Toast().fire({
+                icon: "success",
+                title: "Pengingat Terkirim",
+                text: res.data?.message || "Notifikasi pengingat berhasil dikirim.",
+            });
+        } catch (err) {
+            console.error("Error sending admin internal nudge:", err);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal mengirim pengingat",
+                text: err.response?.data?.error || "Terjadi kesalahan saat mengirim pengingat.",
+            });
+        } finally {
+            setSendingInternalNudge(false);
+        }
+    };
+
+    const exportInternalExcel = async () => {
+        const targetCourseId = course?.course_id || course_id;
+        if (!targetCourseId) return;
+        try {
+            setDownloadingInternalExcel(true);
+            const params = new URLSearchParams();
+            if (monitoringTypeFilter !== "ALL") params.set("user_type", monitoringTypeFilter);
+            if (internalStatusFilter !== "ALL") params.set("progress_status", internalStatusFilter);
+            if (monitoringTypeFilter === "INTERNAL") {
+                params.set("group_by", internalGroupBy);
+                if (selectedInternalGroupValue !== null) params.set("group_value", selectedInternalGroupValue);
+            }
+            if (internalSearch.trim()) params.set("search", internalSearch.trim());
+
+            const response = await useAxios.get(
+                `teacher/course/${targetCourseId}/export-recap/?${params.toString()}`,
+                { responseType: "blob" }
+            );
+            const blob = new Blob([response.data], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.setAttribute("download", `Monitoring_Internal_DPDRI_${targetCourseId}.xlsx`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+            Toast().fire({ icon: "success", title: "Berkas Excel Internal DPD RI berhasil diunduh" });
+        } catch (err) {
+            console.error("Error exporting internal Excel:", err);
+            Toast().fire({ icon: "error", title: "Gagal mengunduh Excel Internal DPD RI" });
+        } finally {
+            setDownloadingInternalExcel(false);
+        }
+    };
+
+    const exportInternalCSV = () => {
+        if (!filteredInternalList || filteredInternalList.length === 0) {
+            Toast().fire({ icon: "warning", title: "Tidak ada data untuk diekspor" });
+            return;
+        }
+        const headers = [
+            "No", "NIP", "Nama Peserta", "Tipe Peserta", "Pangkat / Golongan", "Unit Langsung",
+            "Unit Organisasi", "Jabatan", "Jenjang Jabatan", "Progres (%)", "Status Ketuntasan", "No. Sertifikat",
+        ];
+        const rows = filteredInternalList.map((s, idx) => {
+            const emp = s.employee_info || {};
+            const st = getParticipantProgressStatus(s);
+            const stLabel = st === "completed"
+                ? "Selesai (Sertifikat)"
+                : st === "in_progress"
+                ? "Sedang Progress"
+                : st === "not_started"
+                ? "Terdaftar, Belum Mulai"
+                : "Belum Mendaftar";
+            return [
+                idx + 1,
+                `"${emp.nip || "-"}"`,
+                `"${s.full_name || "-"}"`,
+                `"${emp.user_type_label || "-"}"`,
+                `"${emp.pangkat_golongan || "-"}"`,
+                `"${emp.unit_langsung || "-"}"`,
+                `"${emp.unit_organisasi || "-"}"`,
+                `"${emp.jabatan || "-"}"`,
+                `"${emp.jenjang_jabatan || "-"}"`,
+                `${Math.round(s.completion_stats?.completion_percentage ?? 0)}%`,
+                `"${stLabel}"`,
+                `"${s.integrity_check?.certificate_id || "-"}"`,
+            ];
+        });
+        const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `Monitoring_Internal_DPDRI_${course?.course_id || course_id}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
 
     // Debounce search inputs for server-side pagination
     useEffect(() => {
@@ -205,12 +510,6 @@ function AdminCourseEvaluation() {
             fetchAttempts();
         }
     }, [activeTab, fetchAttempts]);
-
-    useEffect(() => {
-        if (activeTab === "recap") {
-            fetchRecap();
-        }
-    }, [activeTab, fetchRecap]);
 
     const course = data?.course || {};
     const metrics = data?.metrics || {};
@@ -445,11 +744,25 @@ function AdminCourseEvaluation() {
     // =========================================================================
     // 1. Export Excel (.xlsx) via Backend API
     const handleExportExcel = async () => {
+        if (activeTab === "internal_dpd") {
+            return exportInternalExcel();
+        }
         try {
             setExportingExcel(true);
-            const response = await useAxios.get(`teacher/course/${course_id}/export-recap/`, {
-                responseType: "blob"
-            });
+            const params = new URLSearchParams();
+            if (monitoringTypeFilter !== "ALL") params.set("user_type", monitoringTypeFilter);
+            if (internalStatusFilter !== "ALL") params.set("progress_status", internalStatusFilter);
+            if (monitoringTypeFilter === "INTERNAL") {
+                params.set("group_by", internalGroupBy);
+                if (selectedInternalGroupValue !== null) params.set("group_value", selectedInternalGroupValue);
+            }
+            if (internalSearch.trim()) params.set("search", internalSearch.trim());
+            const qs = params.toString();
+
+            const response = await useAxios.get(
+                `teacher/course/${course_id}/export-recap/${qs ? `?${qs}` : ""}`,
+                { responseType: "blob" }
+            );
 
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement("a");
@@ -479,6 +792,9 @@ function AdminCourseEvaluation() {
 
     // 2. Export CSV (.csv) Client-side with precise UAT Columns & active filters
     const handleExportCSV = () => {
+        if (activeTab === "internal_dpd" && internalStudents) {
+            return exportInternalCSV();
+        }
         try {
             const listToExport = filteredRecapData;
             if (!listToExport.length) {
@@ -825,18 +1141,6 @@ function AdminCourseEvaluation() {
 
                             <button
                                 type="button"
-                                className={`ace-tab-btn ${activeTab === "recap" ? "active" : ""}`}
-                                onClick={() => setActiveTab("recap")}
-                            >
-                                <i className="fas fa-building-user"></i>
-                                <span>Rekapitulasi JP per Unit Kerja</span>
-                                <span className="ace-tab-badge">
-                                    {leaderboard.length} Pegawai
-                                </span>
-                            </button>
-
-                            <button
-                                type="button"
                                 className={`ace-tab-btn ${activeTab === "feedback" ? "active" : ""}`}
                                 onClick={() => setActiveTab("feedback")}
                             >
@@ -854,9 +1158,287 @@ function AdminCourseEvaluation() {
                                 <i className="fas fa-file-signature"></i>
                                 <span>Tugas Isian</span>
                             </button>
+                            <button
+                                type="button"
+                                className={`ace-tab-btn ${activeTab === "internal_dpd" ? "active" : ""}`}
+                                onClick={() => setActiveTab("internal_dpd")}
+                            >
+                                <i className="fas fa-users-viewfinder"></i>
+                                <span>Monitoring Peserta</span>
+                                {internalStudents && (
+                                    <span className="ace-tab-badge">
+                                        {monitoringTypeCounts.ALL} Terdaftar
+                                    </span>
+                                )}
+                            </button>
                         </div>
 
                         <div className="ace-tab-body">
+                            {activeTab === "internal_dpd" && (
+                                <div>
+                                    {internalLoading ? (
+                                        <div className="text-center py-5">
+                                            <div className="spinner-border text-teal mb-2" role="status"></div>
+                                            <div className="small text-muted">Memuat data monitoring seluruh pegawai Internal Setjen DPD RI...</div>
+                                        </div>
+                                    ) : (
+                                        <div className="icl-table-card">
+                                            {monitoringTypeFilter === "INTERNAL" && (
+                                                <InternalDpdMonitoringPanel
+                                                    students={internalStudents || []}
+                                                    internalGroupBy={internalGroupBy}
+                                                    onChangeGroupBy={setInternalGroupBy}
+                                                    selectedGroupValue={selectedInternalGroupValue}
+                                                    onSelectGroupValue={setSelectedInternalGroupValue}
+                                                    progressStatusFilter={internalStatusFilter}
+                                                    onChangeProgressStatusFilter={setInternalStatusFilter}
+                                                />
+                                            )}
+                                            <div className="icl-monitoring-toolbar">
+                                                <div className="icl-toolbar-row">
+                                                    <div className="icl-select-field">
+                                                        <label className="icl-select-label">
+                                                            <i className="fas fa-user-tag me-1 text-teal"></i>Tipe Peserta
+                                                        </label>
+                                                        <select
+                                                            className="form-select form-select-sm icl-select-control"
+                                                            value={monitoringTypeFilter}
+                                                            onChange={(e) => {
+                                                                setMonitoringTypeFilter(e.target.value);
+                                                                setSelectedInternalGroupValue(null);
+                                                            }}
+                                                        >
+                                                            <option value="ALL">Semua Terdaftar ({monitoringTypeCounts.ALL})</option>
+                                                            <option value="INTERNAL">Internal DPD RI — Seluruh Pegawai ({monitoringTypeCounts.INTERNAL})</option>
+                                                            <option value="ASN">ASN Luar ({monitoringTypeCounts.ASN})</option>
+                                                            <option value="UMUM">Umum ({monitoringTypeCounts.UMUM})</option>
+                                                        </select>
+                                                    </div>
+                                                    <div className="icl-select-field">
+                                                        <label className="icl-select-label">
+                                                            <i className="fas fa-tasks me-1 text-teal"></i>Status Progres
+                                                        </label>
+                                                        <select
+                                                            className="form-select form-select-sm icl-select-control"
+                                                            value={internalStatusFilter}
+                                                            onChange={(e) => setInternalStatusFilter(e.target.value)}
+                                                        >
+                                                            <option value="ALL">Semua Status</option>
+                                                            <option value="completed">Sudah Menyelesaikan (Sertifikat)</option>
+                                                            <option value="in_progress">Sedang Progress</option>
+                                                            <option value="not_started">Terdaftar, Belum Mulai</option>
+                                                            <option value="not_enrolled">Belum Mendaftar</option>
+                                                        </select>
+                                                    </div>
+                                                    <div className="icl-select-field">
+                                                        <label className="icl-select-label">
+                                                            <i className="fas fa-search me-1 text-teal"></i>Cari Peserta
+                                                        </label>
+                                                        <div className="icl-search-box">
+                                                            <i className="fas fa-search icl-search-icon"></i>
+                                                            <input
+                                                                type="text"
+                                                                className="form-control form-control-sm icl-search-input"
+                                                                placeholder="Nama, NIP, unit, atau jabatan..."
+                                                                value={internalSearch}
+                                                                onChange={(e) => setInternalSearch(e.target.value)}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                                                    <div className="small text-muted">
+                                                        Menampilkan <strong className="text-dark">{filteredInternalList.length}</strong>{" "}
+                                                        {monitoringTypeFilter === "INTERNAL" ? "pegawai Internal DPD RI" : "peserta"}
+                                                        {selectedInternalGroupValue ? ` • Kelompok: ${selectedInternalGroupValue}` : ""}
+                                                    </div>
+                                                    <div className="d-flex flex-wrap align-items-center gap-2">
+                                                        {filteredInternalList.some((s) => getParticipantProgressStatus(s) !== "completed") && (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-warning text-dark fw-semibold"
+                                                                    onClick={handleSendInternalNudge}
+                                                                    disabled={sendingInternalNudge}
+                                                                >
+                                                                    <i className={`fas ${sendingInternalNudge ? "fa-spinner fa-spin" : "fa-bell"} me-1`}></i>
+                                                                    {sendingInternalNudge
+                                                                        ? "Mengirim..."
+                                                                        : `Kirim Pengingat (${filteredInternalList.filter((s) => getParticipantProgressStatus(s) !== "completed").length})`}
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-outline-success fw-semibold"
+                                                                    onClick={handleCopyInternalWhatsApp}
+                                                                    title="Salin pesan & daftar pegawai untuk ditempel ke WhatsApp Group / koordinator"
+                                                                >
+                                                                    <i className="fab fa-whatsapp me-1"></i>Salin Pesan WA
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-success fw-semibold"
+                                                            onClick={exportInternalExcel}
+                                                            disabled={downloadingInternalExcel}
+                                                        >
+                                                            <i className={`fas ${downloadingInternalExcel ? "fa-spinner fa-spin" : "fa-file-excel"} me-1`}></i>
+                                                            {downloadingInternalExcel ? "Mengunduh..." : "Ekspor Excel"}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-secondary fw-semibold"
+                                                            onClick={exportInternalCSV}
+                                                        >
+                                                            <i className="fas fa-file-csv me-1"></i>Ekspor CSV
+                                                        </button>
+                                                        <input
+                                                            ref={phoneFileInputRef}
+                                                            type="file"
+                                                            accept=".xlsx,.xlsm,.csv"
+                                                            className="d-none"
+                                                            onChange={handleImportPhonesFile}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-primary fw-semibold"
+                                                            onClick={() => phoneFileInputRef.current?.click()}
+                                                            disabled={importingPhones}
+                                                            title="Unggah berkas Excel (.xlsx) atau CSV berisi kolom NIP dan No_HP"
+                                                        >
+                                                            <i className={`fas ${importingPhones ? "fa-spinner fa-spin" : "fa-file-import"} me-1`}></i>
+                                                            {importingPhones ? "Mengimpor..." : "Import No. HP"}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="table-responsive">
+                                                <table className="table align-middle">
+                                                    <thead>
+                                                        <tr>
+                                                            <th className="text-center" style={{ width: "50px" }}>#</th>
+                                                            <th>Peserta Kursus</th>
+                                                            <th>Unit / Instansi</th>
+                                                            <th>Jabatan / Pangkat</th>
+                                                            <th className="text-center">Progres & Status</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {filteredInternalList.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan="5" className="text-center py-4 text-muted">
+                                                                    Tidak ada peserta yang sesuai dengan filter.
+                                                                </td>
+                                                            </tr>
+                                                        ) : (
+                                                            filteredInternalList
+                                                                .slice((internalPage - 1) * internalPageSize, internalPage * internalPageSize)
+                                                                .map((s, idx) => {
+                                                                    const emp = s.employee_info || {};
+                                                                    const st = getParticipantProgressStatus(s);
+                                                                    const pct = Math.round(s.completion_stats?.completion_percentage ?? 0);
+                                                                    const uType = (emp.user_type || "UMUM").toUpperCase();
+                                                                    return (
+                                                                        <tr key={s.user_id}>
+                                                                            <td className="text-center text-muted fw-bold">
+                                                                                {(internalPage - 1) * internalPageSize + idx + 1}
+                                                                            </td>
+                                                                            <td>
+                                                                                <div className="d-flex align-items-center gap-2">
+                                                                                    <UserAvatar
+                                                                                        src={s.avatar || null}
+                                                                                        name={s.full_name}
+                                                                                        userId={s.user_id}
+                                                                                        role="Peserta"
+                                                                                        userType={uType}
+                                                                                        organization={emp.unit_langsung !== "-" ? emp.unit_langsung : ""}
+                                                                                        position={emp.jabatan !== "-" ? emp.jabatan : ""}
+                                                                                        size={32}
+                                                                                        className="flex-shrink-0"
+                                                                                    />
+                                                                                    <div>
+                                                                                        <div className="fw-bold text-slate-800 d-flex align-items-center flex-wrap gap-1">
+                                                                                            <span>{s.full_name}</span>
+                                                                                            <span className={`badge icl-type-badge icl-type-${uType.toLowerCase()}`}>
+                                                                                                {uType === "INTERNAL" ? "Internal DPD RI" : uType === "ASN" ? "ASN Luar" : "Umum"}
+                                                                                            </span>
+                                                                                        </div>
+                                                                                        <small className="text-muted">
+                                                                                            @{s.username}{emp.nip && emp.nip !== "-" ? ` • NIP ${emp.nip}` : ""}
+                                                                                        </small>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div className="small fw-semibold">{emp.unit_langsung || "-"}</div>
+                                                                                <small className="text-muted">{emp.unit_organisasi || "-"}</small>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div className="small">{emp.jabatan || "-"}</div>
+                                                                                <small className="text-muted">
+                                                                                    {[emp.jenjang_jabatan !== "-" ? emp.jenjang_jabatan : null, emp.pangkat_golongan !== "-" ? emp.pangkat_golongan : null].filter(Boolean).join(" • ") || "-"}
+                                                                                </small>
+                                                                            </td>
+                                                                            <td className="text-center">
+                                                                                <div className="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center">
+                                                                                    {st === "completed" ? (
+                                                                                        <span className="badge bg-success text-white">Selesai (Sertifikat)</span>
+                                                                                    ) : st === "in_progress" ? (
+                                                                                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Sedang Progress ({pct}%)</span>
+                                                                                    ) : st === "not_started" ? (
+                                                                                        <span className="badge border" style={{ backgroundColor: "#fff7ed", color: "#ea580c", borderColor: "#fed7aa" }}>Terdaftar, Belum Mulai</span>
+                                                                                    ) : (
+                                                                                        <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Belum Mendaftar</span>
+                                                                                    )}
+                                                                                    {st !== "completed" && (
+                                                                                        <a
+                                                                                            href={buildWhatsAppSingleUrl(s, course?.title)}
+                                                                                            target="_blank"
+                                                                                            rel="noopener noreferrer"
+                                                                                            className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                                            title="Kirim pengingat via WhatsApp"
+                                                                                        >
+                                                                                            <i className="fab fa-whatsapp"></i>
+                                                                                        </a>
+                                                                                    )}
+                                                                                </div>
+                                                                            </td>
+                                                                        </tr>
+                                                                    );
+                                                                })
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            {filteredInternalList.length > internalPageSize && (
+                                                <div className="d-flex justify-content-between align-items-center px-3 py-2 border-top bg-light small">
+                                                    <span>
+                                                        Halaman {internalPage} dari {Math.ceil(filteredInternalList.length / internalPageSize)} ({filteredInternalList.length} pegawai)
+                                                    </span>
+                                                    <div className="d-flex gap-1">
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-secondary"
+                                                            disabled={internalPage <= 1}
+                                                            onClick={() => setInternalPage((p) => Math.max(1, p - 1))}
+                                                        >
+                                                            <i className="fas fa-angle-left"></i>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-sm btn-outline-secondary"
+                                                            disabled={internalPage >= Math.ceil(filteredInternalList.length / internalPageSize)}
+                                                            onClick={() => setInternalPage((p) => p + 1)}
+                                                        >
+                                                            <i className="fas fa-angle-right"></i>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {activeTab === "open_assignments" && (
                                 <OpenAssignmentResponsesPanel courseId={course?.course_id || course_id} />
                             )}
@@ -971,11 +1553,25 @@ function AdminCourseEvaluation() {
                                                             </td>
                                                             <td style={{ textAlign: "center" }}>
                                                                 <div className={`fw-bold ${att.is_passed ? "text-success" : "text-danger"}`} style={{ fontSize: "1rem" }}>
-                                                                    {att.score}%
+                                                                    {Number(att.score ?? 0)}
                                                                 </div>
                                                                 <div className="small text-muted">
-                                                                    {att.correct_answers}/{att.total_questions} Benar
+                                                                    {att.scoring_mode === "weighted" ? (
+                                                                        <>
+                                                                            <span>{Number(att.points_earned ?? 0)} / {Number(att.max_possible_points ?? 0)} Poin</span>
+                                                                            <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style={{ fontSize: "9.5px" }}>
+                                                                                Bobot
+                                                                            </span>
+                                                                        </>
+                                                                    ) : (
+                                                                        <span>{att.correct_answers}/{att.total_questions} Benar</span>
+                                                                    )}
                                                                 </div>
+                                                                {att.passing_score !== undefined && att.passing_score !== null && (
+                                                                    <div className="text-muted" style={{ fontSize: "10px" }}>
+                                                                        KKM: {Number(att.passing_score)}
+                                                                    </div>
+                                                                )}
                                                             </td>
                                                             <td>
                                                                 <div className="small text-dark fw-medium">
@@ -1056,303 +1652,6 @@ function AdminCourseEvaluation() {
                                                     className="btn btn-sm btn-outline-secondary"
                                                     disabled={attemptsPage >= Math.ceil(attemptsTotalCount / attemptsPageSize) || attemptsLoading}
                                                     onClick={() => setAttemptsPage((p) => p + 1)}
-                                                >
-                                                    Berikutnya <i className="fas fa-chevron-right ms-1"></i>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* ========================================================= */}
-                            {/* TAB 2: REKAPITULASI JP PER UNIT KERJA (SKENARIO 5 STEP 4) */}
-                            {/* ========================================================= */}
-                            {activeTab === "recap" && (
-                                <div>
-                                    {/* Filter Controls for Unit Kerja */}
-                                    <div className="ace-filter-bar">
-                                        <div className="ace-search-input-wrapper">
-                                            <i className="fas fa-search ace-search-icon"></i>
-                                            <input
-                                                type="text"
-                                                className="ace-search-input"
-                                                placeholder="Cari Nama Pegawai, NIP, Jabatan..."
-                                                value={recapSearch}
-                                                onChange={(e) => setRecapSearch(e.target.value)}
-                                            />
-                                        </div>
-
-                                        <div className="ace-filter-controls">
-                                            {/* Dropdown Filter Unit Kerja */}
-                                            <div className="d-flex align-items-center gap-1">
-                                                <label className="small text-muted fw-semibold me-1">Unit Kerja:</label>
-                                                <select
-                                                    className="ace-select"
-                                                    style={{ minWidth: "220px", fontWeight: 600 }}
-                                                    value={unitFilter}
-                                                    onChange={(e) => setUnitFilter(e.target.value)}
-                                                >
-                                                    <option value="all">Semua Unit Kerja Setjen DPD RI</option>
-                                                    {unitKerjaList.map((unitName, uIdx) => (
-                                                        <option key={uIdx} value={unitName}>
-                                                            {unitName}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-
-                                            <select
-                                                className="ace-select"
-                                                value={statusFilter}
-                                                onChange={(e) => setStatusFilter(e.target.value)}
-                                            >
-                                                <option value="all">Semua Status Kelulusan</option>
-                                                <option value="passed">Lulus & Terbit JP</option>
-                                                <option value="learning">Sedang Belajar</option>
-                                                <option value="pending_review">Perlu Verifikasi Ujian</option>
-                                            </select>
-
-                                            <button
-                                                type="button"
-                                                className="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-1"
-                                                onClick={handleExportExcel}
-                                                disabled={exportingExcel}
-                                                title="Ekspor Hasil Rekapitulasi ke Excel (.xlsx)"
-                                            >
-                                                <i className="fas fa-file-excel"></i>
-                                                <span>Excel</span>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="btn btn-sm btn-outline-teal d-inline-flex align-items-center gap-1"
-                                                onClick={handleExportCSV}
-                                                title="Ekspor Hasil Rekapitulasi ke CSV (.csv)"
-                                            >
-                                                <i className="fas fa-file-csv"></i>
-                                                <span>CSV</span>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                className="btn btn-sm btn-warning text-dark d-inline-flex align-items-center gap-1 fw-semibold"
-                                                onClick={() => handleOpenNudge()}
-                                                title="Kirim Pengingat Belajar (Nudge) ke Seluruh Peserta Belum Lulus"
-                                            >
-                                                <i className="fas fa-paper-plane"></i>
-                                                <span>Kirim Nudge Belajar</span>
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Active Unit Kerja Highlight Banner (Skenario 5 Step 4 Target) */}
-                                    {unitStats && (
-                                        <div className="ace-unit-banner">
-                                            <div className="ace-unit-banner-info">
-                                                <div className="ace-unit-banner-icon">
-                                                    <i className="fas fa-map-location-dot"></i>
-                                                </div>
-                                                <div>
-                                                    <div className="ace-unit-banner-title">
-                                                        Capaian Pembelajaran: {unitStats.unitName}
-                                                    </div>
-                                                    <div className="ace-unit-banner-sub">
-                                                        Menampilkan statistik capaian dan total perolehan Jam Pelajaran (JP) pegawai unit kerja ini secara akurat.
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="ace-unit-banner-stats">
-                                                <div>
-                                                    <div className="ace-unit-stat-num">{unitStats.totalStudents}</div>
-                                                    <div className="ace-unit-stat-lbl">Pegawai Terdaftar</div>
-                                                </div>
-                                                <div>
-                                                    <div className="ace-unit-stat-num text-success">{unitStats.completedStudents}</div>
-                                                    <div className="ace-unit-stat-lbl">Pegawai Lulus ({unitStats.passRate}%)</div>
-                                                </div>
-                                                <div>
-                                                    <div className="ace-unit-stat-num text-teal">{unitStats.totalJpAchieved} JP</div>
-                                                    <div className="ace-unit-stat-lbl">Total Capaian JP</div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Data Table: Rekapitulasi Peserta Lintas Unit Kerja */}
-                                    {filteredRecapData.length === 0 ? (
-                                        <div className="text-center py-5 border rounded bg-light">
-                                            <i className="fas fa-users-slash text-muted fa-2x mb-2"></i>
-                                            <div className="fw-semibold">Tidak ada peserta ditemukan pada filter ini</div>
-                                            <div className="small text-muted">Silakan pilih unit kerja atau status kelulusan lain.</div>
-                                        </div>
-                                    ) : (
-                                        <div className="ace-table-responsive">
-                                            <table className="ace-table">
-                                                <thead>
-                                                    <tr>
-                                                        <th style={{ width: "40px", textAlign: "center" }}>No</th>
-                                                        <th style={{ minWidth: "260px", width: "22%" }}>Nama Pegawai</th>
-                                                        <th style={{ minWidth: "150px" }}>NIP</th>
-                                                        <th style={{ minWidth: "220px" }}>Unit Kerja / Kantor Daerah</th>
-                                                        <th style={{ textAlign: "center", minWidth: "90px" }}>Pre-Test</th>
-                                                        <th style={{ textAlign: "center", minWidth: "90px" }}>Post-Test</th>
-                                                        <th style={{ textAlign: "center", minWidth: "80px" }}>Gain</th>
-                                                        <th style={{ textAlign: "center", minWidth: "110px" }}>Ketuntasan</th>
-                                                        <th style={{ textAlign: "center", minWidth: "90px" }}>Bobot JP</th>
-                                                        <th style={{ textAlign: "center", minWidth: "130px" }}>Status Kelulusan</th>
-                                                        <th style={{ minWidth: "160px" }}>Nomor Sertifikat</th>
-                                                        <th style={{ width: "90px", textAlign: "center" }}>Aksi Monev</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {filteredRecapData.map((s, idx) => {
-                                                        const uInfo = s.employee_info || {};
-                                                        const lStats = s.learning_stats || {};
-                                                        const integ = s.integrity_check || {};
-                                                        const isCompleted = s.completion_stats?.is_completed || integ.has_certificate;
-                                                        const isPassed = Boolean(integ.has_certificate || (lStats.post_score !== null && lStats.post_score >= 70));
-
-                                                        return (
-                                                            <tr key={s.user_id || idx}>
-                                                                <td style={{ textAlign: "center", color: "#64748b" }}>{idx + 1}</td>
-                                                                <td>
-                                                                    <div className="ace-user-cell">
-                                                                        <UserAvatar
-                                                                            src={s.avatar}
-                                                                            name={s.full_name || s.username || "Pengguna"}
-                                                                            userId={s.user_id || s.id}
-                                                                            role="Peserta"
-                                                                            userType={uInfo.user_type || s.user_type}
-                                                                            organization={uInfo.unit_organisasi || uInfo.unor_nama}
-                                                                            position={uInfo.jabatan}
-                                                                            size={34}
-                                                                            className="ace-avatar-mini"
-                                                                        />
-                                                                        <div>
-                                                                            <div className="ace-user-name">{s.full_name || s.username}</div>
-                                                                            <div className="ace-user-nip">{uInfo.jabatan || "Pegawai Setjen DPD RI"}</div>
-                                                                        </div>
-                                                                    </div>
-                                                                </td>
-                                                                <td>
-                                                                    <span className="font-monospace text-dark">{uInfo.nip || "-"}</span>
-                                                                </td>
-                                                                <td>
-                                                                    <span className="badge bg-light text-dark border">
-                                                                        {uInfo.unit_kerja || "-"}
-                                                                    </span>
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    {lStats.has_pre ? (
-                                                                        <span className="fw-semibold text-dark">{lStats.pre_score}</span>
-                                                                    ) : (
-                                                                        <span className="text-muted">-</span>
-                                                                    )}
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    {lStats.has_post ? (
-                                                                        <span className={`fw-bold ${lStats.post_score >= 70 ? "text-success" : "text-danger"}`}>
-                                                                            {lStats.post_score}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-muted">-</span>
-                                                                    )}
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    {lStats.has_pre && lStats.has_post ? (
-                                                                        <span className="badge bg-teal-subtle text-teal border border-teal-subtle">
-                                                                            +{lStats.improvement}%
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-muted">-</span>
-                                                                    )}
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    <div className="progress" style={{ height: "6px", minWidth: "60px" }}>
-                                                                        <div
-                                                                            className={`progress-bar ${isCompleted ? "bg-success" : "bg-teal"}`}
-                                                                            style={{ width: `${isCompleted ? 100 : (s.quiz_stats?.passed_quizzes || 0) * 25}%` }}
-                                                                        ></div>
-                                                                    </div>
-                                                                    <span style={{ fontSize: "0.7rem", color: "#64748b" }}>
-                                                                        {isCompleted ? "100%" : `${s.quiz_stats?.passed_quizzes || 0} Materi`}
-                                                                    </span>
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    <span className="ace-jp-table-badge">
-                                                                        <i className="fas fa-graduation-cap me-1"></i>
-                                                                        {course.total_jp || 2} JP
-                                                                    </span>
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    {isPassed ? (
-                                                                        <span className="ace-status-pill ace-status-passed">
-                                                                            <i className="fas fa-check-circle"></i> Lulus
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="ace-status-pill ace-status-failed">
-                                                                            <i className="fas fa-clock"></i> Belum Lulus
-                                                                        </span>
-                                                                    )}
-                                                                </td>
-                                                                <td>
-                                                                    {integ.has_certificate && integ.certificate_id ? (
-                                                                        <span className="font-monospace text-teal fw-semibold" style={{ fontSize: "0.75rem" }}>
-                                                                            <i className="fas fa-certificate me-1"></i>
-                                                                            {integ.certificate_id}
-                                                                        </span>
-                                                                    ) : (
-                                                                        <span className="text-muted small">-</span>
-                                                                    )}
-                                                                </td>
-                                                                <td style={{ textAlign: "center" }}>
-                                                                    {!isPassed ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="ace-btn-nudge-table"
-                                                                            onClick={() => handleOpenNudge(s.user_id)}
-                                                                            title={`Kirim Pengingat Belajar ke ${s.full_name || s.username}`}
-                                                                        >
-                                                                            <i className="fas fa-paper-plane"></i>
-                                                                            <span>Nudge</span>
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span className="text-success small fw-semibold" title="Peserta telah lulus">
-                                                                            <i className="fas fa-check-circle me-1"></i>Tuntas
-                                                                        </span>
-                                                                    )}
-                                                                </td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
-                                    {recapTotalCount > recapPageSize && (
-                                        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
-                                            <span className="small text-muted">
-                                                Menampilkan {((recapPage - 1) * recapPageSize) + 1}–{Math.min(recapPage * recapPageSize, recapTotalCount)} dari {recapTotalCount} peserta
-                                            </span>
-                                            <div className="d-flex align-items-center gap-2">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-outline-secondary"
-                                                    disabled={recapPage <= 1 || recapLoading}
-                                                    onClick={() => setRecapPage((p) => Math.max(1, p - 1))}
-                                                >
-                                                    <i className="fas fa-chevron-left me-1"></i> Sebelumnya
-                                                </button>
-                                                <span className="small fw-semibold px-2">
-                                                    Hal {recapPage} / {Math.max(1, Math.ceil(recapTotalCount / recapPageSize))}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-sm btn-outline-secondary"
-                                                    disabled={recapPage >= Math.ceil(recapTotalCount / recapPageSize) || recapLoading}
-                                                    onClick={() => setRecapPage((p) => p + 1)}
                                                 >
                                                     Berikutnya <i className="fas fa-chevron-right ms-1"></i>
                                                 </button>
@@ -1692,7 +1991,13 @@ function AdminCourseEvaluation() {
                                 <div className="ace-mas-item">
                                     <div className="ace-mas-label">Nilai Evaluasi</div>
                                     <div className={`ace-mas-val ${selectedAttempt.is_passed ? "text-success" : "text-danger"}`}>
-                                        {selectedAttempt.score}% ({selectedAttempt.correct_answers}/{selectedAttempt.total_questions} Benar)
+                                        {Number(selectedAttempt.score ?? 0)}{" "}
+                                        ({selectedAttempt.scoring_mode === "weighted"
+                                            ? `${Number(selectedAttempt.points_earned ?? 0)} / ${Number(selectedAttempt.max_possible_points ?? 0)} Poin`
+                                            : `${selectedAttempt.correct_answers}/${selectedAttempt.total_questions} Benar`})
+                                        {selectedAttempt.passing_score !== undefined && selectedAttempt.passing_score !== null
+                                            ? ` • KKM: ${Number(selectedAttempt.passing_score)}`
+                                            : ""}
                                     </div>
                                 </div>
                                 <div className="ace-mas-item">

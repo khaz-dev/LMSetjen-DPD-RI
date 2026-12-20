@@ -81,6 +81,7 @@ function UsersAdmin() {
     const [roleFilter, setRoleFilter] = useState("all");
     const [userTypeFilter, setUserTypeFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all");
+    const [phoneStatusFilter, setPhoneStatusFilter] = useState("all");
     const [currentPage, setCurrentPage] = useState(1);
 
     useEffect(() => {
@@ -249,6 +250,7 @@ function UsersAdmin() {
             if (roleFilter !== "all") params.set("role", roleFilter);
             if (userTypeFilter !== "all") params.set("user_type", userTypeFilter);
             if (statusFilter !== "all") params.set("status", statusFilter);
+            if (phoneStatusFilter !== "all") params.set("phone_status", phoneStatusFilter);
 
             const response = await api.get(`/admin/user-management/?${params.toString()}`);
             const usersData = response.data;
@@ -269,7 +271,7 @@ function UsersAdmin() {
         } finally {
             if (!silent) setLoading(false);
         }
-    }, [api, currentPage, itemsPerPage, debouncedSearchTerm, roleFilter, userTypeFilter, statusFilter]);
+    }, [api, currentPage, itemsPerPage, debouncedSearchTerm, roleFilter, userTypeFilter, statusFilter, phoneStatusFilter]);
 
     useEffect(() => {
         fetchUsers(false);
@@ -366,15 +368,16 @@ function UsersAdmin() {
         const filtersChanged =
             prevFilterState.current.roleFilter !== roleFilter ||
             prevFilterState.current.userTypeFilter !== userTypeFilter ||
-            prevFilterState.current.statusFilter !== statusFilter;
+            prevFilterState.current.statusFilter !== statusFilter ||
+            prevFilterState.current.phoneStatusFilter !== phoneStatusFilter;
 
         setFilteredUsers(users);
 
         if (filtersChanged) {
             setCurrentPage(1);
-            prevFilterState.current = { searchTerm, roleFilter, userTypeFilter, statusFilter };
+            prevFilterState.current = { searchTerm, roleFilter, userTypeFilter, statusFilter, phoneStatusFilter };
         }
-    }, [users, searchTerm, roleFilter, userTypeFilter, statusFilter]);
+    }, [users, searchTerm, roleFilter, userTypeFilter, statusFilter, phoneStatusFilter]);
 
     const applyFilters = useCallback(() => {}, []);
 
@@ -1263,6 +1266,85 @@ function UsersAdmin() {
 
                     {/* Unified User Management Table Card */}
                     <div className="users-main-card mb-4">
+                        {/* Quick-Filter Pills */}
+                        <div className="d-flex flex-wrap align-items-center justify-content-end gap-2 px-3 pt-3 pb-2 border-bottom">
+                            <span className="text-muted small fw-semibold me-1">
+                                <i className="fas fa-bolt text-teal me-1"></i>Filter Cepat:
+                            </span>
+                            {[
+                                {
+                                    key: "all",
+                                    label: "Semua Pengguna",
+                                    active: userTypeFilter === "all" && statusFilter === "all" && phoneStatusFilter === "all" && roleFilter === "all",
+                                    onClick: () => {
+                                        setUserTypeFilter("all");
+                                        setStatusFilter("all");
+                                        setPhoneStatusFilter("all");
+                                        setRoleFilter("all");
+                                        setCurrentPage(1);
+                                    },
+                                },
+                                {
+                                    key: "internal",
+                                    label: "Internal DPD RI",
+                                    active: userTypeFilter === "INTERNAL" && phoneStatusFilter === "all" && statusFilter === "all",
+                                    onClick: () => {
+                                        setUserTypeFilter("INTERNAL");
+                                        setPhoneStatusFilter("all");
+                                        setStatusFilter("all");
+                                        setCurrentPage(1);
+                                    },
+                                },
+                                {
+                                    key: "missing_wa",
+                                    label: "Internal Tanpa No. WA",
+                                    active: userTypeFilter === "INTERNAL" && phoneStatusFilter === "missing",
+                                    onClick: () => {
+                                        setUserTypeFilter("INTERNAL");
+                                        setPhoneStatusFilter("missing");
+                                        setStatusFilter("all");
+                                        setCurrentPage(1);
+                                    },
+                                },
+                                {
+                                    key: "online",
+                                    label: `Sedang Online (${onlineUsersCount})`,
+                                    active: statusFilter === "online" && phoneStatusFilter === "all",
+                                    onClick: () => {
+                                        setStatusFilter("online");
+                                        setUserTypeFilter("all");
+                                        setPhoneStatusFilter("all");
+                                        setCurrentPage(1);
+                                    },
+                                },
+                                {
+                                    key: "inactive",
+                                    label: `Nonaktif (${backendStats?.inactive_users ?? 0})`,
+                                    active: statusFilter === "inactive" && phoneStatusFilter === "all",
+                                    onClick: () => {
+                                        setStatusFilter("inactive");
+                                        setUserTypeFilter("all");
+                                        setPhoneStatusFilter("all");
+                                        setCurrentPage(1);
+                                    },
+                                },
+                            ].map((pill) => (
+                                <button
+                                    key={pill.key}
+                                    type="button"
+                                    onClick={pill.onClick}
+                                    className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${
+                                        pill.active
+                                            ? "btn-primary shadow-sm"
+                                            : "btn-outline-secondary bg-white text-dark border"
+                                    }`}
+                                    style={{ fontSize: "0.78rem" }}
+                                >
+                                    {pill.label}
+                                </button>
+                            ))}
+                        </div>
+
                         {/* Compact Toolbar */}
                         <div className="users-toolbar-compact">
                             <div className="toolbar-left-group">
@@ -1353,7 +1435,7 @@ function UsersAdmin() {
                                     </select>
                                 </div>
 
-                                {(searchTerm || roleFilter !== "all" || userTypeFilter !== "all" || statusFilter !== "all") && (
+                                {(searchTerm || roleFilter !== "all" || userTypeFilter !== "all" || statusFilter !== "all" || phoneStatusFilter !== "all") && (
                                     <button 
                                         className="btn-filter-reset" 
                                         onClick={() => {
@@ -1362,6 +1444,7 @@ function UsersAdmin() {
                                             setRoleFilter("all");
                                             setUserTypeFilter("all");
                                             setStatusFilter("all");
+                                            setPhoneStatusFilter("all");
                                             setCurrentPage(1);
                                         }}
                                         title="Reset semua filter"
@@ -1801,6 +1884,32 @@ function UsersAdmin() {
                                                             <span className="v-label">Kategori Peserta</span>
                                                             <span className="v-value font-medium">
                                                                 {selectedUser?.user_info?.user_type === 'INTERNAL' || selectedUser?.user_info?.is_internal ? "Internal Setjen DPD RI" : selectedUser?.user_info?.user_type === 'ASN' ? "Aparatur Sipil Negara (ASN)" : "Masyarakat Umum"}
+                                                            </span>
+                                                        </div>
+                                                        <div className="view-table-row">
+                                                            <span className="v-label">No. Telepon / WA</span>
+                                                            <span className="v-value font-mono">
+                                                                {selectedUser?.user_info?.phone ? (
+                                                                    <span className="d-inline-flex align-items-center gap-2">
+                                                                        <span>{selectedUser.user_info.phone}</span>
+                                                                        <a
+                                                                            href={`https://wa.me/${(() => {
+                                                                                let d = String(selectedUser.user_info.phone).replace(/[^\d+]/g, "");
+                                                                                if (d.startsWith("+")) d = d.slice(1);
+                                                                                if (d.startsWith("0")) d = "62" + d.slice(1);
+                                                                                return d;
+                                                                            })()}`}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                            title="Hubungi via WhatsApp"
+                                                                        >
+                                                                            <i className="fab fa-whatsapp me-1"></i>WA
+                                                                        </a>
+                                                                    </span>
+                                                                ) : (
+                                                                    <em className="text-muted">Belum diisi</em>
+                                                                )}
                                                             </span>
                                                         </div>
                                                         {(selectedUser?.user_info?.nip || selectedUser?.user_info?.user_type === 'INTERNAL' || selectedUser?.user_info?.user_type === 'ASN') && (

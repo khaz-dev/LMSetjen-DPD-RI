@@ -316,6 +316,7 @@ class Profile(models.Model):
     atasan_synced_at = models.DateTimeField(null=True, blank=True, help_text="Waktu terakhir sinkronisasi data kepegawaian Peta Jabatan")
     
     # Additional profile fields that might be useful
+    phone = models.CharField(max_length=30, null=True, blank=True, help_text="Nomor HP / WhatsApp aktif")
     user_type = models.CharField(max_length=20, choices=USER_TYPE_CHOICES, default='UMUM', null=True, blank=True)
     instansi_asal = models.CharField(max_length=150, null=True, blank=True)
     provinsi = models.CharField(max_length=100, null=True, blank=True)

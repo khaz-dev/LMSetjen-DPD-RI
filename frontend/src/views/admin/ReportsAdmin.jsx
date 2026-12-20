@@ -5,9 +5,6 @@ import Footer from "../partials/Footer";
 import ReviewAbuseReportsTab from "./AdminReportsTabs/ReviewAbuseReportsTab";
 import QAReportsTab from "./AdminReportsTabs/QAReportsTab";
 import ForumReportsTab from "./AdminReportsTabs/ForumReportsTab";
-import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationReportsTab";
-import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
-import MantaAIAnalyticsTab from "./AdminReportsTabs/MantaAIAnalyticsTab";
 import FeedbackAdminDashboard from "../../components/Feedback/FeedbackAdminDashboard";
 import apiInstance from "../../utils/axios";
 import { moment } from "../../utils/dayjs";
@@ -17,14 +14,8 @@ import "./ReportsAdmin.css";
  * Helper to resolve and normalize tab parameter
  */
 const resolveReportsTab = (tabParam) => {
-    if (!tabParam) return "course-evaluations";
+    if (!tabParam) return "abuse-reports";
     const t = String(tabParam).toLowerCase().trim();
-    if (t === "asn-audit" || t === "asn" || t === "audit-asn" || t === "audit" || t === "kompetensi-asn" || t === "kompetensi") {
-        return "asn-audit";
-    }
-    if (t === "course-evaluations" || t === "course-evaluation" || t === "evaluasi" || t === "courses") {
-        return "course-evaluations";
-    }
     if (t === "forum-reports" || t === "forum") {
         return "forum-reports";
     }
@@ -37,10 +28,7 @@ const resolveReportsTab = (tabParam) => {
     if (t === "abuse-reports" || t === "abuse" || t === "ulasan") {
         return "abuse-reports";
     }
-    if (t === "manta-ai" || t === "ai" || t === "manta" || t === "content-gaps") {
-        return "manta-ai";
-    }
-    return "course-evaluations";
+    return "abuse-reports";
 };
 
 /**
@@ -70,6 +58,19 @@ function ReportsAdmin() {
             navigate("/admin/system/?tab=docs", { replace: true });
             return;
         }
+        if (rawTab === "manta-ai" || rawTab === "ai" || rawTab === "manta" || rawTab === "content-gaps") {
+            navigate("/admin/dashboard/?tab=ai-quality&subtab=manta-ai", { replace: true });
+            return;
+        }
+        const normalizedTab = rawTab ? String(rawTab).toLowerCase().trim() : "";
+        if (["asn-audit", "asn", "audit-asn", "audit", "kompetensi-asn", "kompetensi"].includes(normalizedTab)) {
+            navigate("/admin/evaluation/?tab=asn-audit", { replace: true });
+            return;
+        }
+        if (["course-evaluations", "course-evaluation", "evaluasi", "courses"].includes(normalizedTab)) {
+            navigate("/admin/evaluation/?tab=course-evaluations", { replace: true });
+            return;
+        }
 
         const resolved = resolveReportsTab(rawTab);
         setActiveTab((prev) => (prev !== resolved ? resolved : prev));
@@ -85,7 +86,6 @@ function ReportsAdmin() {
 
     // Live counts across moderation modules
     const [stats, setStats] = useState({
-        coursesTotal: 0,
         abuseTotal: 0,
         abusePending: 0,
         qaTotal: 0,
@@ -101,19 +101,13 @@ function ReportsAdmin() {
     const fetchSummaryStats = useCallback(async () => {
         try {
             setIsRefreshing(true);
-            const [abuseRes, qaQRes, qaMRes, forumRes, fbStatsRes, courseEvalRes] = await Promise.allSettled([
+            const [abuseRes, qaQRes, qaMRes, forumRes, fbStatsRes] = await Promise.allSettled([
                 apiInstance.get("/admin/abuse-reports/"),
                 apiInstance.get("/admin/qa-reports/?type=question"),
                 apiInstance.get("/admin/qa-reports/?type=message"),
                 apiInstance.get("/admin/forum-reports/"),
-                apiInstance.get("/feedback/stats/"),
-                apiInstance.get("/admin/course-evaluations-summary/")
+                apiInstance.get("/feedback/stats/")
             ]);
-
-            let coursesTotal = 0;
-            if (courseEvalRes.status === "fulfilled" && courseEvalRes.value?.data?.stats) {
-                coursesTotal = courseEvalRes.value.data.stats.total_courses || 0;
-            }
 
             let abuseTotal = 0;
             let abusePending = 0;
@@ -151,7 +145,6 @@ function ReportsAdmin() {
             }
 
             setStats({
-                coursesTotal,
                 abuseTotal,
                 abusePending,
                 qaTotal,
@@ -194,41 +187,8 @@ function ReportsAdmin() {
         fetchSummaryStats();
     }, [fetchSummaryStats]);
 
-    // Moderation & Evaluation Tabs definition
+    // Moderation & Feedback Tabs definition
     const tabs = [
-        {
-            id: "course-evaluations",
-            label: "Evaluasi Kursus",
-            icon: "fas fa-chart-line",
-            badge: stats.loading ? null : (
-                <span className="tab-badge tab-badge-neutral">
-                    {stats.coursesTotal > 0 ? `${stats.coursesTotal} Kursus` : "Semua"}
-                </span>
-            ),
-            description: "Evaluasi mutu pembelajaran, rekapitulasi capaian ujian & JP, serta moderasi kursus Setjen DPD RI",
-            component: (
-                <CourseEvaluationReportsTab
-                    refreshTrigger={refreshTrigger}
-                    onMutationSuccess={handleMutationSuccess}
-                />
-            )
-        },
-        {
-            id: "asn-audit",
-            label: "Audit Kompetensi ASN (20 JP)",
-            icon: "fas fa-award",
-            badge: (
-                <span className="tab-badge" style={{ backgroundColor: "rgba(13, 148, 136, 0.15)", color: "#0d9488", border: "1px solid rgba(13, 148, 136, 0.3)" }}>
-                    Target 20 JP
-                </span>
-            ),
-            description: "Audit kepatuhan pengembangan kompetensi tahunan ASN (minimal 20 JP per tahun sesuai UU No. 20/2023 Pasal 49 & Peraturan LAN RI)",
-            component: (
-                <ASNCompetencyAuditTab
-                    refreshTrigger={refreshTrigger}
-                />
-            )
-        },
         {
             id: "abuse-reports",
             label: "Laporan Ulasan",
@@ -294,18 +254,6 @@ function ReportsAdmin() {
                 <FeedbackAdminDashboard
                     refreshTrigger={refreshTrigger}
                     onMutationSuccess={handleMutationSuccess}
-                />
-            )
-        },
-        {
-            id: "manta-ai",
-            label: "Manta AI & Content Gap",
-            icon: "fas fa-robot",
-            badge: null,
-            description: "Pantau rasio kepuasan 👍/👎 Manta AI, status indeks materi RAG, dan topik pelatihan yang banyak dicari namun belum tersedia",
-            component: (
-                <MantaAIAnalyticsTab
-                    refreshTrigger={refreshTrigger}
                 />
             )
         }

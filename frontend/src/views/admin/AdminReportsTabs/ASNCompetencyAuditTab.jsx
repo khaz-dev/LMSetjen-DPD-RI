@@ -2,6 +2,12 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import apiInstance from "../../../utils/axios";
 import Toast from "../../plugin/Toast";
 import logoSetjenDPD from "../../../assets/logo/logo-setjen-dpd.png";
+import UserAvatar from "../../../components/Common/UserAvatar";
+import Asn20JpMonitoringPanel, {
+    buildAsn20JpWhatsAppSingleUrl,
+    buildAsn20JpWhatsAppGroupText,
+} from "../../../components/CourseDetail/Asn20JpMonitoringPanel";
+import "../../instructor/components/InstructorCourseLeaderboard.css";
 import "./ASNCompetencyAuditTab.css";
 
 const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
@@ -30,6 +36,10 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
     const [unitFilter, setUnitFilter] = useState("all");
+    const [internalGroupBy, setInternalGroupBy] = useState("unit_organisasi");
+    const [selectedGroupValue, setSelectedGroupValue] = useState(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [pageSize, setPageSize] = useState(25);
     const [activeSubTab, setActiveSubTab] = useState("transcripts"); // 'transcripts' | 'units' | 'minute'
 
     // Fetch audit data from backend
@@ -79,28 +89,88 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
             if (statusFilter !== "all" && rec.status.toLowerCase() !== statusFilter.toLowerCase()) {
                 return false;
             }
-            if (unitFilter !== "all" && rec.unit_kerja.toLowerCase() !== unitFilter.toLowerCase()) {
+            if (unitFilter !== "all" && (rec.unit_kerja || "").toLowerCase() !== unitFilter.toLowerCase()) {
                 return false;
+            }
+            if (selectedGroupValue !== null) {
+                const rawVal = rec?.[internalGroupBy];
+                const normalized =
+                    rawVal && String(rawVal).trim() !== "" && String(rawVal).trim() !== "-"
+                        ? String(rawVal).trim()
+                        : "Belum Diisi";
+                if (normalized !== selectedGroupValue) {
+                    return false;
+                }
             }
             if (searchQuery.trim()) {
                 const sq = searchQuery.toLowerCase().trim();
-                const matchName = (rec.full_name || "").toLowerCase().includes(sq);
-                const matchNip = (rec.nip || "").toLowerCase().includes(sq);
-                const matchUnit = (rec.unit_kerja || "").toLowerCase().includes(sq);
-                const matchPos = (rec.jabatan || "").toLowerCase().includes(sq);
-                if (!matchName && !matchNip && !matchUnit && !matchPos) {
+                const haystack = [
+                    rec.full_name,
+                    rec.nip,
+                    rec.unit_kerja,
+                    rec.unit_langsung,
+                    rec.unit_organisasi,
+                    rec.jabatan,
+                    rec.jenjang_jabatan,
+                    rec.pangkat_golongan,
+                ]
+                    .filter(Boolean)
+                    .join(" ")
+                    .toLowerCase();
+                if (!haystack.includes(sq)) {
                     return false;
                 }
             }
             return true;
         });
-    }, [records, statusFilter, unitFilter, searchQuery]);
+    }, [records, statusFilter, unitFilter, internalGroupBy, selectedGroupValue, searchQuery]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [statusFilter, unitFilter, internalGroupBy, selectedGroupValue, searchQuery, pageSize, selectedYear]);
+
+    const totalPages = useMemo(() => {
+        if (pageSize === "ALL") return 1;
+        return Math.max(1, Math.ceil(filteredRecords.length / Number(pageSize)));
+    }, [filteredRecords.length, pageSize]);
+
+    const safeCurrentPage = Math.min(currentPage, totalPages);
+
+    const paginatedRecords = useMemo(() => {
+        if (pageSize === "ALL") return filteredRecords;
+        const size = Number(pageSize);
+        const start = (safeCurrentPage - 1) * size;
+        return filteredRecords.slice(start, start + size);
+    }, [filteredRecords, safeCurrentPage, pageSize]);
+
+    const handleCopy20JpWhatsApp = async () => {
+        const pending = filteredRecords.filter((r) => r.status !== "MEMENUHI_SYARAT");
+        if (pending.length === 0) {
+            Toast("info", "Semua pegawai pada filter saat ini sudah memenuhi 20 JP.");
+            return;
+        }
+        const text = buildAsn20JpWhatsAppGroupText(pending, selectedYear, selectedGroupValue || "");
+        try {
+            await navigator.clipboard.writeText(text);
+            Toast("success", `Pesan WhatsApp (${pending.length} pegawai) disalin ke clipboard.`);
+        } catch {
+            Toast("error", "Gagal menyalin pesan ke clipboard.");
+        }
+    };
 
     // Handle Excel Export
     const handleExportExcel = async () => {
         setExporting(true);
         try {
-            const res = await apiInstance.get(`admin/asn-competency-audit/export-excel/?year=${selectedYear}`, {
+            const params = new URLSearchParams();
+            params.set("year", selectedYear);
+            if (statusFilter !== "all") params.set("status", statusFilter);
+            if (unitFilter !== "all") params.set("unit", unitFilter);
+            params.set("group_by", internalGroupBy);
+            if (selectedGroupValue !== null) params.set("group_value", selectedGroupValue);
+            if (searchQuery.trim()) params.set("search", searchQuery.trim());
+
+            const res = await apiInstance.get(`admin/asn-competency-audit/export-excel/?${params.toString()}`, {
                 responseType: "blob"
             });
             const blob = new Blob([res.data], {
@@ -321,6 +391,28 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
                 </div>
             </div>
 
+            {/* 2b. Dashboard Monitoring & Evaluasi 20 JP Internal Setjen DPD RI */}
+            {!loading && (
+                <div className="no-print">
+                    <Asn20JpMonitoringPanel
+                        records={records}
+                        year={selectedYear}
+                        groupBy={internalGroupBy}
+                        onChangeGroupBy={setInternalGroupBy}
+                        selectedGroupValue={selectedGroupValue}
+                        onSelectGroupValue={(val) => {
+                            setSelectedGroupValue(val);
+                            if (val !== null) setActiveSubTab("transcripts");
+                        }}
+                        statusFilter={statusFilter}
+                        onChangeStatusFilter={(st) => {
+                            setStatusFilter(st);
+                            if (st !== "all") setActiveSubTab("transcripts");
+                        }}
+                    />
+                </div>
+            )}
+
             {/* 3. Main Data Card with Integrated Header Bar & Filter Cluster */}
             <div className="asn-main-card no-print">
                 {/* Card Header Bar (Subnav + Filters in One Row) */}
@@ -400,6 +492,18 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
                                     </option>
                                 ))}
                             </select>
+
+                            {filteredRecords.some((r) => r.status !== "MEMENUHI_SYARAT") && (
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-success fw-semibold py-1 px-2"
+                                    style={{ fontSize: "0.74rem", borderRadius: "7px" }}
+                                    onClick={handleCopy20JpWhatsApp}
+                                    title="Salin daftar pegawai yang belum memenuhi 20 JP untuk ditempel ke WhatsApp Group / koordinator"
+                                >
+                                    <i className="fab fa-whatsapp me-1"></i>Salin Pesan WA
+                                </button>
+                            )}
                         </div>
                     )}
 
@@ -446,36 +550,49 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {filteredRecords.map((r, idx) => {
+                                        {paginatedRecords.map((r, idx) => {
                                             const isCompliant = r.status === "MEMENUHI_SYARAT";
                                             const isInProgress = r.status === "SEDANG_BERJALAN";
+                                            const rowNum = pageSize === "ALL"
+                                                ? idx + 1
+                                                : (safeCurrentPage - 1) * Number(pageSize) + idx + 1;
                                             return (
                                                 <tr key={r.user_id || idx}>
                                                     <td className="text-center text-muted fw-semibold" style={{ fontSize: "0.74rem" }}>
-                                                        {idx + 1}
+                                                        {rowNum}
                                                     </td>
                                                     <td>
                                                         <div className="asn-user-cell">
-                                                            <div className="asn-avatar-circle">
-                                                                {getInitials(r.full_name)}
-                                                            </div>
+                                                            <UserAvatar
+                                                                src={r.avatar || null}
+                                                                name={r.full_name}
+                                                                userId={r.user_id}
+                                                                role="Pegawai Internal DPD RI"
+                                                                userType="INTERNAL"
+                                                                organization={r.unit_langsung || r.unit_kerja}
+                                                                position={r.jabatan}
+                                                                size={34}
+                                                                className="flex-shrink-0"
+                                                            />
                                                             <div className="asn-user-meta">
                                                                 <span className="asn-user-name" title={r.full_name}>
                                                                     {r.full_name}
                                                                 </span>
                                                                 <span className="asn-user-sub">
                                                                     NIP: {r.nip}
+                                                                    {r.pangkat_golongan && r.pangkat_golongan !== "-" ? ` • ${r.pangkat_golongan}` : ""}
                                                                 </span>
                                                             </div>
                                                         </div>
                                                     </td>
                                                     <td>
                                                         <div className="asn-unit-cell">
-                                                            <span className="asn-unit-name" title={r.unit_kerja}>
-                                                                {r.unit_kerja}
+                                                            <span className="asn-unit-name" title={r.unit_langsung || r.unit_kerja}>
+                                                                {r.unit_langsung || r.unit_kerja}
                                                             </span>
-                                                            <span className="asn-unit-pos" title={r.jabatan}>
-                                                                {r.jabatan} {r.golongan !== "-" ? `(${r.golongan})` : ""}
+                                                            <span className="asn-unit-pos" title={`${r.jabatan} | ${r.unit_organisasi}`}>
+                                                                {r.jabatan}
+                                                                {r.jenjang_jabatan && r.jenjang_jabatan !== "-" ? ` • ${r.jenjang_jabatan}` : ""}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -503,10 +620,23 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
                                                         </div>
                                                     </td>
                                                     <td className="text-center">
-                                                        <span className={`asn-pill ${isCompliant ? "pill-compliant" : isInProgress ? "pill-progress" : "pill-risk"}`}>
-                                                            <span className="asn-pill-dot"></span>
-                                                            <span>{isCompliant ? "Memenuhi Syarat" : isInProgress ? "Sedang Berjalan" : "Belum Memulai"}</span>
-                                                        </span>
+                                                        <div className="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center">
+                                                            <span className={`asn-pill ${isCompliant ? "pill-compliant" : isInProgress ? "pill-progress" : "pill-risk"}`}>
+                                                                <span className="asn-pill-dot"></span>
+                                                                <span>{isCompliant ? "Memenuhi Syarat" : isInProgress ? "Sedang Berjalan" : "Belum Memulai"}</span>
+                                                            </span>
+                                                            {!isCompliant && (
+                                                                <a
+                                                                    href={buildAsn20JpWhatsAppSingleUrl(r, selectedYear)}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                    title="Kirim pengingat 20 JP via WhatsApp"
+                                                                >
+                                                                    <i className="fab fa-whatsapp"></i>
+                                                                </a>
+                                                            )}
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             );
@@ -515,13 +645,51 @@ const ASNCompetencyAuditTab = ({ refreshTrigger }) => {
                                 </table>
                             </div>
                         )}
-                        <div className="asn-table-footer">
-                            <span>
-                                Menampilkan <strong>{filteredRecords.length}</strong> dari <strong>{records.length}</strong> pegawai ASN terdaftar
-                            </span>
-                            <span>
-                                Standar Audit: Min. 20 JP / Tahun Anggaran {selectedYear}
-                            </span>
+                        <div className="asn-table-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                                <span>
+                                    Menampilkan <strong>{filteredRecords.length}</strong> dari <strong>{records.length}</strong> pegawai Internal Setjen DPD RI
+                                    {selectedGroupValue ? ` • Kelompok: ${selectedGroupValue}` : ""}
+                                </span>
+                                <select
+                                    className="form-select form-select-sm"
+                                    style={{ width: "auto", fontSize: "0.74rem" }}
+                                    value={pageSize}
+                                    onChange={(e) => setPageSize(e.target.value)}
+                                >
+                                    <option value="25">25 / hal</option>
+                                    <option value="50">50 / hal</option>
+                                    <option value="100">100 / hal</option>
+                                    <option value="ALL">Semua</option>
+                                </select>
+                            </div>
+                            {pageSize !== "ALL" && totalPages > 1 ? (
+                                <div className="d-flex align-items-center gap-1">
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-outline-secondary"
+                                        disabled={safeCurrentPage <= 1}
+                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                    >
+                                        <i className="fas fa-angle-left"></i>
+                                    </button>
+                                    <span className="px-2 small fw-semibold">
+                                        {safeCurrentPage} / {totalPages}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-outline-secondary"
+                                        disabled={safeCurrentPage >= totalPages}
+                                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                    >
+                                        <i className="fas fa-angle-right"></i>
+                                    </button>
+                                </div>
+                            ) : (
+                                <span>
+                                    Standar Audit: Min. 20 JP / Tahun Anggaran {selectedYear}
+                                </span>
+                            )}
                         </div>
                     </>
                 )}

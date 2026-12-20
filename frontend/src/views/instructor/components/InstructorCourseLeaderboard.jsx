@@ -2,6 +2,13 @@ import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Swal from "sweetalert2";
 import useAxios from "../../../utils/useAxios";
+import InternalDpdMonitoringPanel, {
+    INTERNAL_GROUP_OPTIONS,
+    getParticipantProgressStatus,
+    computeInternalMonitoringStats,
+    buildWhatsAppSingleUrl,
+    buildWhatsAppGroupText,
+} from "../../../components/CourseDetail/InternalDpdMonitoringPanel";
 import Toast from "../../plugin/Toast";
 import { getMediaUrl, DEFAULT_IMAGE_URL } from "../../../utils/constants";
 import logoSetjenDPD from "../../../assets/logo/logo-setjen-dpd.png";
@@ -9,6 +16,7 @@ import KirkpatrickAnalyticsView from "../../../components/CourseDetail/Kirkpatri
 import KirkpatrickLevel2AnalyticsView from "../../../components/CourseDetail/KirkpatrickLevel2AnalyticsView";
 import OpenAssignmentResponsesPanel from "./OpenAssignmentResponsesPanel";
 import { useAvatarPreview } from "../../../components/Common/AvatarPreviewContext";
+import UserAvatar from "../../../components/Common/UserAvatar";
 import "./InstructorCourseLeaderboard.css";
 
 function InstructorCourseLeaderboard({ courseId, courseTitle }) {
@@ -18,8 +26,16 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
     const [refreshing, setRefreshing] = useState(false);
     const [activeFilter, setActiveFilter] = useState("overall"); // overall | gain | speed | games | integrity | evaluation
     const [evalSubTab, setEvalSubTab] = useState("level1"); // level1 | level2 | reviews
+    const [participantTypeFilter, setParticipantTypeFilter] = useState("ALL"); // ALL | INTERNAL | ASN | UMUM
+    const [progressStatusFilter, setProgressStatusFilter] = useState("ALL"); // ALL | completed | in_progress | not_started
+    const [internalGroupBy, setInternalGroupBy] = useState("unit_organisasi"); // pangkat_golongan | unit_langsung | unit_organisasi | jabatan | jenjang_jabatan
+    const [selectedGroupValue, setSelectedGroupValue] = useState(null);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [currentPage, setCurrentPage] = useState(1);
+    const [pageSize, setPageSize] = useState(25); // 25 | 50 | 100 | "ALL"
     const [verifyingUserId, setVerifyingUserId] = useState(null);
     const [downloadingExcel, setDownloadingExcel] = useState(false);
+    const [sendingNudge, setSendingNudge] = useState(false);
     const [showPrintModal, setShowPrintModal] = useState(false);
 
     const handleVerifyIntegrity = async (userId, action, studentName = 'Peserta') => {
@@ -125,7 +141,7 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
         else setLoading(true);
 
         try {
-            const res = await useAxios.get(`student/course-leaderboard/${courseId}/`);
+            const res = await useAxios.get(`student/course-leaderboard/${courseId}/?mode=evaluation`);
             setLeaderboardData(res.data);
             if (isManual) {
                 Toast().fire({
@@ -183,7 +199,9 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
             };
         }
 
-        const list = leaderboardData.leaderboard;
+        const list = leaderboardData.leaderboard.filter(
+            (s) => s.completion_stats?.is_enrolled !== false
+        );
         const totalStudents = list.length;
         if (totalStudents === 0) {
             return {
@@ -237,24 +255,70 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
 
     const evaluationData = leaderboardData?.evaluation;
 
+    const participantTypeCounts = useMemo(() => {
+        const list = leaderboardData?.leaderboard || [];
+        const enrolledOnly = list.filter((s) => s.completion_stats?.is_enrolled !== false);
+        const counts = {
+            ALL: enrolledOnly.length,
+            INTERNAL: 0,
+            ASN: 0,
+            UMUM: 0,
+        };
+        list.forEach((s) => {
+            const t = (s.employee_info?.user_type || "UMUM").toUpperCase();
+            if (t === "INTERNAL") {
+                counts.INTERNAL += 1; // seluruh pegawai aktif Internal DPD RI
+            } else if (s.completion_stats?.is_enrolled !== false && counts[t] !== undefined) {
+                counts[t] += 1;
+            }
+        });
+        return counts;
+    }, [leaderboardData]);
+
+    const progressStatusCounts = useMemo(() => {
+        const list = leaderboardData?.leaderboard || [];
+        const base = participantTypeFilter === "INTERNAL"
+            ? list.filter((s) => (s.employee_info?.user_type || "UMUM").toUpperCase() === "INTERNAL")
+            : participantTypeFilter === "ALL"
+            ? list
+            : list.filter(
+                (s) =>
+                    s.completion_stats?.is_enrolled !== false &&
+                    (s.employee_info?.user_type || "UMUM").toUpperCase() === participantTypeFilter
+            );
+
+        const counts = { ALL: 0, completed: 0, in_progress: 0, not_started: 0, not_enrolled: 0 };
+        base.forEach((s) => {
+            const st = getParticipantProgressStatus(s);
+            counts[st] += 1;
+            if (participantTypeFilter === "INTERNAL" || st !== "not_enrolled") {
+                counts.ALL += 1;
+            }
+        });
+        return counts;
+    }, [leaderboardData, participantTypeFilter]);
+
+    const internalMonitoringStats = useMemo(
+        () => computeInternalMonitoringStats(leaderboardData?.leaderboard || [], internalGroupBy),
+        [leaderboardData, internalGroupBy]
+    );
+
     // Filter & Sort student list
     const processedList = useMemo(() => {
         if (!leaderboardData?.leaderboard) return [];
 
-        const list = [...leaderboardData.leaderboard];
+        let list = [...leaderboardData.leaderboard];
 
         if (activeFilter === "gain") {
             // Paling berkembang (lonjakan Pre -> Post terbesar)
-            return list.sort((a, b) => {
+            list.sort((a, b) => {
                 const aG = a.learning_stats.improvement ?? -999;
                 const bG = b.learning_stats.improvement ?? -999;
                 return bG - aG;
             });
-        }
-
-        if (activeFilter === "speed") {
+        } else if (activeFilter === "speed") {
             // Tercepat tuntas
-            return list.sort((a, b) => {
+            list.sort((a, b) => {
                 const aComp = a.completion_stats.is_completed ? 0 : 1;
                 const bComp = b.completion_stats.is_completed ? 0 : 1;
                 if (aComp !== bComp) return aComp - bComp;
@@ -262,25 +326,183 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                 const bDur = b.completion_stats.duration_seconds ?? 99999999;
                 return aDur - bDur;
             });
-        }
-
-        if (activeFilter === "games") {
+        } else if (activeFilter === "games") {
             // Skor gamifikasi
-            return list.sort((a, b) => (b.gamification_stats.points || 0) - (a.gamification_stats.points || 0));
-        }
-
-        if (activeFilter === "integrity") {
+            list.sort((a, b) => (b.gamification_stats.points || 0) - (a.gamification_stats.points || 0));
+        } else if (activeFilter === "integrity") {
             // Urutkan yang perlu verifikasi/anomali ke atas
-            return list.sort((a, b) => {
+            list.sort((a, b) => {
                 const aFlag = (a.completion_stats.duration_seconds && a.completion_stats.duration_seconds < 180) ? 1 : 0;
                 const bFlag = (b.completion_stats.duration_seconds && b.completion_stats.duration_seconds < 180) ? 1 : 0;
                 return bFlag - aFlag;
             });
         }
 
-        // Default 'overall'
+        if (participantTypeFilter !== "ALL") {
+            list = list.filter(
+                (s) => (s.employee_info?.user_type || "UMUM").toUpperCase() === participantTypeFilter
+            );
+        } else if (progressStatusFilter !== "not_enrolled") {
+            list = list.filter((s) => s.completion_stats?.is_enrolled !== false);
+        }
+
+        if (progressStatusFilter !== "ALL") {
+            list = list.filter((s) => getParticipantProgressStatus(s) === progressStatusFilter);
+        }
+
+        if (participantTypeFilter === "INTERNAL" && selectedGroupValue !== null) {
+            list = list.filter((s) => {
+                const rawVal = s.employee_info?.[internalGroupBy];
+                const normalized = rawVal && String(rawVal).trim() !== "" && String(rawVal).trim() !== "-"
+                    ? String(rawVal).trim()
+                    : "Belum Diisi";
+                return normalized === selectedGroupValue;
+            });
+        }
+
+        const q = searchQuery.trim().toLowerCase();
+        if (q) {
+            list = list.filter((s) => {
+                const emp = s.employee_info || {};
+                const haystack = [
+                    s.full_name,
+                    s.username,
+                    emp.nip,
+                    emp.unit_langsung,
+                    emp.unit_organisasi,
+                    emp.jabatan,
+                    emp.jenjang_jabatan,
+                    emp.pangkat_golongan,
+                ]
+                    .filter(Boolean)
+                    .join(" ")
+                    .toLowerCase();
+                return haystack.includes(q);
+            });
+        }
+
         return list;
-    }, [leaderboardData, activeFilter]);
+    }, [
+        leaderboardData,
+        activeFilter,
+        participantTypeFilter,
+        progressStatusFilter,
+        internalGroupBy,
+        selectedGroupValue,
+        searchQuery,
+    ]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [
+        activeFilter,
+        participantTypeFilter,
+        progressStatusFilter,
+        internalGroupBy,
+        selectedGroupValue,
+        searchQuery,
+        pageSize,
+    ]);
+
+    const totalPages = useMemo(() => {
+        if (pageSize === "ALL") return 1;
+        return Math.max(1, Math.ceil(processedList.length / Number(pageSize)));
+    }, [processedList.length, pageSize]);
+
+    const safeCurrentPage = Math.min(currentPage, totalPages);
+
+    const paginatedList = useMemo(() => {
+        if (pageSize === "ALL") return processedList;
+        const size = Number(pageSize);
+        const start = (safeCurrentPage - 1) * size;
+        return processedList.slice(start, start + size);
+    }, [processedList, safeCurrentPage, pageSize]);
+
+    const handleCopyWhatsAppList = async () => {
+        const recipients = processedList.filter(
+            (s) => getParticipantProgressStatus(s) !== "completed"
+        );
+        if (recipients.length === 0) {
+            Toast().fire({ icon: "info", title: "Semua peserta pada filter saat ini sudah selesai" });
+            return;
+        }
+        const text = buildWhatsAppGroupText(
+            recipients,
+            courseTitle || leaderboardData?.course?.title || "Pelatihan",
+            selectedGroupValue || ""
+        );
+        try {
+            await navigator.clipboard.writeText(text);
+            Toast().fire({
+                icon: "success",
+                title: "Pesan WhatsApp Disalin",
+                text: `${recipients.length} nama pegawai siap ditempelkan ke WhatsApp Group/koordinator.`,
+            });
+        } catch {
+            Toast().fire({ icon: "error", title: "Gagal menyalin ke clipboard" });
+        }
+    };
+
+    const handleSendNudge = async () => {
+        const recipients = processedList.filter(
+            (s) => getParticipantProgressStatus(s) !== "completed"
+        );
+        if (recipients.length === 0) {
+            Toast().fire({
+                icon: "info",
+                title: "Semua peserta pada filter saat ini sudah menyelesaikan kursus",
+            });
+            return;
+        }
+
+        const result = await Swal.fire({
+            title: "Kirim Pengingat Belajar?",
+            html: `
+                <div class="text-start small">
+                    <p class="text-muted mb-2">
+                        Notifikasi pengingat akan dikirim ke <strong>${recipients.length}</strong> peserta/pegawai yang belum memperoleh sertifikat pada filter saat ini.
+                        <br/><span class="text-info"><i class="fas fa-shield-alt me-1"></i>Peserta yang baru diingatkan dalam 24 jam terakhir akan dilewati otomatis.</span>
+                    </p>
+                    <label class="form-label fw-semibold mb-1">Catatan Tambahan (Opsional):</label>
+                    <textarea id="nudge-custom-msg" class="form-control form-control-sm" rows="2" placeholder="Contoh: Mohon segera diselesaikan sebelum akhir bulan..."></textarea>
+                </div>
+            `,
+            icon: "question",
+            showCancelButton: true,
+            confirmButtonText: `<i class="fas fa-bell me-1"></i> Kirim (${recipients.length})`,
+            cancelButtonText: "Batal",
+            confirmButtonColor: "#0f766e",
+            reverseButtons: true,
+            preConfirm: () => {
+                const el = document.getElementById("nudge-custom-msg");
+                return el ? el.value : "";
+            },
+        });
+
+        if (!result.isConfirmed) return;
+
+        try {
+            setSendingNudge(true);
+            const res = await useAxios.post(`teacher/course/${courseId}/send-nudge/`, {
+                user_ids: recipients.map((r) => r.user_id),
+                custom_message: result.value || "",
+            });
+            Toast().fire({
+                icon: "success",
+                title: "Pengingat Terkirim",
+                text: res.data?.message || "Notifikasi pengingat berhasil dikirim.",
+            });
+        } catch (err) {
+            console.error("Error sending nudge:", err);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal mengirim pengingat",
+                text: err.response?.data?.error || "Terjadi kesalahan saat mengirim pengingat.",
+            });
+        } finally {
+            setSendingNudge(false);
+        }
+    };
 
     // Export to Excel (.xlsx) function via backend endpoint
     const exportExcel = async () => {
@@ -298,9 +520,20 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                 timer: 2000
             });
 
-            const response = await useAxios.get(`teacher/course/${courseId}/export-recap/`, {
-                responseType: 'blob'
-            });
+            const params = new URLSearchParams();
+            if (participantTypeFilter !== "ALL") params.set("user_type", participantTypeFilter);
+            if (progressStatusFilter !== "ALL") params.set("progress_status", progressStatusFilter);
+            if (participantTypeFilter === "INTERNAL") {
+                params.set("group_by", internalGroupBy);
+                if (selectedGroupValue !== null) params.set("group_value", selectedGroupValue);
+            }
+            if (searchQuery.trim()) params.set("search", searchQuery.trim());
+
+            const queryStr = params.toString();
+            const response = await useAxios.get(
+                `teacher/course/${courseId}/export-recap/${queryStr ? `?${queryStr}` : ""}`,
+                { responseType: 'blob' }
+            );
 
             let filename = `Rekapitulasi_Pelatihan_${courseTitle ? courseTitle.replace(/[^a-zA-Z0-9]/g, "_") : "Kursus"}.xlsx`;
             const contentDisposition = response.headers?.['content-disposition'];
@@ -341,18 +574,24 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
         }
     };
 
-    // Export to CSV function
+    // Export to CSV function (follows active filters)
     const exportCSV = () => {
-        if (!leaderboardData?.leaderboard || leaderboardData.leaderboard.length === 0) {
-            Toast().fire({ icon: "warning", title: "Tidak ada data untuk diekspor" });
+        if (!processedList || processedList.length === 0) {
+            Toast().fire({ icon: "warning", title: "Tidak ada data sesuai filter untuk diekspor" });
             return;
         }
 
         const headers = [
+            "No",
             "Peringkat",
             "NIP",
             "Nama Peserta",
-            "Unit Kerja",
+            "Tipe Peserta",
+            "Pangkat / Golongan",
+            "Unit Langsung",
+            "Unit Organisasi",
+            "Jabatan",
+            "Jenjang Jabatan",
             "Total Kursus XP",
             "Pre-Test Score (%)",
             "Post-Test Score (%)",
@@ -362,20 +601,35 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
             "Rata-rata Kuis (%)",
             "Kuis Lulus",
             "Gamifikasi XP",
+            "Progres (%)",
             "Durasi Ketuntasan",
-            "Status Kelulusan",
+            "Status Ketuntasan",
             "Status Integritas",
             "No. Sertifikat"
         ];
 
-        const rows = leaderboardData.leaderboard.map((s, idx) => {
+        const rows = processedList.map((s, idx) => {
             const isSuspicious = s.completion_stats.duration_seconds && s.completion_stats.duration_seconds < 180;
             const emp = s.employee_info || {};
+            const pStatus = getParticipantProgressStatus(s);
+            const pStatusLabel = pStatus === "completed"
+                ? "Selesai (Sertifikat)"
+                : pStatus === "in_progress"
+                ? "Sedang Progress"
+                : pStatus === "not_started"
+                ? "Terdaftar, Belum Mulai"
+                : "Belum Mendaftar";
             return [
                 idx + 1,
+                s.rank || idx + 1,
                 `"${emp.nip || "-"}"`,
                 `"${s.full_name}"`,
-                `"${emp.unit_kerja || "-"}"`,
+                `"${emp.user_type_label || "-"}"`,
+                `"${emp.pangkat_golongan || emp.golongan || "-"}"`,
+                `"${emp.unit_langsung || emp.unit_kerja || "-"}"`,
+                `"${emp.unit_organisasi || "-"}"`,
+                `"${emp.jabatan || "-"}"`,
+                `"${emp.jenjang_jabatan || "-"}"`,
                 s.total_points,
                 s.learning_stats.pre_score !== null ? s.learning_stats.pre_score : "-",
                 s.learning_stats.post_score !== null ? s.learning_stats.post_score : "-",
@@ -385,8 +639,9 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                 s.quiz_stats.avg_score,
                 `"${s.quiz_stats.passed_quizzes}/${s.quiz_stats.total_quizzes}"`,
                 s.gamification_stats.points,
+                `${Math.round(s.completion_stats?.completion_percentage ?? 0)}%`,
                 `"${s.completion_stats.duration_human}"`,
-                s.completion_stats.is_completed ? "Tuntas" : "Sedang Belajar",
+                `"${pStatusLabel}"`,
                 isSuspicious ? "Perlu Verifikasi" : "Valid",
                 `"${s.integrity_check?.certificate_id || "-"}"`
             ];
@@ -822,6 +1077,142 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                 </div>
             ) : (
                 <div className="icl-table-card">
+                    {/* Filter Tipe Peserta, Status Progres & Pencarian (Compact Dropdown Row) */}
+                    <div className="icl-monitoring-toolbar">
+                        <div className="icl-toolbar-row">
+                            <div className="icl-select-field">
+                                <label htmlFor="icl-filter-user-type" className="icl-select-label">
+                                    <i className="fas fa-user-tag me-1 text-teal"></i>Tipe Peserta
+                                </label>
+                                <select
+                                    id="icl-filter-user-type"
+                                    className="form-select form-select-sm icl-select-control"
+                                    value={participantTypeFilter}
+                                    onChange={(e) => {
+                                        setParticipantTypeFilter(e.target.value);
+                                        setSelectedGroupValue(null);
+                                    }}
+                                >
+                                    <option value="ALL">Semua Terdaftar ({participantTypeCounts.ALL})</option>
+                                    <option value="INTERNAL">Internal DPD RI — Seluruh Pegawai ({participantTypeCounts.INTERNAL})</option>
+                                    <option value="ASN">ASN Luar ({participantTypeCounts.ASN})</option>
+                                    <option value="UMUM">Umum ({participantTypeCounts.UMUM})</option>
+                                </select>
+                            </div>
+
+                            <div className="icl-select-field">
+                                <label htmlFor="icl-filter-progress-status" className="icl-select-label">
+                                    <i className="fas fa-tasks me-1 text-teal"></i>Status Progres
+                                </label>
+                                <select
+                                    id="icl-filter-progress-status"
+                                    className="form-select form-select-sm icl-select-control"
+                                    value={progressStatusFilter}
+                                    onChange={(e) => setProgressStatusFilter(e.target.value)}
+                                >
+                                    <option value="ALL">Semua Status ({progressStatusCounts.ALL})</option>
+                                    <option value="completed">Sudah Menyelesaikan — Sertifikat ({progressStatusCounts.completed})</option>
+                                    <option value="in_progress">Sedang Progress ({progressStatusCounts.in_progress})</option>
+                                    <option value="not_started">Terdaftar, Belum Mulai ({progressStatusCounts.not_started})</option>
+                                    <option value="not_enrolled">Belum Mendaftar ({progressStatusCounts.not_enrolled})</option>
+                                </select>
+                            </div>
+
+                            <div className="icl-select-field icl-search-field">
+                                <label htmlFor="icl-filter-search" className="icl-select-label">
+                                    <i className="fas fa-search me-1 text-teal"></i>Cari Peserta
+                                </label>
+                                <div className="icl-search-box">
+                                    <i className="fas fa-search icl-search-icon"></i>
+                                    <input
+                                        id="icl-filter-search"
+                                        type="text"
+                                        className="form-control form-control-sm icl-search-input"
+                                        placeholder="Nama, NIP, unit, atau jabatan..."
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                    />
+                                    {searchQuery && (
+                                        <button
+                                            type="button"
+                                            className="icl-search-clear"
+                                            onClick={() => setSearchQuery("")}
+                                            title="Hapus pencarian"
+                                        >
+                                            <i className="fas fa-times"></i>
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Dashboard Monitoring & Evaluasi Khusus Tipe Peserta Internal DPD RI */}
+                    {participantTypeFilter === "INTERNAL" && (
+                        <InternalDpdMonitoringPanel
+                            students={leaderboardData?.leaderboard || []}
+                            internalGroupBy={internalGroupBy}
+                            onChangeGroupBy={setInternalGroupBy}
+                            selectedGroupValue={selectedGroupValue}
+                            onSelectGroupValue={setSelectedGroupValue}
+                            progressStatusFilter={progressStatusFilter}
+                            onChangeProgressStatusFilter={setProgressStatusFilter}
+                        />
+                    )}
+
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-2 pb-2 border-bottom bg-light-subtle">
+                        <div className="small text-muted">
+                            Menampilkan <strong className="text-dark">{processedList.length}</strong> dari{" "}
+                            <strong>{leaderboardData?.leaderboard?.length || 0}</strong> peserta terdaftar
+                            {selectedGroupValue ? (
+                                <span className="ms-1">
+                                    • Kelompok: <strong className="text-teal">{selectedGroupValue}</strong>
+                                </span>
+                            ) : null}
+                        </div>
+                        <div className="d-flex flex-wrap align-items-center gap-2">
+                            {processedList.some((s) => getParticipantProgressStatus(s) !== "completed") && (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-warning text-dark fw-semibold"
+                                        style={{ fontSize: "0.75rem" }}
+                                        onClick={handleSendNudge}
+                                        disabled={sendingNudge}
+                                        title="Kirim notifikasi pengingat ke peserta belum tuntas pada filter aktif (cooldown 24 jam)"
+                                    >
+                                        <i className={`fas ${sendingNudge ? "fa-spinner fa-spin" : "fa-bell"} me-1`}></i>
+                                        {sendingNudge ? "Mengirim..." : `Kirim Pengingat (${processedList.filter((s) => getParticipantProgressStatus(s) !== "completed").length})`}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-success fw-semibold"
+                                        style={{ fontSize: "0.75rem" }}
+                                        onClick={handleCopyWhatsAppList}
+                                        title="Salin pesan & daftar pegawai belum tuntas untuk ditempel ke WhatsApp Group / koordinator"
+                                    >
+                                        <i className="fab fa-whatsapp me-1"></i>Salin Pesan WA
+                                    </button>
+                                </>
+                            )}
+                            {(participantTypeFilter !== "ALL" || progressStatusFilter !== "ALL" || selectedGroupValue !== null || searchQuery.trim() !== "") && (
+                                <button
+                                    type="button"
+                                    className="btn btn-xs btn-outline-secondary"
+                                    style={{ fontSize: "0.75rem" }}
+                                    onClick={() => {
+                                        setParticipantTypeFilter("ALL");
+                                        setProgressStatusFilter("ALL");
+                                        setSelectedGroupValue(null);
+                                        setSearchQuery("");
+                                    }}
+                                >
+                                    <i className="fas fa-rotate-left me-1"></i>Reset Semua Filter
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
                     <div className="table-responsive">
                         <table className="table align-middle">
                             <thead>
@@ -837,15 +1228,19 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                 </tr>
                             </thead>
                             <tbody>
-                                {processedList.length === 0 ? (
+                                {paginatedList.length === 0 ? (
                                     <tr>
                                         <td colSpan="8" className="text-center py-4 text-muted">
-                                            Belum ada peserta yang terdaftar pada kursus ini.
+                                            {(leaderboardData?.leaderboard?.length || 0) === 0
+                                                ? "Belum ada peserta yang terdaftar pada kursus ini."
+                                                : "Tidak ada peserta yang sesuai dengan filter yang dipilih."}
                                         </td>
                                     </tr>
                                 ) : (
-                                    processedList.map((student, idx) => {
-                                        const rankNum = idx + 1;
+                                    paginatedList.map((student, idx) => {
+                                        const rankNum = pageSize === "ALL"
+                                            ? idx + 1
+                                            : (safeCurrentPage - 1) * Number(pageSize) + idx + 1;
                                         const isSuspicious = student.completion_stats.duration_seconds && student.completion_stats.duration_seconds < 180;
 
                                         return (
@@ -855,24 +1250,44 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                                 </td>
                                                 <td>
                                                     <div className="icl-student-cell">
-                                                        <img
-                                                            src={student.avatar ? getMediaUrl(student.avatar) : DEFAULT_IMAGE_URL}
-                                                            alt={student.full_name}
-                                                            className="icl-student-avatar"
-                                                            onError={(e) => { e.target.src = DEFAULT_IMAGE_URL; }}
-                                                            {...getAvatarPreviewProps({
-                                                                imageUrl: student.avatar ? getMediaUrl(student.avatar) : null,
-                                                                name: student.full_name,
-                                                                role: student.global_stats?.level_name || "Peserta",
-                                                            })}
+                                                        <UserAvatar
+                                                            src={student.avatar ? getMediaUrl(student.avatar) : null}
+                                                            name={student.full_name}
+                                                            userId={student.user_id}
+                                                            role={student.global_stats?.level_name || "Peserta"}
+                                                            userType={student.employee_info?.user_type || ""}
+                                                            organization={student.employee_info?.unit_langsung !== "-" ? student.employee_info?.unit_langsung : ""}
+                                                            position={student.employee_info?.jabatan !== "-" ? student.employee_info?.jabatan : ""}
+                                                            size={34}
+                                                            className="flex-shrink-0"
                                                         />
                                                         <div>
-                                                            <div className="fw-bold text-slate-800">
-                                                                {student.full_name}
+                                                            <div className="fw-bold text-slate-800 d-flex align-items-center flex-wrap gap-1">
+                                                                <span>{student.full_name}</span>
+                                                                <span className={`badge icl-type-badge icl-type-${(student.employee_info?.user_type || "UMUM").toLowerCase()}`}>
+                                                                    {student.employee_info?.user_type === "INTERNAL"
+                                                                        ? "Internal DPD RI"
+                                                                        : student.employee_info?.user_type === "ASN"
+                                                                        ? "ASN Luar"
+                                                                        : "Umum"}
+                                                                </span>
                                                             </div>
-                                                            <small className="text-muted">
-                                                                @{student.username} • {student.global_stats.level_name}
+                                                            <small className="text-muted d-block">
+                                                                @{student.username}
+                                                                {student.employee_info?.nip && student.employee_info.nip !== "-" ? ` • NIP ${student.employee_info.nip}` : ""}
+                                                                {student.employee_info?.pangkat_golongan && student.employee_info.pangkat_golongan !== "-" ? ` • ${student.employee_info.pangkat_golongan}` : ""}
                                                             </small>
+                                                            {(student.employee_info?.unit_langsung && student.employee_info.unit_langsung !== "-") ||
+                                                             (student.employee_info?.jabatan && student.employee_info.jabatan !== "-") ? (
+                                                                <small className="text-muted d-block" style={{ fontSize: "11px" }}>
+                                                                    {[
+                                                                        student.employee_info?.jabatan !== "-" ? student.employee_info.jabatan : null,
+                                                                        student.employee_info?.unit_langsung !== "-" ? student.employee_info.unit_langsung : null,
+                                                                    ]
+                                                                        .filter(Boolean)
+                                                                        .join(" — ")}
+                                                                </small>
+                                                            ) : null}
                                                         </div>
                                                     </div>
                                                 </td>
@@ -934,31 +1349,93 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                                     </small>
                                                 </td>
                                                 <td className="text-center">
-                                                    {student.completion_stats.is_completed ? (
-                                                        <div>
-                                                            <span className="badge bg-success text-white">
-                                                                <i className="fas fa-check-circle me-1"></i> Tuntas
-                                                            </span>
-                                                            <div className="small text-muted mt-0">
-                                                                {student.completion_stats.duration_human}
+                                                    {(() => {
+                                                        const pStatus = getParticipantProgressStatus(student);
+                                                        const pct = Math.round(student.completion_stats?.completion_percentage ?? 0);
+                                                        if (pStatus === "completed") {
+                                                            return (
+                                                                <div>
+                                                                    <span className="badge bg-success text-white">
+                                                                        <i className="fas fa-award me-1"></i> Selesai (Sertifikat)
+                                                                    </span>
+                                                                    <div className="small text-muted mt-0">
+                                                                        {student.completion_stats.duration_human}
+                                                                    </div>
+                                                                    <span className="badge bg-light text-slate-700 border small mt-1">
+                                                                        {student.completion_stats.points} XP (Pace)
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        }
+                                                        if (pStatus === "in_progress") {
+                                                            return (
+                                                                <div>
+                                                                    <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                                                        <i className="fas fa-spinner me-1"></i> Sedang Progress ({pct}%)
+                                                                    </span>
+                                                                    <div className="progress mt-1 mx-auto" style={{ height: "5px", maxWidth: "110px" }}>
+                                                                        <div
+                                                                            className="progress-bar bg-warning"
+                                                                            style={{ width: `${Math.min(100, Math.max(4, pct))}%` }}
+                                                                        ></div>
+                                                                    </div>
+                                                                    <div className="d-flex align-items-center justify-content-center gap-2 mt-1">
+                                                                        <span className="small text-muted">{student.completion_stats.points} XP</span>
+                                                                        <a
+                                                                            href={buildWhatsAppSingleUrl(student, courseTitle || leaderboardData?.course?.title)}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                            title="Kirim pengingat via WhatsApp"
+                                                                        >
+                                                                            <i className="fab fa-whatsapp"></i>
+                                                                        </a>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        }
+                                                        if (pStatus === "not_enrolled") {
+                                                            return (
+                                                                <div className="d-flex flex-column align-items-center gap-1">
+                                                                    <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle">
+                                                                        <i className="fas fa-user-plus me-1"></i> Belum Mendaftar
+                                                                    </span>
+                                                                    <a
+                                                                        href={buildWhatsAppSingleUrl(student, courseTitle || leaderboardData?.course?.title)}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                        title="Kirim pengingat via WhatsApp"
+                                                                    >
+                                                                        <i className="fab fa-whatsapp me-1"></i>Hubungi WA
+                                                                    </a>
+                                                                </div>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <div className="d-flex flex-column align-items-center gap-1">
+                                                                <span className="badge border" style={{ backgroundColor: "#fff7ed", color: "#ea580c", borderColor: "#fed7aa" }}>
+                                                                    <i className="fas fa-hourglass-start me-1"></i> Terdaftar, Belum Mulai (0%)
+                                                                </span>
+                                                                <a
+                                                                    href={buildWhatsAppSingleUrl(student, courseTitle || leaderboardData?.course?.title)}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="badge bg-success-subtle text-success border border-success-subtle text-decoration-none"
+                                                                    title="Kirim pengingat via WhatsApp"
+                                                                >
+                                                                    <i className="fab fa-whatsapp me-1"></i>Hubungi WA
+                                                                </a>
                                                             </div>
-                                                            <span className="badge bg-light text-slate-700 border small mt-1">
-                                                                {student.completion_stats.points} XP (Pace)
-                                                            </span>
-                                                        </div>
-                                                    ) : (
-                                                        <div>
-                                                            <span className="badge bg-light text-secondary border">
-                                                                Sedang Belajar
-                                                            </span>
-                                                            <div className="small text-muted mt-1">
-                                                                {student.completion_stats.points} XP
-                                                            </div>
-                                                        </div>
-                                                    )}
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="text-center">
-                                                    {student.integrity_check?.status === "pending_review" ? (
+                                                    {student.completion_stats?.is_enrolled === false ? (
+                                                        <span className="badge bg-light text-muted border" style={{ fontSize: "11px" }}>
+                                                            Belum Terdaftar
+                                                        </span>
+                                                    ) : student.integrity_check?.status === "pending_review" ? (
                                                         <div className="d-flex flex-column align-items-center gap-1">
                                                             <span
                                                                 className="integrity-badge-warning"
@@ -1061,6 +1538,75 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                             </tbody>
                         </table>
                     </div>
+
+                    {/* Pagination Bar */}
+                    {processedList.length > 0 && (
+                        <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 border-top bg-light">
+                            <div className="d-flex align-items-center gap-2 small text-muted">
+                                <span>Baris per halaman:</span>
+                                <select
+                                    className="form-select form-select-sm"
+                                    style={{ width: "auto", fontSize: "0.78rem" }}
+                                    value={pageSize}
+                                    onChange={(e) => setPageSize(e.target.value)}
+                                >
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                    <option value="ALL">Semua ({processedList.length})</option>
+                                </select>
+                                <span>
+                                    {pageSize === "ALL"
+                                        ? `Menampilkan semua ${processedList.length} peserta`
+                                        : `Halaman ${safeCurrentPage} dari ${totalPages} (${processedList.length} peserta)`}
+                                </span>
+                            </div>
+
+                            {pageSize !== "ALL" && totalPages > 1 && (
+                                <div className="d-flex align-items-center gap-1">
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        disabled={safeCurrentPage <= 1}
+                                        onClick={() => setCurrentPage(1)}
+                                        title="Halaman Pertama"
+                                    >
+                                        <i className="fas fa-angles-left"></i>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        disabled={safeCurrentPage <= 1}
+                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                        title="Sebelumnya"
+                                    >
+                                        <i className="fas fa-angle-left"></i>
+                                    </button>
+                                    <span className="px-2 small fw-semibold text-dark">
+                                        {safeCurrentPage} / {totalPages}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        disabled={safeCurrentPage >= totalPages}
+                                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                        title="Berikutnya"
+                                    >
+                                        <i className="fas fa-angle-right"></i>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        disabled={safeCurrentPage >= totalPages}
+                                        onClick={() => setCurrentPage(totalPages)}
+                                        title="Halaman Terakhir"
+                                    >
+                                        <i className="fas fa-angles-right"></i>
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1208,6 +1754,54 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                     </div>
                                 </div>
 
+                                {/* Ringkasan Filter & Rekap Internal DPD RI (jika aktif) */}
+                                {(participantTypeFilter !== "ALL" || progressStatusFilter !== "ALL" || selectedGroupValue !== null || searchQuery.trim() !== "") && (
+                                    <div style={{ fontSize: "0.75rem", color: "#334155", background: "#f0fdfa", border: "1px solid #ccfbf1", borderRadius: "6px", padding: "0.45rem 0.7rem", marginBottom: "0.75rem" }}>
+                                        <strong>Cakupan Laporan (Filter Aktif):</strong>{" "}
+                                        Tipe Peserta: <strong>{participantTypeFilter === "ALL" ? "Semua Terdaftar" : participantTypeFilter}</strong>
+                                        {" | "}Status Progres: <strong>{progressStatusFilter === "ALL" ? "Semua Status" : progressStatusFilter}</strong>
+                                        {selectedGroupValue ? ` | Kelompok: ${selectedGroupValue}` : ""}
+                                        {searchQuery.trim() ? ` | Pencarian: "${searchQuery.trim()}"` : ""}
+                                        {` — Menampilkan ${processedList.length} data`}
+                                    </div>
+                                )}
+
+                                {participantTypeFilter === "INTERNAL" && internalMonitoringStats.groups.length > 0 && (
+                                    <div style={{ marginBottom: "0.9rem" }}>
+                                        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#0f766e", marginBottom: "0.35rem" }}>
+                                            Rekapitulasi Internal Setjen DPD RI ({INTERNAL_GROUP_OPTIONS.find((o) => o.key === internalGroupBy)?.label || "Kelompok"}) — Total {internalMonitoringStats.total} Pegawai
+                                        </div>
+                                        <table className="doc-table" style={{ marginBottom: "0.75rem" }}>
+                                            <thead>
+                                                <tr>
+                                                    <th style={{ width: "32px" }}>No</th>
+                                                    <th>Kelompok</th>
+                                                    <th style={{ width: "85px" }}>Total Pegawai</th>
+                                                    <th style={{ width: "95px" }}>Sertifikat</th>
+                                                    <th style={{ width: "80px" }}>Progress</th>
+                                                    <th style={{ width: "105px" }}>Terdaftar Belum Mulai</th>
+                                                    <th style={{ width: "95px" }}>Belum Daftar</th>
+                                                    <th style={{ width: "95px" }}>Rasio Selesai</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {internalMonitoringStats.groups.map((g, gIdx) => (
+                                                    <tr key={g.name}>
+                                                        <td style={{ textAlign: "center" }}>{gIdx + 1}</td>
+                                                        <td style={{ fontWeight: 600 }}>{g.name}</td>
+                                                        <td style={{ textAlign: "center" }}>{g.total}</td>
+                                                        <td style={{ textAlign: "center", fontWeight: 700, color: "#059669" }}>{g.completed}</td>
+                                                        <td style={{ textAlign: "center" }}>{g.inProgress}</td>
+                                                        <td style={{ textAlign: "center" }}>{g.notStarted}</td>
+                                                        <td style={{ textAlign: "center" }}>{g.notEnrolled}</td>
+                                                        <td style={{ textAlign: "center", fontWeight: 700 }}>{g.completed} / {g.total} ({g.completionRate}%)</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+
                                 {/* Tabel Rekapitulasi Lengkap */}
                                 <table className="doc-table">
                                     <thead>
@@ -1217,7 +1811,7 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                             <th style={{ width: "115px" }}>NIP</th>
                                             <th>Nama Lengkap Pegawai</th>
                                             <th>Unit Kerja</th>
-                                            <th style={{ width: "65px" }}>Status</th>
+                                            <th style={{ width: "90px" }}>Status</th>
                                             <th style={{ width: "48px" }}>Pre</th>
                                             <th style={{ width: "48px" }}>Post</th>
                                             <th style={{ width: "52px" }}>Gain</th>
@@ -1229,29 +1823,43 @@ function InstructorCourseLeaderboard({ courseId, courseTitle }) {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {leaderboardData?.leaderboard && leaderboardData.leaderboard.length > 0 ? (
-                                            leaderboardData.leaderboard.map((s, idx) => {
+                                        {processedList.length > 0 ? (
+                                            processedList.map((s, idx) => {
                                                 const emp = s.employee_info || {};
                                                 const ls = s.learning_stats || {};
                                                 const cs = s.completion_stats || {};
                                                 const isSuspicious = cs.duration_seconds && cs.duration_seconds < 180;
                                                 const integ = s.integrity_check || {};
-                                                const integText = integ.is_manual_approved ? "Disahkan" : isSuspicious ? "Investigasi" : "Valid";
+                                                const integText = cs.is_enrolled === false
+                                                    ? "Belum Daftar"
+                                                    : integ.is_manual_approved
+                                                    ? "Disahkan"
+                                                    : isSuspicious
+                                                    ? "Investigasi"
+                                                    : "Valid";
+                                                const pStatus = getParticipantProgressStatus(s);
+                                                const pStatusLabel = pStatus === "completed"
+                                                    ? "Sertifikat"
+                                                    : pStatus === "in_progress"
+                                                    ? "Progress"
+                                                    : pStatus === "not_started"
+                                                    ? "Belum Mulai"
+                                                    : "Belum Daftar";
 
                                                 return (
                                                     <tr key={s.user_id || idx}>
                                                         <td style={{ textAlign: "center" }}>{idx + 1}</td>
                                                         <td style={{ textAlign: "center", fontWeight: 700 }}>
-                                                            {idx === 0 ? "🥇 #1" : idx === 1 ? "🥈 #2" : idx === 2 ? "🥉 #3" : `#${idx + 1}`}
+                                                            {s.rank ? (s.rank === 1 ? "🥇 #1" : s.rank === 2 ? "🥈 #2" : s.rank === 3 ? "🥉 #3" : `#${s.rank}`) : "-"}
                                                         </td>
                                                         <td style={{ textAlign: "center", fontFamily: "Consolas, monospace", fontSize: "0.72rem" }}>
                                                             {emp.nip || "-"}
                                                         </td>
                                                         <td style={{ fontWeight: 600 }}>{s.full_name}</td>
-                                                        <td style={{ fontSize: "0.73rem" }}>{emp.unit_kerja || "-"}</td>
+                                                        <td style={{ fontSize: "0.73rem" }}>{emp.unit_langsung || emp.unit_kerja || "-"}</td>
                                                         <td style={{ textAlign: "center" }}>
-                                                            <span className={`doc-status-badge ${cs.is_completed ? "status-done" : "status-active"}`}>
-                                                                {cs.is_completed ? "Tuntas" : "Belajar"}
+                                                            <span className={`doc-status-badge ${pStatus === "completed" ? "status-done" : "status-active"}`}>
+                                                                {pStatusLabel}
                                                             </span>
                                                         </td>
                                                         <td style={{ textAlign: "center" }}>{ls.pre_score !== null ? ls.pre_score : "-"}</td>

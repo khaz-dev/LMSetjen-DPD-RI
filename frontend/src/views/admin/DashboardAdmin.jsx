@@ -1,5 +1,5 @@
 import React, { useState, useEffect, lazy, Suspense, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import AdminHeader from "../partials/AdminHeader";
 import Footer from "../partials/Footer";
 import apiInstance from "../../utils/axios";
@@ -15,6 +15,7 @@ import RecommendationMetricsWidget from "../../components/Analytics/Recommendati
 import SearchQualityWidget from "../../components/Analytics/SearchQualityWidget";
 import QueryTaxonomyWidget from "../../components/Analytics/QueryTaxonomyWidget";
 import VisitorTrafficWidget from "../../components/Analytics/VisitorTrafficWidget";
+import MantaAIAnalyticsTab from "./AdminReportsTabs/MantaAIAnalyticsTab";
 
 // Lazy load Chart.js components
 const Line = lazy(() => import("react-chartjs-2").then(m => ({ default: m.Line })));
@@ -50,8 +51,19 @@ ChartJS.register(
     Filler
 );
 
+const VALID_DASHBOARD_TABS = ["overview", "analytics", "activity", "ai-quality"];
+const VALID_AI_SUBTABS = [
+    "content-gaps",
+    "at-risk",
+    "recommendations",
+    "search-quality",
+    "query-taxonomy",
+    "manta-ai",
+];
+
 function DashboardAdmin() {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { version: liveAppVersion } = useSystemVersion();
     const activeVersion = liveAppVersion || APP_VERSION;
 
@@ -61,9 +73,49 @@ function DashboardAdmin() {
     const [atRiskSummary, setAtRiskSummary] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    const [activeTab, setActiveTab] = useState("overview");
-    const [aiSubTab, setAiSubTab] = useState("content-gaps");
+    const [activeTab, setActiveTab] = useState(() => {
+        const t = searchParams.get("tab");
+        return VALID_DASHBOARD_TABS.includes(t) ? t : "overview";
+    });
+    const [aiSubTab, setAiSubTab] = useState(() => {
+        const s = searchParams.get("subtab");
+        return VALID_AI_SUBTABS.includes(s) ? s : "content-gaps";
+    });
     const [lastSyncTime, setLastSyncTime] = useState("");
+
+    useEffect(() => {
+        const rawTab = searchParams.get("tab");
+        if (rawTab === "system" || rawTab === "server-health" || rawTab === "health") {
+            navigate("/admin/system/?tab=health", { replace: true });
+            return;
+        }
+        const resolvedTab = VALID_DASHBOARD_TABS.includes(rawTab) ? rawTab : "overview";
+        setActiveTab((prev) => (prev !== resolvedTab ? resolvedTab : prev));
+
+        const rawSubTab = searchParams.get("subtab");
+        if (resolvedTab === "ai-quality") {
+            const resolvedSubTab = VALID_AI_SUBTABS.includes(rawSubTab) ? rawSubTab : "content-gaps";
+            setAiSubTab((prev) => (prev !== resolvedSubTab ? resolvedSubTab : prev));
+        }
+
+        if (!rawTab) {
+            setSearchParams({ tab: resolvedTab }, { replace: true });
+        }
+    }, [searchParams, setSearchParams, navigate]);
+
+    const handleTabChange = useCallback((nextTab) => {
+        setActiveTab(nextTab);
+        if (nextTab === "ai-quality") {
+            setSearchParams({ tab: nextTab, subtab: aiSubTab }, { replace: true });
+        } else {
+            setSearchParams({ tab: nextTab }, { replace: true });
+        }
+    }, [aiSubTab, setSearchParams]);
+
+    const handleAiSubTabChange = useCallback((nextSubTab) => {
+        setAiSubTab(nextSubTab);
+        setSearchParams({ tab: "ai-quality", subtab: nextSubTab }, { replace: true });
+    }, [setSearchParams]);
 
     const userData = UserData();
     const isAdmin = userData?.role === "admin";
@@ -742,7 +794,7 @@ function DashboardAdmin() {
                         <div className="admin-tabs-list">
                             <button 
                                 className={`admin-tab-btn ${activeTab === "overview" ? "active" : ""}`}
-                                onClick={() => setActiveTab("overview")}
+                                onClick={() => handleTabChange("overview")}
                             >
                                 <i className="fas fa-th-large me-1"></i>
                                 <span>Ringkasan Eksekutif</span>
@@ -750,23 +802,15 @@ function DashboardAdmin() {
 
                             <button 
                                 className={`admin-tab-btn ${activeTab === "analytics" ? "active" : ""}`}
-                                onClick={() => setActiveTab("analytics")}
+                                onClick={() => handleTabChange("analytics")}
                             >
                                 <i className="fas fa-chart-line me-1"></i>
                                 <span>Analitik & Tren</span>
                             </button>
 
                             <button 
-                                className={`admin-tab-btn ${activeTab === "system" ? "active" : ""}`}
-                                onClick={() => setActiveTab("system")}
-                            >
-                                <i className="fas fa-server me-1"></i>
-                                <span>Kesehatan Server & DB</span>
-                            </button>
-
-                            <button 
                                 className={`admin-tab-btn ${activeTab === "activity" ? "active" : ""}`}
-                                onClick={() => setActiveTab("activity")}
+                                onClick={() => handleTabChange("activity")}
                             >
                                 <i className="fas fa-stream me-1"></i>
                                 <span>Log Aktivitas</span>
@@ -774,7 +818,7 @@ function DashboardAdmin() {
 
                             <button 
                                 className={`admin-tab-btn ${activeTab === "ai-quality" ? "active" : ""}`}
-                                onClick={() => setActiveTab("ai-quality")}
+                                onClick={() => handleTabChange("ai-quality")}
                             >
                                 <i className="fas fa-brain me-1"></i>
                                 <span>AI & Kualitas Pembelajaran</span>
@@ -1195,7 +1239,11 @@ function DashboardAdmin() {
                                                                     <strong>{rev.student}</strong> memberi {rev.rating}★
                                                                 </div>
                                                                 <div className="stream-desc text-truncate" title={rev.course}>
-                                                                    "{rev.course}"
+                                                                    {rev.is_platform_review ? (
+                                                                        <span className="text-teal fw-semibold">Ulasan Sistem LMSetjen DPD RI</span>
+                                                                    ) : (
+                                                                        `"${rev.course}"`
+                                                                    )}
                                                                 </div>
                                                                 <span className="stream-time">
                                                                     {new Date(rev.date).toLocaleDateString("id-ID", {
@@ -1386,101 +1434,6 @@ function DashboardAdmin() {
                             </div>
                         )}
 
-                        {/* 3. SYSTEM HEALTH TAB */}
-                        {activeTab === "system" && systemHealth && (
-                            <div className="tab-pane-content">
-                                {/* Banner Info */}
-                                <div className="admin-status-banner mb-3 d-flex flex-wrap align-items-center justify-content-between p-3 rounded-3">
-                                    <div className="d-flex align-items-center gap-3">
-                                        <div className="status-banner-icon bg-success text-white rounded-circle p-2">
-                                            <i className="fas fa-heartbeat"></i>
-                                        </div>
-                                        <div>
-                                            <h6 className="fw-bold mb-0 text-success">
-                                                Status Seluruh Layanan: Beroperasi Optimal
-                                            </h6>
-                                            <small className="text-muted">
-                                                Koneksi Database PostgreSQL & Layanan API Backend Aktif dan Responsif
-                                            </small>
-                                        </div>
-                                    </div>
-                                    <div className="d-flex align-items-center gap-2 mt-2 mt-sm-0">
-                                        <span className="badge bg-primary px-3 py-2">
-                                            LMS v{activeVersion}
-                                        </span>
-                                        {systemHealth.server_information?.app_version && systemHealth.server_information.app_version !== activeVersion && (
-                                            <span className="badge bg-warning text-dark px-3 py-2">
-                                                Backend: v{systemHealth.server_information.app_version}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-
-                                <div className="row g-3">
-                                    {/* Database & Operational Metrics */}
-                                    <div className="col-lg-8">
-                                        <div className="admin-card h-100">
-                                            <div className="admin-card-header d-flex justify-content-between align-items-center">
-                                                <h6 className="admin-card-title mb-0">
-                                                    <i className="fas fa-database text-primary me-2"></i>
-                                                    Statistik Database & Rekor Sistem
-                                                </h6>
-                                                <span className="badge bg-light text-dark border">Nilai Live dari Database</span>
-                                            </div>
-                                            <div className="admin-card-body p-3">
-                                                <div className="row g-2">
-                                                    {Object.entries(systemHealth.database_statistics || {}).map(([key, value]) => (
-                                                        <div key={key} className="col-sm-6 col-md-4">
-                                                            <div className="system-metric-tile">
-                                                                <span className="metric-tile-title">
-                                                                    {translateFieldName(key)}
-                                                                </span>
-                                                                <div className="metric-tile-value">
-                                                                    {typeof value === "number" ? value.toLocaleString("id-ID") : value}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Server Environment Information */}
-                                    <div className="col-lg-4">
-                                        <div className="admin-card h-100">
-                                            <div className="admin-card-header">
-                                                <h6 className="admin-card-title mb-0">
-                                                    <i className="fas fa-microchip text-indigo me-2"></i>
-                                                    Lingkungan Server
-                                                </h6>
-                                            </div>
-                                            <div className="admin-card-body p-0">
-                                                <div className="server-info-table">
-                                                    {Object.entries(systemHealth.server_information || {}).map(([key, value]) => (
-                                                        <div key={key} className="server-info-row">
-                                                            <span className="server-info-key">{translateFieldName(key)}</span>
-                                                            <span className="server-info-val">
-                                                                {typeof value === "boolean" ? (
-                                                                    value ? (
-                                                                        <span className="badge bg-warning-subtle text-warning">Aktif</span>
-                                                                    ) : (
-                                                                        <span className="badge bg-secondary-subtle text-secondary">Nonaktif</span>
-                                                                    )
-                                                                ) : (
-                                                                    String(value)
-                                                                )}
-                                                            </span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
                         {/* 4. ACTIVITY LOG TAB */}
                         {activeTab === "activity" && (
                             <div className="tab-pane-content">
@@ -1557,7 +1510,15 @@ function DashboardAdmin() {
                                                                         </span>
                                                                     </div>
                                                                     <div className="text-muted small">
-                                                                        Kursus: <strong>"{item.course}"</strong>
+                                                                        {item.is_platform_review ? (
+                                                                            <>
+                                                                                Platform: <span className="badge bg-teal-subtle text-teal border border-teal-subtle">Ulasan Sistem LMSetjen DPD RI</span>
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                Kursus: <strong>"{item.course}"</strong>
+                                                                            </>
+                                                                        )}
                                                                     </div>
                                                                 </div>
                                                                 <span className="activity-detailed-date text-muted small ms-2">
@@ -1670,7 +1631,7 @@ function DashboardAdmin() {
                                 <div className="ai-subtabs-nav mb-3">
                                     <button 
                                         className={`ai-subtab-pill ${aiSubTab === "content-gaps" ? "active" : ""}`}
-                                        onClick={() => setAiSubTab("content-gaps")}
+                                        onClick={() => handleAiSubTabChange("content-gaps")}
                                         title="Identifikasi materi kompetensi yang dicari ASN namun belum tersedia"
                                     >
                                         <i className="fas fa-search-minus"></i>
@@ -1679,7 +1640,7 @@ function DashboardAdmin() {
 
                                     <button 
                                         className={`ai-subtab-pill ${aiSubTab === "at-risk" ? "active" : ""}`}
-                                        onClick={() => setAiSubTab("at-risk")}
+                                        onClick={() => handleAiSubTabChange("at-risk")}
                                         title="Pantau pegawai/peserta yang berpotensi putus belajar untuk intervensi dini"
                                     >
                                         <i className="fas fa-user-shield"></i>
@@ -1693,7 +1654,7 @@ function DashboardAdmin() {
 
                                     <button 
                                         className={`ai-subtab-pill ${aiSubTab === "recommendations" ? "active" : ""}`}
-                                        onClick={() => setAiSubTab("recommendations")}
+                                        onClick={() => handleAiSubTabChange("recommendations")}
                                         title="Evaluasi efektivitas dan rasio klik rekomendasi kursus AI"
                                     >
                                         <i className="fas fa-thumbs-up"></i>
@@ -1702,7 +1663,7 @@ function DashboardAdmin() {
 
                                     <button 
                                         className={`ai-subtab-pill ${aiSubTab === "search-quality" ? "active" : ""}`}
-                                        onClick={() => setAiSubTab("search-quality")}
+                                        onClick={() => handleAiSubTabChange("search-quality")}
                                         title="Analisis presisi dan tingkat keberhasilan pencarian portal"
                                     >
                                         <i className="fas fa-search-dollar"></i>
@@ -1711,11 +1672,20 @@ function DashboardAdmin() {
 
                                     <button 
                                         className={`ai-subtab-pill ${aiSubTab === "query-taxonomy" ? "active" : ""}`}
-                                        onClick={() => setAiSubTab("query-taxonomy")}
+                                        onClick={() => handleAiSubTabChange("query-taxonomy")}
                                         title="Pemetaan kategori dan tren kebutuhan pembelajaran pegawai dari riwayat kueri"
                                     >
                                         <i className="fas fa-tags"></i>
                                         <span>Taksonomi Kueri</span>
+                                    </button>
+
+                                    <button 
+                                        className={`ai-subtab-pill ${aiSubTab === "manta-ai" ? "active" : ""}`}
+                                        onClick={() => handleAiSubTabChange("manta-ai")}
+                                        title="Pantau rasio kepuasan 👍/👎 Manta AI, status indeks RAG, dan pesan bernilai rendah"
+                                    >
+                                        <i className="fas fa-robot"></i>
+                                        <span>Kepuasan & RAG Manta AI</span>
                                     </button>
                                 </div>
 
@@ -1726,6 +1696,7 @@ function DashboardAdmin() {
                                     {aiSubTab === "recommendations" && <RecommendationMetricsWidget />}
                                     {aiSubTab === "search-quality" && <SearchQualityWidget />}
                                     {aiSubTab === "query-taxonomy" && <QueryTaxonomyWidget />}
+                                    {aiSubTab === "manta-ai" && <MantaAIAnalyticsTab />}
                                 </div>
                             </div>
                         )}

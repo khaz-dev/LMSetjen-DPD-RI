@@ -1252,3 +1252,104 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
     }
 }
 
+/* Horizontal 6-Menu Primary Navigation in AdminHeader */
+.admin-header .navbar-collapse {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.admin-header .navbar-nav {
+    flex-shrink: 0;
+    gap: 0.25rem;
+}
+
+.admin-header .quick-stat-item {
+    white-space: nowrap;
+}
+
+.admin-header .admin-horizontal-nav {
+    display: flex;
+    align-items: center;
+    list-style: none;
+    margin: 0 0.5rem 0 0.75rem;
+    padding: 0;
+    gap: 0.15rem;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+}
+
+.admin-header .admin-horizontal-nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.32rem 0.48rem;
+    border-radius: 7px;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 0.76rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-header .admin-horizontal-nav-link .nav-label-full {
+    display: none;
+}
+
+.admin-header .admin-horizontal-nav-link i {
+    font-size: 0.76rem;
+    opacity: 0.9;
+}
+
+.admin-header .admin-horizontal-nav-link:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.admin-header .admin-horizontal-nav-link.active {
+    background: rgba(243, 156, 18, 0.22);
+    color: #fbbf24;
+    border: 1px solid rgba(243, 156, 18, 0.45);
+    font-weight: 600;
+}
+
+@media (min-width: 1200px) and (max-width: 1359.98px) {
+    .admin-header .nav-item {
+        margin: 0 0.1rem;
+    }
+
+    .admin-header .admin-horizontal-nav {
+        margin: 0 0.25rem 0 0.5rem;
+        gap: 0.1rem;
+    }
+
+    .admin-header .admin-horizontal-nav-link {
+        padding: 0.3rem 0.42rem;
+        font-size: 0.74rem;
+        gap: 0.25rem;
+    }
+}
+
+@media (max-width: 1199.98px) {
+    .admin-header .admin-horizontal-nav {
+        flex-direction: column;
+        align-items: stretch;
+        margin: 0.75rem 0 0.5rem 0;
+        gap: 0.25rem;
+    }
+
+    .admin-header .admin-horizontal-nav-link {
+        padding: 0.5rem 0.75rem;
+        font-size: 0.85rem;
+    }
+
+    .admin-header .admin-horizontal-nav-link .nav-label-short {
+        display: none;
+    }
+
+    .admin-header .admin-horizontal-nav-link .nav-label-full {
+        display: inline;
+    }
+}
+
+
