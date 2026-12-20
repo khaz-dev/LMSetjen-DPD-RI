@@ -56,6 +56,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE=""
 VERBOSE="${VERBOSE:-false}"
 FORCE_RECALCULATE_RANKINGS="${FORCE_RECALCULATE_RANKINGS:-false}"
+SKIP_GIT_PULL="${SKIP_GIT_PULL:-false}"
 
 # Project configuration
 PROJECT_PATH="${SCRIPT_DIR}"
@@ -136,6 +137,7 @@ show_help() {
     echo "OPTIONS:"
     echo "  --mode <mode>             Deployment mode (required)"
     echo "  --recalculate-rankings    Force full ranking & points recalculation"
+    echo "  --skip-pull               Skip git fetch/pull (deploy current working tree)"
     echo "  --verbose                 Show detailed output"
     echo "  --help                    Show this help message"
     echo ""
@@ -465,6 +467,10 @@ parse_arguments() {
                 FORCE_RECALCULATE_RANKINGS="true"
                 shift
                 ;;
+            --skip-pull)
+                SKIP_GIT_PULL="true"
+                shift
+                ;;
             --help)
                 show_help
                 exit 0
@@ -630,16 +636,14 @@ backup_application() {
 }
 
 pull_latest_code() {
+    if [ "$SKIP_GIT_PULL" = "true" ]; then
+        print_info "Skipping git pull (--skip-pull enabled)"
+        return 0
+    fi
+
     print_step "Pulling latest code from git"
     
     cd "$PROJECT_PATH"
-
-    # Prevent partial deployments when local edits would block a fast-forward pull.
-    if ! git diff-index --quiet HEAD --; then
-        print_error "Working tree has local changes. Commit/stash/discard changes before deployment."
-        git status --short || true
-        return 1
-    fi
 
     local current_branch
     current_branch="$(git branch --show-current)"
@@ -650,7 +654,34 @@ pull_latest_code() {
         return 1
     fi
 
-    if ! git pull --ff-only origin main; then
+    local local_rev remote_rev
+    local_rev="$(git rev-parse HEAD)"
+    remote_rev="$(git rev-parse origin/main)"
+
+    if [ "$local_rev" = "$remote_rev" ]; then
+        if ! git -c core.fileMode=false diff-index --quiet HEAD --; then
+            print_warning "Code is already at origin/main (${local_rev:0:7}), but tracked local changes exist:"
+            git -c core.fileMode=false diff --name-status HEAD -- || true
+            print_warning "Continuing deployment with current working tree..."
+        else
+            print_success "Code is already up to date (${local_rev:0:7})"
+        fi
+        return 0
+    fi
+
+    # Ignore filemode-only changes (e.g. chmod +x on scripts) when checking for local edits.
+    if ! git -c core.fileMode=false diff-index --quiet HEAD --; then
+        local stash_name="deploy-auto-stash-${BACKUP_TIMESTAMP}"
+        print_warning "Working tree has local tracked changes; stashing as '${stash_name}' before pulling..."
+        git -c core.fileMode=false diff --name-status HEAD -- || true
+        if ! git -c core.fileMode=false stash push -m "$stash_name"; then
+            print_error "Failed to stash local changes before deployment."
+            return 1
+        fi
+        print_info "Local changes saved to git stash (${stash_name})"
+    fi
+
+    if ! git -c core.fileMode=false pull --ff-only origin main; then
         print_error "git pull failed (non fast-forward or local conflict)"
         return 1
     fi
