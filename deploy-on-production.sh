@@ -741,7 +741,13 @@ deploy_full_clean_build() {
     
     print_verbose "Waiting for services (30 seconds)..."
     sleep 30
-    
+
+    print_verbose "Running migrations..."
+    run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
+    run_corpu_and_data_seeds
+    print_verbose "Indexing Manta AI RAG content..."
+    run_compose exec -T backend python manage.py index_course_rag 2>&1 | tail -10 || true
+
     print_verbose "Container status:"
     run_compose ps
     
