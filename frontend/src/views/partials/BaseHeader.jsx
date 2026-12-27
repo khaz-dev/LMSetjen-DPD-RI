@@ -26,7 +26,7 @@ function BaseHeader() {
     const { currentRole } = useContext(RolesContext) || {};
     // ✨ PHASE 11.2: Use ProfileContext to get profile data (avatar updates from Profile page)
     const [profile] = useContext(ProfileContext) || [null];
-    
+
     const [searchQuery, setSearchQuery] = useState("");
     const [typingComplete, setTypingComplete] = useState(false);
     const [animationSkipped, setAnimationSkipped] = useState(false);
@@ -46,7 +46,7 @@ function BaseHeader() {
         return [];
     });  // ✨ PHASE 3: Trending searches (cached)
     const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
-    
+
     const navigate = useNavigate();
     const location = useLocation();
     const isSearchPage = location.pathname.includes('/search');
@@ -80,7 +80,7 @@ function BaseHeader() {
                     setHasCorpuAccess(Boolean(d.is_super_admin || (d.role_codes && d.role_codes.length > 0)));
                     if (d.idp_alerts) setIdpAlerts(d.idp_alerts);
                 })
-                .catch(() => {});
+                .catch(() => { });
         };
         fetchAlerts();
         window.addEventListener("corpu-alerts-updated", fetchAlerts);
@@ -89,13 +89,13 @@ function BaseHeader() {
             window.removeEventListener("corpu-alerts-updated", fetchAlerts);
         };
     }, [isInternalUser, isLoggedIn]);
-    
+
     // ✨ PHASE 4.21: Determine menu to show based on currentRole, not hasTeacherId
     // hasTeacherId is a permanent user attribute that doesn't change with role switches
     // currentRole reflects the actual current role the user is in
     const determineMenuType = () => {
         const normalizedRole = currentRole?.toLowerCase?.().trim();
-        
+
         switch (normalizedRole) {
             case 'admin':
                 return 'admin';
@@ -107,9 +107,9 @@ function BaseHeader() {
                 return 'student';
         }
     };
-    
+
     const currentMenuType = determineMenuType();
-    
+
     // ✨ PHASE 4.177: Fetch guards to prevent duplicate API calls
     const hasFetchedTrendingRef = React.useRef(false);
     const searchContainerRef = useRef(null);
@@ -134,7 +134,7 @@ function BaseHeader() {
             document.removeEventListener('touchstart', handleClickOutside);
         };
     }, [showSearchModal, showSearchSuggestions]);
-    
+
     // Animation effect
     useEffect(() => {
         const timer = setTimeout(() => setTypingComplete(true), 4000);
@@ -157,7 +157,7 @@ function BaseHeader() {
                 setSearchHistory([]);
             }
         }
-        
+
         // If already cached and valid, use cached data
         if (cachedTrendingSearches && Date.now() - lastTrendingFetchTime < TRENDING_CACHE_TTL) {
             setTrendingSearches(cachedTrendingSearches);
@@ -198,7 +198,7 @@ function BaseHeader() {
 
     const addToSearchHistory = (query) => {
         if (!query || query.trim().length < 2) return;
-        
+
         const trimmedQuery = query.trim();
         // Remove if already exists (so it goes to top)
         const filtered = searchHistory.filter(item => item !== trimmedQuery);
@@ -388,7 +388,7 @@ function BaseHeader() {
             } else {
                 maxIndex = searchResults.length - 1;
             }
-            setSelectedResultIndex(prev => 
+            setSelectedResultIndex(prev =>
                 prev < maxIndex ? prev + 1 : prev
             );
         } else if (e.key === 'ArrowUp') {
@@ -436,7 +436,7 @@ function BaseHeader() {
     const getFirstTwoWords = (fullName) => {
         if (!fullName || typeof fullName !== 'string') return '';
         const words = fullName.trim().split(/\s+/);
-        
+
         if (words.length === 0) return '';
         if (words.length === 1) return words[0];
         return `${words[0]} ${words[1]}`;
@@ -456,7 +456,7 @@ function BaseHeader() {
             .replace(/\s+/g, ' ') // Normalize multiple spaces to single space
             .trim();
         const displayName = getFirstTwoWords(cleanedFullName);
-        
+
         if (isAdmin) return displayName || 'Admin';
         return displayName || (hasTeacherId ? 'Instruktur' : 'Peserta');
     };
@@ -575,7 +575,7 @@ function BaseHeader() {
     ];
 
     // ✨ PHASE X: Filter admin menu items based on super admin privileges
-    const filteredAdminMenuItems = adminMenuItems.filter(item => 
+    const filteredAdminMenuItems = adminMenuItems.filter(item =>
         !item.requiresSuperAdmin || isSuperAdmin
     );
 
@@ -614,10 +614,10 @@ function BaseHeader() {
                     </li>
                 );
             }
-            
+
             const isItemActive = isActive(item.to);
             const itemClass = `dropdown-item ${isItemActive ? "active-item" : ""}`;
-            
+
             return (
                 <li key={index}>
                     <Link
@@ -664,16 +664,16 @@ function BaseHeader() {
             <nav className="base-header navbar navbar-expand-lg" role="navigation" aria-label="Main navigation">
                 <div className="container header-container">
                     {/* Brand */}
-                    <Link 
-                        className="navbar-brand" 
+                    <Link
+                        className="navbar-brand"
                         to="/"
                         onMouseEnter={handleBrandHover}
                     >
                         <picture>
                             <source srcSet={logoWebP} type="image/webp" />
-                            <img 
-                                src={logoPNG} 
-                                alt="LMSetjen DPD RI Logo" 
+                            <img
+                                src={logoPNG}
+                                alt="LMSetjen DPD RI Logo"
                                 className="brand-logo"
                                 width="40"
                                 height="40"
@@ -682,7 +682,7 @@ function BaseHeader() {
                         </picture>
                         <div className="brand-text d-none d-sm-inline">
                             <span className={`typing-text ${typingComplete || animationSkipped ? 'animation-complete' : ''}`}>
-                                LMSetjen DPD RI
+                                Setjen DPD RI Corpu
                             </span>
                             <div className="brand-underline" />
                         </div>
@@ -706,8 +706,8 @@ function BaseHeader() {
                             {/* Primary Navigation Links — left of search */}
                             <ul className="navbar-nav header-nav-links">
                                 <li className="nav-item">
-                                    <Link 
-                                        to="/search/" 
+                                    <Link
+                                        to="/search/"
                                         className={`header-nav-link ${location.pathname.startsWith('/search') ? 'active' : ''}`}
                                         title="Jelajah Pembelajaran"
                                     >
@@ -716,8 +716,8 @@ function BaseHeader() {
                                     </Link>
                                 </li>
                                 <li className="nav-item">
-                                    <Link 
-                                        to="/rankings/" 
+                                    <Link
+                                        to="/rankings/"
                                         className={`header-nav-link ${location.pathname.startsWith('/rankings') ? 'active' : ''}`}
                                         title="Peringkat Pembelajar"
                                     >
@@ -726,8 +726,8 @@ function BaseHeader() {
                                     </Link>
                                 </li>
                                 <li className="nav-item">
-                                    <Link 
-                                        to="/user-guide/" 
+                                    <Link
+                                        to="/user-guide/"
                                         className={`header-nav-link ${location.pathname.startsWith('/user-guide') ? 'active' : ''}`}
                                         title="Panduan Pengguna Platform"
                                     >
@@ -736,8 +736,8 @@ function BaseHeader() {
                                     </Link>
                                 </li>
                                 <li className="nav-item">
-                                    <Link 
-                                        to="/certificate/verify/" 
+                                    <Link
+                                        to="/certificate/verify/"
                                         className={`header-nav-link ${location.pathname.startsWith('/certificate/verify') || location.pathname.startsWith('/verify-certificate') || location.pathname.startsWith('/cek-sertifikat') ? 'active' : ''}`}
                                         title="Verifikasi Keaslian Sertifikat DPD RI (Satuan & Massal)"
                                     >
@@ -775,8 +775,8 @@ function BaseHeader() {
                                             aria-autocomplete="list"
                                             aria-controls="search-results"
                                         />
-                                        <button 
-                                            onClick={handleSearchSubmit} 
+                                        <button
+                                            onClick={handleSearchSubmit}
                                             className="search-button"
                                             aria-label="Cari"
                                         >
@@ -784,257 +784,257 @@ function BaseHeader() {
                                         </button>
                                     </div>
 
-                                {/* Search Modal */}
-                                {showSearchModal && (
-                                    <div className="search-modal" id="search-results" role="listbox">
-                                        {searchResults.length > 0 ? (
-                                            <>
-                                                <div className="search-modal-header">
-                                                    <span className="search-modal-title">
-                                                        <i className="fas fa-search me-2"></i>
-                                                        Hasil Pencarian ({searchResults.length})
-                                                    </span>
-                                                    <button 
-                                                        className="search-modal-close"
-                                                        onClick={() => setShowSearchModal(false)}
-                                                        aria-label="Close search results"
-                                                    >
-                                                        ✕
-                                                    </button>
-                                                </div>
-                                                <div className="search-modal-content">
-                                                    {searchResults.map((course, index) => (
-                                                        <div 
-                                                            key={course.id}
-                                                            className={`search-modal-item ${index === selectedResultIndex ? 'selected' : ''}`}
-                                                            onClick={() => handleCourseSelect(course.slug)}
-                                                            onMouseEnter={() => setSelectedResultIndex(index)}
-                                                            role="option"
-                                                            aria-selected={index === selectedResultIndex}
-                                                        >
-                                                            <div className="search-item-image">
-                                                                {course.image ? (
-                                                                    <img src={getImageUrl(course.image)} alt={course.title} />
-                                                                ) : (
-                                                                    <div className="search-item-image-placeholder">
-                                                                        <i className="fas fa-book"></i>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                            <div className="search-item-content">
-                                                                <h4 className="search-item-title">{course.title}</h4>
-                                                                <div className="search-item-meta">
-                                                                    <span className="search-item-category">
-                                                                        <i className="fas fa-tag me-1"></i>
-                                                                        {course.category?.title || 'Umum'}
-                                                                    </span>
-                                                                    {course.students_count !== undefined && (
-                                                                        <span className="search-item-students">
-                                                                            <i className="fas fa-users me-1"></i>
-                                                                            {course.students_count} peserta
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                                {course.rating && (
-                                                                    <div className="search-item-rating">
-                                                                        <i className="fas fa-star text-warning"></i>
-                                                                        <span className="rating-value">{course.rating.toFixed(1)}</span>
-                                                                        <span className="rating-text">({course.number_of_rating || 0} rating)</span>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                                <div className="search-modal-footer">
-                                                    <button 
-                                                        className="btn-view-all"
-                                                        onClick={handleSearchSubmit}
-                                                    >
-                                                        <i className="fas fa-arrow-right me-2"></i>
-                                                        Lihat Semua Hasil
-                                                    </button>
-                                                </div>
-                                            </>
-                                        ) : isSearching ? (
-                                            <div className="search-modal-loading">
-                                                <div className="search-loading-spinner"></div>
-                                                <p>Mencari pembelajaran...</p>
-                                            </div>
-                                        ) : (
-                                            <div className="search-modal-empty">
-                                                <i className="fas fa-search"></i>
-                                                <p>Tidak ada kursus yang cocok</p>
-                                                <small>Coba ubah kata kunci atau tekan Enter untuk pencarian lengkap</small>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* ✨ Unified Suggestions Modal: Search History & Trending Searches */}
-                                {showSearchSuggestions && (searchHistory.length > 0 || trendingSearches.length > 0) && (
-                                    <div className="search-modal search-suggestions-modal" role="listbox">
-                                        {/* Section 1: Riwayat Pencarian (jika ada) */}
-                                        {searchHistory.length > 0 && (
-                                            <div className="search-suggestions-section search-history-section">
-                                                <div className="search-modal-header">
-                                                    <span className="search-modal-title">
-                                                        <i className="fas fa-history me-2"></i>
-                                                        Riwayat Pencarian
-                                                    </span>
-                                                    <button 
-                                                        type="button"
-                                                        className="btn-clear-history-inline"
-                                                        onClick={clearSearchHistory}
-                                                        title="Hapus semua riwayat pencarian"
-                                                    >
-                                                        <i className="fas fa-trash-alt me-1"></i>
-                                                        Hapus
-                                                    </button>
-                                                </div>
-                                                <div className="search-modal-content search-history-content">
-                                                    {searchHistory.map((item, index) => (
-                                                        <div 
-                                                            key={`history-${index}`}
-                                                            className={`search-history-item ${index === selectedResultIndex ? 'selected' : ''}`}
-                                                            onClick={() => handleHistoryItemClick(item)}
-                                                            onMouseEnter={() => setSelectedResultIndex(index)}
-                                                            role="option"
-                                                            aria-selected={index === selectedResultIndex}
-                                                            title={item}
-                                                        >
-                                                            <i className="fas fa-clock me-2"></i>
-                                                            <span>{item}</span>
-                                                            <button
-                                                                type="button"
-                                                                className="btn-remove-history-item"
-                                                                onClick={(e) => removeSearchHistoryItem(item, e)}
-                                                                title="Hapus dari riwayat"
-                                                                aria-label={`Hapus ${item} dari riwayat`}
-                                                            >
-                                                                ✕
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Section 2: Trending Searches (jika ada) */}
-                                        {trendingSearches.length > 0 && (
-                                            <div className={`search-suggestions-section search-trending-section ${searchHistory.length > 0 ? 'has-divider' : ''}`}>
-                                                <div className="search-modal-header search-trending-header">
-                                                    <span className="search-modal-title">
-                                                        <i className="fas fa-fire me-2"></i>
-                                                        Pencarian Populer
-                                                    </span>
-                                                    {!searchHistory.length && (
-                                                        <button 
-                                                            type="button"
+                                    {/* Search Modal */}
+                                    {showSearchModal && (
+                                        <div className="search-modal" id="search-results" role="listbox">
+                                            {searchResults.length > 0 ? (
+                                                <>
+                                                    <div className="search-modal-header">
+                                                        <span className="search-modal-title">
+                                                            <i className="fas fa-search me-2"></i>
+                                                            Hasil Pencarian ({searchResults.length})
+                                                        </span>
+                                                        <button
                                                             className="search-modal-close"
-                                                            onClick={() => setShowSearchSuggestions(false)}
-                                                            aria-label="Tutup saran pencarian"
+                                                            onClick={() => setShowSearchModal(false)}
+                                                            aria-label="Close search results"
                                                         >
                                                             ✕
                                                         </button>
-                                                    )}
-                                                </div>
-                                                <div className="search-trending-content-pills">
-                                                    {trendingSearches.map((item, index) => {
-                                                        const itemIdx = searchHistory.length + index;
-                                                        return (
-                                                            <div 
-                                                                key={`trending-${index}`}
-                                                                className={`search-trending-item ${itemIdx === selectedResultIndex ? 'selected' : ''}`}
-                                                                onClick={() => handleTrendingItemClick(item)}
-                                                                onMouseEnter={() => setSelectedResultIndex(itemIdx)}
+                                                    </div>
+                                                    <div className="search-modal-content">
+                                                        {searchResults.map((course, index) => (
+                                                            <div
+                                                                key={course.id}
+                                                                className={`search-modal-item ${index === selectedResultIndex ? 'selected' : ''}`}
+                                                                onClick={() => handleCourseSelect(course.slug)}
+                                                                onMouseEnter={() => setSelectedResultIndex(index)}
                                                                 role="option"
-                                                                aria-selected={itemIdx === selectedResultIndex}
+                                                                aria-selected={index === selectedResultIndex}
+                                                            >
+                                                                <div className="search-item-image">
+                                                                    {course.image ? (
+                                                                        <img src={getImageUrl(course.image)} alt={course.title} />
+                                                                    ) : (
+                                                                        <div className="search-item-image-placeholder">
+                                                                            <i className="fas fa-book"></i>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                <div className="search-item-content">
+                                                                    <h4 className="search-item-title">{course.title}</h4>
+                                                                    <div className="search-item-meta">
+                                                                        <span className="search-item-category">
+                                                                            <i className="fas fa-tag me-1"></i>
+                                                                            {course.category?.title || 'Umum'}
+                                                                        </span>
+                                                                        {course.students_count !== undefined && (
+                                                                            <span className="search-item-students">
+                                                                                <i className="fas fa-users me-1"></i>
+                                                                                {course.students_count} peserta
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    {course.rating && (
+                                                                        <div className="search-item-rating">
+                                                                            <i className="fas fa-star text-warning"></i>
+                                                                            <span className="rating-value">{course.rating.toFixed(1)}</span>
+                                                                            <span className="rating-text">({course.number_of_rating || 0} rating)</span>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                    <div className="search-modal-footer">
+                                                        <button
+                                                            className="btn-view-all"
+                                                            onClick={handleSearchSubmit}
+                                                        >
+                                                            <i className="fas fa-arrow-right me-2"></i>
+                                                            Lihat Semua Hasil
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            ) : isSearching ? (
+                                                <div className="search-modal-loading">
+                                                    <div className="search-loading-spinner"></div>
+                                                    <p>Mencari pembelajaran...</p>
+                                                </div>
+                                            ) : (
+                                                <div className="search-modal-empty">
+                                                    <i className="fas fa-search"></i>
+                                                    <p>Tidak ada kursus yang cocok</p>
+                                                    <small>Coba ubah kata kunci atau tekan Enter untuk pencarian lengkap</small>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {/* ✨ Unified Suggestions Modal: Search History & Trending Searches */}
+                                    {showSearchSuggestions && (searchHistory.length > 0 || trendingSearches.length > 0) && (
+                                        <div className="search-modal search-suggestions-modal" role="listbox">
+                                            {/* Section 1: Riwayat Pencarian (jika ada) */}
+                                            {searchHistory.length > 0 && (
+                                                <div className="search-suggestions-section search-history-section">
+                                                    <div className="search-modal-header">
+                                                        <span className="search-modal-title">
+                                                            <i className="fas fa-history me-2"></i>
+                                                            Riwayat Pencarian
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-clear-history-inline"
+                                                            onClick={clearSearchHistory}
+                                                            title="Hapus semua riwayat pencarian"
+                                                        >
+                                                            <i className="fas fa-trash-alt me-1"></i>
+                                                            Hapus
+                                                        </button>
+                                                    </div>
+                                                    <div className="search-modal-content search-history-content">
+                                                        {searchHistory.map((item, index) => (
+                                                            <div
+                                                                key={`history-${index}`}
+                                                                className={`search-history-item ${index === selectedResultIndex ? 'selected' : ''}`}
+                                                                onClick={() => handleHistoryItemClick(item)}
+                                                                onMouseEnter={() => setSelectedResultIndex(index)}
+                                                                role="option"
+                                                                aria-selected={index === selectedResultIndex}
                                                                 title={item}
                                                             >
-                                                                <i className="fas fa-fire"></i>
+                                                                <i className="fas fa-clock me-2"></i>
                                                                 <span>{item}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn-remove-history-item"
+                                                                    onClick={(e) => removeSearchHistoryItem(item, e)}
+                                                                    title="Hapus dari riwayat"
+                                                                    aria-label={`Hapus ${item} dari riwayat`}
+                                                                >
+                                                                    ✕
+                                                                </button>
                                                             </div>
-                                                        );
-                                                    })}
+                                                        ))}
+                                                    </div>
                                                 </div>
+                                            )}
+
+                                            {/* Section 2: Trending Searches (jika ada) */}
+                                            {trendingSearches.length > 0 && (
+                                                <div className={`search-suggestions-section search-trending-section ${searchHistory.length > 0 ? 'has-divider' : ''}`}>
+                                                    <div className="search-modal-header search-trending-header">
+                                                        <span className="search-modal-title">
+                                                            <i className="fas fa-fire me-2"></i>
+                                                            Pencarian Populer
+                                                        </span>
+                                                        {!searchHistory.length && (
+                                                            <button
+                                                                type="button"
+                                                                className="search-modal-close"
+                                                                onClick={() => setShowSearchSuggestions(false)}
+                                                                aria-label="Tutup saran pencarian"
+                                                            >
+                                                                ✕
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    <div className="search-trending-content-pills">
+                                                        {trendingSearches.map((item, index) => {
+                                                            const itemIdx = searchHistory.length + index;
+                                                            return (
+                                                                <div
+                                                                    key={`trending-${index}`}
+                                                                    className={`search-trending-item ${itemIdx === selectedResultIndex ? 'selected' : ''}`}
+                                                                    onClick={() => handleTrendingItemClick(item)}
+                                                                    onMouseEnter={() => setSelectedResultIndex(itemIdx)}
+                                                                    role="option"
+                                                                    aria-selected={itemIdx === selectedResultIndex}
+                                                                    title={item}
+                                                                >
+                                                                    <i className="fas fa-fire"></i>
+                                                                    <span>{item}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+
+                                </div>
+                            )}
+
+                            {/* User menu */}
+                            {isLoggedIn() ? (
+                                <div className="user-menu d-flex align-items-center gap-2">
+                                    <InAppNotificationBell />
+                                    <RoleIndicator compact={true} />
+                                    {currentMenuType === 'admin' ? (
+                                        <div
+                                            className="nav-item dropdown"
+                                            onMouseEnter={handleMouseEnter}
+                                            onMouseLeave={handleMouseLeave}
+                                        >
+                                            <div className="nav-link admin-link nav-link-avatar">
+                                                {renderAdminAvatarInNav()}
+                                                <i className="fas fa-shield-alt nav-admin-role-icon"></i>
                                             </div>
-                                        )}
-                                    </div>
-                                )}
-
-
-                            </div>
-                        )}
-
-                        {/* User menu */}
-                        {isLoggedIn() ? (
-                            <div className="user-menu d-flex align-items-center gap-2">
-                                <InAppNotificationBell />
-                                <RoleIndicator compact={true} />
-                                {currentMenuType === 'admin' ? (
-                                    <div 
-                                        className="nav-item dropdown"
-                                        onMouseEnter={handleMouseEnter}
-                                        onMouseLeave={handleMouseLeave}
-                                    >
-                                        <div className="nav-link admin-link nav-link-avatar">
-                                            {renderAdminAvatarInNav()}
-                                            <i className="fas fa-shield-alt nav-admin-role-icon"></i>
+                                            {/* ✨ PHASE X: Use admin-profile-dropdown class and add header like AdminHeader */}
+                                            <ul className={`dropdown-menu admin-profile-dropdown ${dropdownOpen ? 'show' : ''}`}>
+                                                <li><h6 className="dropdown-header">
+                                                    <i className="fas fa-shield-alt me-2"></i>
+                                                    Panel Admin
+                                                </h6></li>
+                                                {renderDropdownItems(filteredAdminMenuItems)}
+                                            </ul>
                                         </div>
-                                        {/* ✨ PHASE X: Use admin-profile-dropdown class and add header like AdminHeader */}
-                                        <ul className={`dropdown-menu admin-profile-dropdown ${dropdownOpen ? 'show' : ''}`}>
-                                            <li><h6 className="dropdown-header">
-                                                <i className="fas fa-shield-alt me-2"></i>
-                                                Panel Admin
-                                            </h6></li>
-                                            {renderDropdownItems(filteredAdminMenuItems)}
-                                        </ul>
-                                    </div>
-                                ) : currentMenuType === 'instructor' ? (
-                                    <div 
-                                        className="nav-item dropdown"
-                                        onMouseEnter={handleMouseEnter}
-                                        onMouseLeave={handleMouseLeave}
-                                    >
-                                        <div className="nav-link instructor-link nav-link-avatar">
-                                            {renderInstructorAvatarInNav()}
-                                            <i className="fas fa-chalkboard-user nav-instructor-role-icon"></i>
+                                    ) : currentMenuType === 'instructor' ? (
+                                        <div
+                                            className="nav-item dropdown"
+                                            onMouseEnter={handleMouseEnter}
+                                            onMouseLeave={handleMouseLeave}
+                                        >
+                                            <div className="nav-link instructor-link nav-link-avatar">
+                                                {renderInstructorAvatarInNav()}
+                                                <i className="fas fa-chalkboard-user nav-instructor-role-icon"></i>
+                                            </div>
+                                            <ul className={`dropdown-menu ${dropdownOpen ? 'show' : ''}`}>
+                                                {renderDropdownItems(instructorMenuItems)}
+                                            </ul>
                                         </div>
-                                        <ul className={`dropdown-menu ${dropdownOpen ? 'show' : ''}`}>
-                                            {renderDropdownItems(instructorMenuItems)}
-                                        </ul>
-                                    </div>
-                                ) : (
-                                    <div 
-                                        className="nav-item dropdown"
-                                        onMouseEnter={handleMouseEnter}
-                                        onMouseLeave={handleMouseLeave}
-                                    >
-                                        <div className="nav-link student-link nav-link-avatar">
-                                            {renderProfileAvatarInNav()}
-                                            <i className="fas fa-graduation-cap nav-avatar-role-icon"></i>
+                                    ) : (
+                                        <div
+                                            className="nav-item dropdown"
+                                            onMouseEnter={handleMouseEnter}
+                                            onMouseLeave={handleMouseLeave}
+                                        >
+                                            <div className="nav-link student-link nav-link-avatar">
+                                                {renderProfileAvatarInNav()}
+                                                <i className="fas fa-graduation-cap nav-avatar-role-icon"></i>
+                                            </div>
+                                            <ul className={`dropdown-menu ${dropdownOpen ? 'show' : ''}`}>
+                                                {renderDropdownItems(studentMenuItems)}
+                                            </ul>
                                         </div>
-                                        <ul className={`dropdown-menu ${dropdownOpen ? 'show' : ''}`}>
-                                            {renderDropdownItems(studentMenuItems)}
-                                        </ul>
-                                    </div>
-                                )}
-                            </div>
-                        ) : (
-                            <div className="auth-buttons">
-                                <Link to="/login/" className="btn-login">
-                                    <i className="fas fa-sign-in-alt me-2"></i>Masuk
-                                </Link>
-                            </div>
-                        )}
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="auth-buttons">
+                                    <Link to="/login/" className="btn-login">
+                                        <i className="fas fa-sign-in-alt me-2"></i>Masuk
+                                    </Link>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
-            </div>
-            {/* Decorative bottom accent glow bar */}
-            <div className="header-bottom-accent" aria-hidden="true" />
-        </nav>
-    </header>
+                {/* Decorative bottom accent glow bar */}
+                <div className="header-bottom-accent" aria-hidden="true" />
+            </nav>
+        </header>
     );
 }
 

@@ -26,9 +26,16 @@ function Dashboard() {
     const [progressData, setProgressData] = useState([]);
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'in-progress' | 'completed'
+    const [corpuWorkspace, setCorpuWorkspace] = useState(null);
+    const [corpuRoles, setCorpuRoles] = useState(null);
 
     const isCollapsed = useSidebarCollapse();
     const userData = UserData();
+    const isInternalUser = Boolean(
+        userData?.is_internal ||
+        userData?.user_type === "INTERNAL" ||
+        userData?.user_type === "internal"
+    );
 
     // Fetch dashboard stats & enrolled courses
     const fetchData = useCallback(async () => {
@@ -176,6 +183,29 @@ function Dashboard() {
             window.removeEventListener("studentProgressUpdated", handleRefresh);
         };
     }, [refetch]);
+
+    const fetchCorpuSummary = useCallback(() => {
+        if (!isInternalUser) return;
+        Promise.all([
+            useAxios.get("corpu/idp/my-workspace/").catch(() => null),
+            useAxios.get("corpu/my-roles/").catch(() => null),
+        ]).then(([wsRes, roleRes]) => {
+            if (wsRes?.data) setCorpuWorkspace(wsRes.data);
+            if (roleRes?.data) setCorpuRoles(roleRes.data);
+        });
+    }, [isInternalUser]);
+
+    useEffect(() => {
+        fetchCorpuSummary();
+        window.addEventListener("focus", fetchCorpuSummary);
+        window.addEventListener("studentProgressUpdated", fetchCorpuSummary);
+        window.addEventListener("corpu-alerts-updated", fetchCorpuSummary);
+        return () => {
+            window.removeEventListener("focus", fetchCorpuSummary);
+            window.removeEventListener("studentProgressUpdated", fetchCorpuSummary);
+            window.removeEventListener("corpu-alerts-updated", fetchCorpuSummary);
+        };
+    }, [fetchCorpuSummary]);
 
     // Active learning courses in progress
     const activeCoursesCount = useMemo(() => {
@@ -380,7 +410,7 @@ function Dashboard() {
                                     <div className="dash-hero-left">
                                         <div className="dash-hero-badge">
                                             <i className="fas fa-landmark text-amber"></i>
-                                            <span>Setjen DPD RI • E-Learning Platform</span>
+                                            <span>Setjen DPD RI Corpu &bull; LMSetjen DPD RI</span>
                                         </div>
                                         <div className="dash-hero-title-row">
                                             <div className="dash-hero-icon-box">
@@ -391,7 +421,7 @@ function Dashboard() {
                                                     Selamat Datang Kembali, {userDisplayName}! 👋
                                                 </h1>
                                                 <p className="dash-hero-desc">
-                                                    Pantau capaian kompetensi ASN, jam pelajaran (JP), dan tuntaskan modul pelatihan Anda.
+                                                    Pantau progres IDP, target ≥ 20 JP/tahun, komposisi 10–20–70, dan tuntaskan modul pelatihan Anda.
                                                 </p>
                                             </div>
                                         </div>
@@ -443,6 +473,128 @@ function Dashboard() {
                                     </div>
                                 </div>
                             </div>
+
+                            {/* =========================================================================
+                                1B. ASN CORPU, IDP & KOMPOSISI 10-20-70 SUMMARY CARD (Internal ASN)
+                                ========================================================================= */}
+                            {isInternalUser && (corpuWorkspace || corpuRoles) && (() => {
+                                const alerts = corpuRoles?.idp_alerts || {};
+                                const idpDoc = corpuWorkspace?.idp;
+                                const activeYear = corpuWorkspace?.period?.year || alerts.active_year || new Date().getFullYear();
+                                const idpStatus = idpDoc?.status || alerts.own_idp_status || "NONE";
+                                const planItems = idpDoc?.plan_items || [];
+                                const totalTargetJp = planItems.reduce((s, it) => s + Number(it.target_jp || 0), 0) || alerts.own_target_jp || 0;
+                                const realizedJp = Number(
+                                    corpuWorkspace?.realized_jp_summary?.total_realized_jp ??
+                                    alerts.own_realized_jp ??
+                                    0
+                                );
+                                const jpPct = Math.min(100, Math.round((realizedJp / 20) * 100));
+
+                                const methodStats = ["FORMAL", "SOCIAL", "EXPERIENTIAL"].map((m) => {
+                                    const itemsM = planItems.filter((it) => it.method === m);
+                                    const targetM = itemsM.reduce((s, it) => s + Number(it.target_jp || 0), 0);
+                                    const realM = itemsM.reduce((s, it) => s + (it.evidence_verified || it.is_completed ? Number(it.realized_jp || 0) : 0), 0);
+                                    return {
+                                        key: m,
+                                        label: m === "FORMAL" ? "Formal (10%)" : m === "SOCIAL" ? "Social (20%)" : "Experiential (70%)",
+                                        target: targetM,
+                                        realized: realM,
+                                    };
+                                });
+
+                                const statusMeta = {
+                                    NONE: { label: "Belum Buat Draf", cls: "bg-warning text-dark", cta: "Buat Draf IDP", hint: "Segera susun rencana belajar ≥ 20 JP tahun ini." },
+                                    DRAFT: { label: "Draf IDP", cls: "bg-secondary text-white", cta: "Lanjutkan Draf IDP", hint: "Lengkapi Bagian A–C lalu ajukan ke Atasan." },
+                                    REVISION_REQUESTED: { label: "Perlu Revisi", cls: "bg-danger text-white", cta: "Perbaiki Revisi IDP", hint: "Tinjau catatan revisi dari Atasan / KK / CLO." },
+                                    SUBMITTED_TO_SUPERVISOR: { label: "Menunggu Atasan", cls: "bg-info text-dark", cta: "Pantau IDP", hint: "Menunggu Dialog Kinerja & persetujuan Atasan." },
+                                    PERFORMANCE_DIALOG: { label: "Dialog Kinerja", cls: "bg-info text-dark", cta: "Pantau IDP", hint: "Dalam proses dialog kinerja bersama Atasan." },
+                                    VERIFIED_SUPERVISOR: { label: "Menunggu Kel. Keahlian", cls: "bg-primary text-white", cta: "Pantau IDP", hint: "Sedang ditelaah substansinya oleh Kelompok Keahlian." },
+                                    VERIFIED_EXPERT_GROUP: { label: "Menunggu Pengesahan CLO", cls: "bg-primary text-white", cta: "Pantau IDP", hint: "Menunggu pengesahan akhir CLO." },
+                                    APPROVED_CLO: { label: "Disetujui CLO (Siap SKP)", cls: "bg-success text-white", cta: "Tandai Aktif di SKP", hint: "Salin ke e-Kinerja BKN & aktifkan SKP di Bagian D." },
+                                    ACTIVE_SKP: { label: "Aktif di SKP", cls: "bg-success text-white", cta: "Unggah Bukti / Lapor Triwulan", hint: "Unggah bukti RPL & laporkan evaluasi triwulanan." },
+                                }[idpStatus] || { label: idpStatus, cls: "bg-secondary text-white", cta: "Buka IDP & Corpu", hint: "" };
+
+                                const hasCorpuRole = Boolean(corpuRoles?.is_super_admin || (corpuRoles?.role_codes || []).length > 0);
+                                const skjTitle = corpuWorkspace?.skj_info?.job_title || corpuWorkspace?.profile_summary?.position_name;
+                                const rumpunLabel = corpuWorkspace?.skj_info?.rumpun_label;
+
+                                return (
+                                    <div className="card border-0 shadow-sm mb-3 border-start border-4 border-primary">
+                                        <div className="card-body py-2 px-3 small">
+                                            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                                <div className="d-flex flex-wrap align-items-center gap-2">
+                                                    <span className="fw-bold text-dark">
+                                                        <i className="fas fa-university text-primary me-1"></i>
+                                                        Status ASN Corpu &amp; IDP ({activeYear})
+                                                    </span>
+                                                    <span className={`badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                                                    {rumpunLabel && (
+                                                        <span className="badge bg-light text-dark border">{rumpunLabel}</span>
+                                                    )}
+                                                </div>
+                                                <div className="d-flex flex-wrap gap-1 ms-auto">
+                                                    {(alerts.subordinate_pending_count || 0) > 0 && (
+                                                        <Link to="/student/idp/?tab=team" className="btn btn-outline-danger btn-sm py-0 px-2 d-inline-flex align-items-center">
+                                                            Bawahan ({alerts.subordinate_pending_count})
+                                                        </Link>
+                                                    )}
+                                                    {hasCorpuRole && (
+                                                        <Link to="/student/corpu/" className="btn btn-outline-secondary btn-sm py-0 px-2 d-inline-flex align-items-center gap-1">
+                                                            <span>ASN Corpu</span>
+                                                            {(alerts.corpu_verify_pending_count || 0) > 0 && (
+                                                                <span className="badge bg-danger rounded-pill">{alerts.corpu_verify_pending_count}</span>
+                                                            )}
+                                                        </Link>
+                                                    )}
+                                                    <Link to="/student/idp/" className="btn btn-primary btn-sm py-0 px-2 d-inline-flex align-items-center">
+                                                        {statusMeta.cta} &rarr;
+                                                    </Link>
+                                                </div>
+                                            </div>
+
+                                            <div className="row g-2 align-items-center">
+                                                <div className="col-md-5">
+                                                    <div className="d-flex justify-content-between mb-1" style={{ fontSize: "0.75rem" }}>
+                                                        <span className="text-muted">Kepatuhan ≥ 20 JP (LMS + RPL Sah)</span>
+                                                        <strong className={realizedJp >= 20 ? "text-success" : "text-primary"}>
+                                                            {realizedJp} / 20 JP {totalTargetJp > 0 ? `(Rencana: ${totalTargetJp} JP)` : ""}
+                                                        </strong>
+                                                    </div>
+                                                    <div className="progress" style={{ height: "7px" }}>
+                                                        <div
+                                                            className={`progress-bar ${realizedJp >= 20 ? "bg-success" : "bg-primary"}`}
+                                                            style={{ width: `${jpPct}%` }}
+                                                        />
+                                                    </div>
+                                                    {statusMeta.hint && (
+                                                        <div className="text-muted mt-1" style={{ fontSize: "0.72rem" }}>
+                                                            {skjTitle ? `${skjTitle} • ` : ""}{statusMeta.hint}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div className="col-md-7">
+                                                    <div className="text-muted mb-1" style={{ fontSize: "0.72rem" }}>
+                                                        Komposisi Pembelajaran 10–20–70 (Target &amp; Realisasi IDP):
+                                                    </div>
+                                                    <div className="row g-1">
+                                                        {methodStats.map((ms) => (
+                                                            <div key={ms.key} className="col-4">
+                                                                <div className="p-1 px-2 rounded bg-light border text-center">
+                                                                    <div className="fw-semibold text-dark" style={{ fontSize: "0.69rem" }}>{ms.label}</div>
+                                                                    <div className="text-primary fw-bold" style={{ fontSize: "0.74rem" }}>
+                                                                        {ms.realized} <span className="text-muted fw-normal">/ {ms.target} JP</span>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {/* =========================================================================
                                 2. HIGH-DENSITY KPI STAT CARDS (Single Row)

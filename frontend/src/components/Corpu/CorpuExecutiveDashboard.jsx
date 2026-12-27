@@ -595,6 +595,51 @@ function CorpuExecutiveDashboard({
                 </div>
             </div>
 
+            {/* KPI Agregat 10-20-70 Tingkat Instansi */}
+            {(data?.learning_mix_10_20_70?.by_method || []).length > 0 && (() => {
+                const mix = data.learning_mix_10_20_70;
+                return (
+                    <div className="card border-0 shadow-sm mb-3">
+                        <div className="card-header bg-white fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <span>
+                                <i className="fas fa-sliders-h text-primary me-2"></i>
+                                KPI Agregat Pembelajaran 10–20–70 Tingkat Instansi ({year})
+                            </span>
+                            <span className="small text-muted fw-normal">
+                                Total Rencana: <strong>{mix.total_target_jp || 0} JP</strong> &bull; Realisasi Sah: <strong className="text-success">{mix.total_realized_jp || 0} JP</strong>
+                            </span>
+                        </div>
+                        <div className="card-body py-2">
+                            <div className="row g-2">
+                                {mix.by_method.map((m) => {
+                                    const barCls = m.method === 'FORMAL' ? 'bg-primary' : m.method === 'SOCIAL' ? 'bg-info' : 'bg-success';
+                                    const activeShare = (mix.total_realized_jp || 0) > 0 ? m.realized_share_pct : m.target_share_pct;
+                                    return (
+                                        <div key={m.method} className="col-md-4">
+                                            <div className="p-2 rounded border bg-light h-100 small">
+                                                <div className="d-flex justify-content-between align-items-center mb-1">
+                                                    <span className="fw-bold text-dark">{m.label}</span>
+                                                    <span className="badge bg-white text-dark border">
+                                                        Porsi {(mix.total_realized_jp || 0) > 0 ? 'Realisasi' : 'Rencana'}: <strong>{activeShare}%</strong>
+                                                    </span>
+                                                </div>
+                                                <div className="progress mb-1" style={{ height: '7px' }}>
+                                                    <div className={`progress-bar ${barCls}`} style={{ width: `${Math.min(100, activeShare)}%` }} />
+                                                </div>
+                                                <div className="d-flex justify-content-between text-muted" style={{ fontSize: '0.72rem' }}>
+                                                    <span>{m.items} butir IDP • Target: <strong>{m.target_jp} JP</strong> ({m.target_share_pct}%)</span>
+                                                    <span>Real: <strong className="text-success">{m.realized_jp} JP</strong></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
             {/* Peta Rumpun SKJ Teknis Persesjen 5/2023 */}
             {(data?.skj_domain_summary || []).length > 0 && (
                 <div className="card border-0 shadow-sm mb-3">

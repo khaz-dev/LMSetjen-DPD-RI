@@ -7264,6 +7264,7 @@ class MantaTypeWord(models.Model):
         ('berakhlak', 'Core Values BerAKHLAK'),
         ('keparlemenan', 'Keparlemenan DPD RI'),
         ('lms', 'LMS & Literasi Digital'),
+        ('corpu', 'ASN Corpu, IDP, RAP & HCDP'),
         ('umum', 'Kosakata Umum / Budaya Kerja'),
     )
 

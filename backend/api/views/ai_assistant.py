@@ -1068,6 +1068,17 @@ class AIAssistantChatAPIView(APIView):
             cache.set(cache_key, response_data, timeout=60)
             return Response(response_data, status=status.HTTP_200_OK)
 
+        # 4.55. Smart Handler Progres IDP, RPL, & 10-20-70 ASN Corpu
+        is_corpu_idp_query = bool(re.search(
+            r"\b(idp|rpl|hcdp|rap\s*unit|10\s*[-–]?\s*20\s*[-–]?\s*70|cascading\s*skp|dialog\s*kinerja|kelompok\s*keahlian|clo|progres\s*idp|status\s*idp|corpu)\b",
+            norm_query
+        ))
+        if is_corpu_idp_query:
+            idp_response = self._handle_corpu_idp_query(user_ctx, norm_query)
+            if idp_response:
+                cache.set(cache_key, idp_response, timeout=60)
+                return Response(idp_response, status=status.HTTP_200_OK)
+
         # 4.6. AI Study Coach & Pemenuhan 20 JP ASN Tracker (Personalized Learning Plan)
         is_jp_coach_query = bool(re.search(
             r"\b(20\s*jp|jam\s*pelajaran|target\s*jp|pemenuhan\s*jp|status\s*jp|study\s*coach|rencana\s*belajar|jadwal\s*belajar|roadmap\s*belajar|kewajiban\s*(asn|belajar)|progress\s*jp|cek\s*jp|hitung\s*jp|target\s*belajar|jam\s*belajar|jp\s*saya)\b",
@@ -1420,6 +1431,9 @@ class AIAssistantChatAPIView(APIView):
                 "jenis_jabatan": None,
                 "golongan": None,
                 "nip": None,
+                "jenis_kelamin": None,
+                "honorific": "Bapak/Ibu",
+                "corpu_idp": None,
                 "enrolled_count": 0,
                 "certificates_count": 0,
                 "active_courses": [],
@@ -1482,16 +1496,86 @@ class AIAssistantChatAPIView(APIView):
         jenis_jabatan = getattr(user, 'jenis_jabatan', None)
         golongan = getattr(user, 'golongan', None)
         nip = getattr(user, 'nip', None)
+        jenis_kelamin = None
 
         try:
             profile = getattr(user, 'profile', None)
             if profile:
+                jenis_kelamin = getattr(profile, 'jenis_kelamin', None)
                 if getattr(profile, 'organization_unit', None):
                     org_unit_name = getattr(profile.organization_unit, 'name', None) or str(profile.organization_unit)
                 if getattr(profile, 'position', None):
                     position_name = getattr(profile.position, 'name', None) or str(profile.position)
         except Exception:
             pass
+
+        jk_norm = (jenis_kelamin or "").strip().lower()
+        if jk_norm.startswith("l") or "laki" in jk_norm or "pria" in jk_norm or "male" in jk_norm:
+            honorific = "Bapak"
+        elif jk_norm.startswith("p") or "perempuan" in jk_norm or "wanita" in jk_norm or "female" in jk_norm:
+            honorific = "Ibu"
+        else:
+            honorific = "Bapak/Ibu"
+
+        corpu_idp_ctx = None
+        try:
+            from datetime import date as _date
+            from django.db.models import Sum as _Sum
+            from corpu.models import IDPPeriod, EmployeeIDP, CorpuRoleAssignment
+
+            is_internal = bool(getattr(user, 'is_internal', False) or getattr(user, 'user_type', '') == 'INTERNAL')
+            if is_internal:
+                cur_yr = _date.today().year
+                active_period = (
+                    IDPPeriod.objects.filter(is_active=True, year__gte=cur_yr).order_by('year').first()
+                    or IDPPeriod.objects.filter(is_active=True).order_by('-year').first()
+                )
+                period_year = active_period.year if active_period else cur_yr
+                own_idp = (
+                    EmployeeIDP.objects.filter(period=active_period, user=user).prefetch_related('plan_items').first()
+                    if active_period else None
+                )
+                cert_qs = api_models.Certificate.objects.filter(
+                    user=user, is_valid=True, date__year=period_year
+                ).exclude(integrity_status='rejected')
+                cert_course_ids = set(cert_qs.values_list('course_id', flat=True))
+                cert_jp = int(cert_qs.aggregate(s=_Sum('course__total_jam_pelatihan'))['s'] or 0)
+                rpl_jp = 0
+                target_jp = 0
+                method_mix = {
+                    'FORMAL': {'target': 0, 'realized': 0},
+                    'SOCIAL': {'target': 0, 'realized': 0},
+                    'EXPERIENTIAL': {'target': 0, 'realized': 0},
+                }
+                if own_idp:
+                    for it in own_idp.plan_items.all():
+                        t_jp = int(it.target_jp or 0)
+                        r_jp = int(it.realized_jp or 0)
+                        target_jp += t_jp
+                        m_k = it.method if it.method in method_mix else 'FORMAL'
+                        method_mix[m_k]['target'] += t_jp
+                        if it.evidence_verified or it.is_completed:
+                            method_mix[m_k]['realized'] += r_jp
+                        if it.evidence_verified and it.linked_course_id not in cert_course_ids:
+                            rpl_jp += r_jp
+                corpu_roles = list(
+                    CorpuRoleAssignment.objects.filter(user=user, is_active=True)
+                    .values_list('role_type', flat=True)
+                    .distinct()
+                )
+                corpu_idp_ctx = {
+                    'active_year': period_year,
+                    'status': own_idp.status if own_idp else 'NONE',
+                    'status_display': own_idp.get_status_display() if own_idp else 'Belum Membuat Draf',
+                    'target_jp': target_jp,
+                    'realized_jp': cert_jp + rpl_jp,
+                    'cert_jp': cert_jp,
+                    'rpl_jp': rpl_jp,
+                    'method_mix': method_mix,
+                    'corpu_roles': corpu_roles,
+                }
+        except Exception:
+            corpu_idp_ctx = None
 
         # Ambil riwayat kursus terdaftar (Konteks Peserta)
         enrollments = api_models.EnrolledCourse.objects.filter(user=user).select_related('course').order_by('-date')
@@ -1584,6 +1668,9 @@ class AIAssistantChatAPIView(APIView):
             "jenis_jabatan": jenis_jabatan,
             "golongan": golongan,
             "nip": nip,
+            "jenis_kelamin": jenis_kelamin,
+            "honorific": honorific,
+            "corpu_idp": corpu_idp_ctx,
             "enrolled_count": enrolled_count,
             "certificates_count": cert_count,
             "active_courses": active_courses,
@@ -1626,6 +1713,7 @@ class AIAssistantChatAPIView(APIView):
             }
 
         name = user_ctx["name"]
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         role = user_ctx.get("role", "student")
 
         # 1. Sapaan Khusus Administrator
@@ -1634,7 +1722,7 @@ class AIAssistantChatAPIView(APIView):
             total_users = user_ctx.get("admin_total_users", 0)
             total_courses = user_ctx.get("admin_total_courses", 0)
 
-            reply = f"Halo, Administrator Bapak/Ibu **{name}**! 🛡️ Senang mendampingi Anda di Pusat Kendali LMS Setjen DPD RI.\n\n"
+            reply = f"Halo, Administrator {honorific} **{name}**! 🛡️ Senang mendampingi Anda di Pusat Kendali Setjen DPD RI Corpu.\n\n"
             reply += (
                 f"📊 **Ringkasan Operasional LMS Saat Ini:**\n"
                 f"• **Total Pengguna Terdaftar:** {total_users:,} aparatur\n"
@@ -1670,7 +1758,7 @@ class AIAssistantChatAPIView(APIView):
             t_review = user_ctx.get("teacher_review_count", 0)
             t_students = user_ctx.get("teacher_students_count", 0)
 
-            reply = f"Halo, Instruktur Bapak/Ibu **{name}**! 🎓 Senang mendampingi aktivitas pengajaran Anda di LMS Setjen DPD RI.\n\n"
+            reply = f"Halo, Instruktur {honorific} **{name}**! 🎓 Senang mendampingi aktivitas pengajaran Anda di Setjen DPD RI Corpu.\n\n"
             if t_courses_count > 0:
                 reply += (
                     f"📊 **Aktivitas Kursus Kelolaan Anda:**\n"
@@ -1708,7 +1796,7 @@ class AIAssistantChatAPIView(APIView):
         cert_count = user_ctx["certificates_count"]
         latest = user_ctx["latest_course"]
 
-        reply = f"Halo, Bapak/Ibu **{name}**! 👋 Senang bertemu kembali di LMS Sekretariat Jenderal DPD RI.\n\n"
+        reply = f"Halo, {honorific} **{name}**! 👋 Senang bertemu kembali di Setjen DPD RI Corpu (LMSetjen DPD RI).\n\n"
         actions = []
 
         if enrolled_count > 0 and latest:
@@ -3930,6 +4018,88 @@ class AIAssistantChatAPIView(APIView):
         except Exception:
             return 1
 
+    def _handle_corpu_idp_query(self, user_ctx: Dict[str, Any], norm_query: str) -> Dict[str, Any]:
+        """Smart handler untuk pertanyaan seputar progres IDP, 20 JP, RPL, 10-20-70, RAP, dan HCDP."""
+        name = user_ctx.get("name") or "Rekan ASN"
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
+        corpu = user_ctx.get("corpu_idp")
+
+        if not user_ctx.get("is_authenticated"):
+            return {
+                "status": "success",
+                "reply": (
+                    f"Halo {honorific}, untuk melihat status **IDP (Individual Development Plan)**, realisasi **20 JP/tahun**, "
+                    "komposisi **10–20–70**, dan bukti **RPL**, silakan masuk terlebih dahulu menggunakan akun SSO / Google Workspace DPD RI."
+                ),
+                "source": "corpu_idp_guest",
+                "actions": [{"label": "🔐 Masuk Akun", "url": "/login/", "type": "route"}],
+                "suggested_questions": ["Bagaimana cara login dengan SSO Setjen DPD RI?", "Apa itu target 20 JP ASN?"]
+            }
+
+        if not corpu:
+            return {
+                "status": "success",
+                "reply": (
+                    f"Halo {honorific} **{name}**, menu **IDP & ASN Corpu** khusus tersedia bagi pegawai internal Setjen DPD RI. "
+                    "Anda tetap dapat mengikuti pelatihan di katalog kursus LMS dan mengunduh sertifikat."
+                ),
+                "source": "corpu_idp_non_internal",
+                "actions": [{"label": "📚 Jelajahi Kursus", "url": "/search/", "type": "route"}],
+                "suggested_questions": ["Kursus apa saja yang tersedia?", "Bagaimana progres belajar saya?"]
+            }
+
+        yr = corpu.get("active_year")
+        st_disp = corpu.get("status_display")
+        st_code = corpu.get("status")
+        t_jp = corpu.get("target_jp", 0)
+        r_jp = corpu.get("realized_jp", 0)
+        c_jp = corpu.get("cert_jp", 0)
+        rpl_jp = corpu.get("rpl_jp", 0)
+        mix = corpu.get("method_mix", {})
+        f_m = mix.get("FORMAL", {})
+        s_m = mix.get("SOCIAL", {})
+        e_m = mix.get("EXPERIENTIAL", {})
+
+        next_hint = {
+            "NONE": "Segera buat draf IDP di menu **IDP → IDP Saya** dengan target minimal **20 JP**.",
+            "DRAFT": "Lengkapi Bagian A–C lalu ajukan ke Atasan Langsung melalui Langkah 4 (**Dialog Kinerja**).",
+            "REVISION_REQUESTED": "Periksa catatan revisi dari Atasan / Kelompok Keahlian / CLO lalu ajukan ulang.",
+            "SUBMITTED_TO_SUPERVISOR": "Menunggu Dialog Kinerja dan persetujuan dari Atasan Langsung.",
+            "PERFORMANCE_DIALOG": "Sedang dalam tahap Dialog Kinerja bersama Atasan Langsung.",
+            "VERIFIED_SUPERVISOR": "Sedang ditelaah substansinya oleh **Kelompok Keahlian** sesuai rumpun jabatan.",
+            "VERIFIED_EXPERT_GROUP": "Menunggu pengesahan akhir oleh **CLO**.",
+            "APPROVED_CLO": "IDP sudah disetujui CLO! Klik **Tandai Aktif di SKP** di Bagian D agar Bagian E dan unggah bukti RPL terbuka.",
+            "ACTIVE_SKP": "IDP sudah aktif di SKP. Unggah bukti/sertifikat RPL di Bagian C dan laporkan evaluasi triwulanan di Bagian E.",
+        }.get(st_code, "Pantau progres IDP Anda di menu **IDP & Corpu**.")
+
+        reply = (
+            f"📊 **Ringkasan IDP & ASN Corpu {honorific} {name} (Siklus {yr}):**\n\n"
+            f"• **Status IDP:** {st_disp}\n"
+            f"• **Realisasi Sah (LMS + RPL):** **{r_jp} / 20 JP** "
+            f"{'✅ *(Memenuhi ≥ 20 JP)*' if r_jp >= 20 else f'⏳ *(Kurang {max(0, 20 - r_jp)} JP lagi)*'}\n"
+            f"  *(Rincian: {c_jp} JP Sertifikat LMS + {rpl_jp} JP RPL Terverifikasi; Total Target Rencana IDP: {t_jp} JP)*\n"
+            f"• **Komposisi 10–20–70:**\n"
+            f"  - Formal (10%): **{f_m.get('realized', 0)} / {f_m.get('target', 0)} JP**\n"
+            f"  - Social (20%): **{s_m.get('realized', 0)} / {s_m.get('target', 0)} JP**\n"
+            f"  - Experiential (70%): **{e_m.get('realized', 0)} / {e_m.get('target', 0)} JP**\n\n"
+            f"👉 **Langkah Berikutnya:** {next_hint}"
+        )
+        actions = [{"label": "📋 Buka IDP Saya", "url": "/student/idp/", "type": "route"}]
+        if corpu.get("corpu_roles"):
+            actions.append({"label": "🏛️ Panel ASN Corpu", "url": "/student/corpu/", "type": "route"})
+
+        return {
+            "status": "success",
+            "reply": reply,
+            "source": "corpu_idp_tracker",
+            "actions": actions,
+            "suggested_questions": [
+                "Bagaimana cara mengunggah bukti RPL eksternal?",
+                "Bagaimana cara menyalin IDP ke e-Kinerja BKN?",
+                "Rekomendasi kursus untuk memenuhi 20 JP saya"
+            ]
+        }
+
     def _handle_asn_jp_tracker(self, user_ctx: Dict[str, Any], norm_query: str) -> Dict[str, Any]:
         """
         AI Study Coach & Pemenuhan 20 JP ASN Tracker:
@@ -4882,6 +5052,8 @@ class AIAssistantChatAPIView(APIView):
     ) -> Tuple[str, List[Dict[str, Any]]]:
         """Build personalized role-aware system instruction + RAG document chunks."""
         user_name = user_ctx.get("name", "Rekan Pembelajar")
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
+        jenis_kelamin = user_ctx.get("jenis_kelamin") or "Tidak disebutkan"
         auth_status = "Pengguna Terdaftar / Login" if user_ctx.get("is_authenticated") else "Tamu / Belum Login"
         active_role = user_ctx.get("role", "student")
         active_role_display = user_ctx.get("role_display", "Peserta")
@@ -4967,18 +5139,36 @@ class AIAssistantChatAPIView(APIView):
         except Exception as rag_exc:
             logger.warning(f"RAG retrieval skipped: {rag_exc}")
 
+        corpu_ctx = user_ctx.get("corpu_idp")
+        corpu_ctx_str = ""
+        if corpu_ctx:
+            mix = corpu_ctx.get("method_mix", {})
+            corpu_ctx_str = (
+                f"\n- Konteks IDP & ASN Corpu Pegawai (Siklus {corpu_ctx.get('active_year')}):\n"
+                f"  Status IDP: {corpu_ctx.get('status_display')} ({corpu_ctx.get('status')})\n"
+                f"  Realisasi Sah: {corpu_ctx.get('realized_jp', 0)} / 20 JP (Target Rencana: {corpu_ctx.get('target_jp', 0)} JP)\n"
+                f"  Komposisi 10-20-70: Formal {mix.get('FORMAL', {}).get('realized', 0)}/{mix.get('FORMAL', {}).get('target', 0)} JP, "
+                f"Social {mix.get('SOCIAL', {}).get('realized', 0)}/{mix.get('SOCIAL', {}).get('target', 0)} JP, "
+                f"Experiential {mix.get('EXPERIENTIAL', {}).get('realized', 0)}/{mix.get('EXPERIENTIAL', {}).get('target', 0)} JP\n"
+            )
+            if corpu_ctx.get("corpu_roles"):
+                corpu_ctx_str += f"  Peran Tata Kelola Corpu: {', '.join(corpu_ctx['corpu_roles'])}\n"
+
         system_instruction = (
-            "Anda adalah Manta, maskot resmi sekaligus Asisten AI Virtual LMS Sekretariat Jenderal "
-            "Dewan Perwakilan Daerah Republik Indonesia (Setjen DPD RI). Jawablah pertanyaan pengguna "
+            "Anda adalah Manta, maskot resmi sekaligus Asisten AI Virtual Setjen DPD RI Corpu (Terintegrasi dengan LMSetjen DPD RI) "
+            "Sekretariat Jenderal Dewan Perwakilan Daerah Republik Indonesia. Jawablah pertanyaan pengguna "
             "dengan ramah, cerdas, solutif, dan rapi dalam Bahasa Indonesia yang santun.\n\n"
             f"Konteks Pengguna Saat Ini:\n"
             f"- Nama: {user_name}\n"
+            f"- Jenis Kelamin: {jenis_kelamin}\n"
+            f"- Sapaan Resmi: {honorific}\n"
             f"- Status Akun: {auth_status}\n"
             f"{role_specific_ctx}"
+            f"{corpu_ctx_str}"
             f"{course_context_str}"
             f"{syllabus_context_str}\n\n"
             "Pedoman Balasan:\n"
-            "- Sapalah pengguna dengan hormat sesuai perannya (misalnya 'Bapak/Ibu ' diikuti nama, atau 'Administrator Bapak/Ibu ' atau 'Instruktur Bapak/Ibu ' jika relevan).\n"
+            f"- Sapalah pengguna dengan hormat menggunakan sapaan '{honorific}' diikuti nama (misalnya '{honorific} {user_name}', bukan 'Bapak/Ibu' jika jenis kelamin sudah diketahui).\n"
             "- Gunakan Markdown tebal (**teks**), poin bernomor/bullet, dan emoji yang relevan.\n"
             "- Sadari penuh peran aktif pengguna: sesuaikan jawaban untuk kebutuhan Peserta, Instruktur, atau Administrator.\n"
             "- Selalu berorientasi mendukung peningkatan kompetensi aparatur di lingkungan Setjen DPD RI."

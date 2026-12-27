@@ -15,6 +15,7 @@ const CATEGORY_MAP = {
     berakhlak: { label: "Core Values BerAKHLAK", icon: "fa-award", colorClass: "cat-berakhlak" },
     keparlemenan: { label: "Keparlemenan DPD RI", icon: "fa-landmark", colorClass: "cat-keparlemenan" },
     lms: { label: "LMS & Literasi Digital", icon: "fa-laptop-code", colorClass: "cat-lms" },
+    corpu: { label: "ASN Corpu, IDP, RAP & HCDP", icon: "fa-university", colorClass: "cat-lms" },
     umum: { label: "Kosakata Umum / Kerja", icon: "fa-comments", colorClass: "cat-umum" }
 };
 
@@ -1002,6 +1003,7 @@ export default function SystemMantaTypeAdmin({ isEmbedded = false, refreshTrigge
                                 <option value="berakhlak">Core Values BerAKHLAK</option>
                                 <option value="keparlemenan">Keparlemenan DPD RI</option>
                                 <option value="lms">LMS & Digital</option>
+                                <option value="corpu">ASN Corpu, IDP, RAP & HCDP</option>
                                 <option value="umum">Kosakata Umum</option>
                             </select>
 
@@ -1552,6 +1554,7 @@ export default function SystemMantaTypeAdmin({ isEmbedded = false, refreshTrigge
                                             <option value="keparlemenan">Keparlemenan DPD RI</option>
                                             <option value="berakhlak">Core Values BerAKHLAK</option>
                                             <option value="lms">LMS & Literasi Digital</option>
+                                            <option value="corpu">ASN Corpu, IDP, RAP & HCDP</option>
                                             <option value="umum">Kosakata Umum / Kerja</option>
                                         </select>
                                     </div>
@@ -1918,6 +1921,7 @@ export default function SystemMantaTypeAdmin({ isEmbedded = false, refreshTrigge
                                                 <option value="keparlemenan">Keparlemenan DPD RI</option>
                                                 <option value="berakhlak">Core Values BerAKHLAK</option>
                                                 <option value="lms">LMS & Literasi Digital</option>
+                                                <option value="corpu">ASN Corpu, IDP, RAP & HCDP</option>
                                             </select>
                                             <span className="form-text-hint">Digunakan jika kolom kategori tidak terisi di baris file.</span>
                                         </div>

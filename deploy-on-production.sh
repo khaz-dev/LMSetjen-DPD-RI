@@ -76,6 +76,8 @@ UNOR_INDUK_VERSION="unor-induk-v1"
 UNOR_INDUK_MARKER_FILE="${DEPLOY_STATE_DIR}/unor_induk_version"
 HCDP_FORUM_SEED_VERSION="hcdp-forum-v2"
 HCDP_FORUM_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/hcdp_forum_seed_version"
+MANTATYPE_CORPU_VERSION="mantatype-corpu-v1"
+MANTATYPE_CORPU_MARKER_FILE="${DEPLOY_STATE_DIR}/mantatype_corpu_version"
 
 # Backup paths
 BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -873,6 +875,17 @@ deploy_update_with_data_refresh() {
             printf '%s\n' "$HCDP_FORUM_SEED_VERSION" > "$HCDP_FORUM_SEED_MARKER_FILE"
         else
             print_warning "HCDP Forum Topics generation encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$MANTATYPE_CORPU_MARKER_FILE" ] && [ "$(cat "$MANTATYPE_CORPU_MARKER_FILE" 2>/dev/null || true)" = "$MANTATYPE_CORPU_VERSION" ]; then
+        print_success "MantaType Corpu vocabulary seed (${MANTATYPE_CORPU_VERSION}) already applied; skipping"
+    else
+        print_verbose "Seeding MantaType Corpu/IDP/RAP/HCDP vocabulary..."
+        if run_compose exec -T backend python manage.py seed_corpu_mantatype_words 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$MANTATYPE_CORPU_VERSION" > "$MANTATYPE_CORPU_MARKER_FILE"
+        else
+            print_warning "MantaType Corpu vocabulary seed encountered a warning (continuing deployment)"
         fi
     fi
     print_verbose "Indexing Manta AI RAG content..."

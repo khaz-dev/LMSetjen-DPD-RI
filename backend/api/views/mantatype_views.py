@@ -56,13 +56,15 @@ def normalize_difficulty(val, word_str=""):
 
 def normalize_category(val, default_category='umum'):
     """
-    Normalisasi kategori: 'berakhlak', 'keparlemenan', 'lms', 'umum'
+    Normalisasi kategori: 'berakhlak', 'keparlemenan', 'lms', 'corpu', 'umum'
     """
     if not val or not str(val).strip():
         return default_category or 'umum'
 
     val_clean = str(val).strip().lower()
-    if any(k in val_clean for k in ['akhlak', 'berakhlak', 'core value', 'asn', 'corevalues']):
+    if any(k in val_clean for k in ['corpu', 'idp', 'rap', 'hcdp', 'rpl', 'skj', 'skp', 'kirkpatrick', 'corporate']):
+        return 'corpu'
+    elif any(k in val_clean for k in ['akhlak', 'berakhlak', 'core value', 'asn', 'corevalues']):
         return 'berakhlak'
     elif any(k in val_clean for k in ['parlemen', 'keparlemenan', 'dpd', 'senator', 'sidang', 'ruu', 'komite', 'bap', 'purt']):
         return 'keparlemenan'
@@ -70,7 +72,7 @@ def normalize_category(val, default_category='umum'):
         return 'lms'
     elif 'umum' in val_clean or 'kerja' in val_clean or 'budaya' in val_clean:
         return 'umum'
-    elif val_clean in ('berakhlak', 'keparlemenan', 'lms', 'umum'):
+    elif val_clean in ('berakhlak', 'keparlemenan', 'lms', 'corpu', 'umum'):
         return val_clean
     return default_category or 'umum'
 

@@ -28,7 +28,7 @@ function BaseFooter() {
 
   const config = {
     brand: {
-      name: "LMSetjen DPD RI",
+      name: "Setjen DPD RI Corpu",
       description: "Platform e-learning Biro Organisasi Keanggotaan dan Kepegawaian (OKK) Setjen DPD RI untuk pelatihan digital & pengembangan kompetensi aparatur sipil negara terpadu.",
       copyright: `©${currentYear} Biro OKK Setjen DPD RI`,
       version: `${version || APP_VERSION}`

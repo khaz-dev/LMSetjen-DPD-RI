@@ -212,6 +212,24 @@ class CorpuMyRolesAPIView(APIView):
                     })
                 else:
                     evidence_pending_count = ev_qs.values('idp_id').distinct().count()
+        own_realized_jp = 0
+        own_target_jp = 0
+        if is_internal and active_period:
+            cert_qs = Certificate.objects.filter(
+                user=user,
+                is_valid=True,
+                date__year=active_period.year,
+            ).exclude(integrity_status='rejected')
+            cert_course_ids = set(cert_qs.values_list('course_id', flat=True))
+            cert_jp = int(cert_qs.aggregate(s=Sum('course__total_jam_pelatihan'))['s'] or 0)
+            rpl_jp = 0
+            if own_idp:
+                for it in own_idp.plan_items.all():
+                    own_target_jp += int(it.target_jp or 0)
+                    if it.evidence_verified and it.linked_course_id not in cert_course_ids:
+                        rpl_jp += int(it.realized_jp or 0)
+            own_realized_jp = cert_jp + rpl_jp
+
         corpu_verify_pending_count = kk_pending_count + clo_pending_count + evidence_pending_count
 
         return Response({
@@ -224,6 +242,8 @@ class CorpuMyRolesAPIView(APIView):
                 'needs_own_idp': needs_own_idp,
                 'needs_skp_activation': needs_skp_activation,
                 'own_idp_status': own_status,
+                'own_realized_jp': own_realized_jp,
+                'own_target_jp': own_target_jp,
                 'subordinate_pending_count': subordinate_pending_count,
                 'kk_pending_count': kk_pending_count,
                 'clo_pending_count': clo_pending_count,
@@ -3949,12 +3969,22 @@ class CorpuExecutiveAnalyticsAPIView(APIView):
         ).select_related('idp__organization_unit', 'competency')
         cat_stats = {}
         unit_ikk = {}
+        method_stats = {
+            'FORMAL': {'method': 'FORMAL', 'label': 'Formal (10%)', 'benchmark_pct': 10, 'items': 0, 'target_jp': 0, 'realized_jp': 0},
+            'SOCIAL': {'method': 'SOCIAL', 'label': 'Social (20%)', 'benchmark_pct': 20, 'items': 0, 'target_jp': 0, 'realized_jp': 0},
+            'EXPERIENTIAL': {'method': 'EXPERIENTIAL', 'label': 'Experiential (70%)', 'benchmark_pct': 70, 'items': 0, 'target_jp': 0, 'realized_jp': 0},
+        }
         priority_weights = {'TINGGI': 100, 'SEDANG': 60, 'RENDAH': 30}
         weighted_gap_sum = 0
         total_items = 0
 
         for item in plan_items_qs:
             total_items += 1
+            m_key = item.method if item.method in method_stats else 'FORMAL'
+            method_stats[m_key]['items'] += 1
+            method_stats[m_key]['target_jp'] += int(item.target_jp or 0)
+            if item.evidence_verified or item.is_completed:
+                method_stats[m_key]['realized_jp'] += int(item.realized_jp or 0)
             cat = item.competency_category or 'TEKNIS'
             if cat not in cat_stats:
                 cat_stats[cat] = {'category': cat, 'total': 0, 'completed': 0, 'high_priority': 0, 'gap_score': 0}
@@ -3999,6 +4029,16 @@ class CorpuExecutiveAnalyticsAPIView(APIView):
             for u in unit_ikk.values()
         ]
         overall_ikk = round(weighted_gap_sum / total_items, 1) if total_items else 0
+
+        total_method_target_jp = sum(m['target_jp'] for m in method_stats.values())
+        total_method_realized_jp = sum(m['realized_jp'] for m in method_stats.values())
+        method_10_20_70_list = []
+        for m in method_stats.values():
+            method_10_20_70_list.append({
+                **m,
+                'target_share_pct': round((m['target_jp'] / total_method_target_jp) * 100, 1) if total_method_target_jp else 0,
+                'realized_share_pct': round((m['realized_jp'] / total_method_realized_jp) * 100, 1) if total_method_realized_jp else 0,
+            })
 
         # 6. Ringkasan Evaluasi Kirkpatrick Berlapis Level 1-4 (Pasal 6 Persesjen)
         hcdp_eval_qs = HCDPEvaluation.objects.all()
@@ -4118,6 +4158,8 @@ class CorpuExecutiveAnalyticsAPIView(APIView):
                 (13, 'Kirkpatrick L3 Behavior (1-5)', l3_final, 'Rata-rata penerapan perilaku kerja (Atasan IDP & Form 9 HCDP)'),
                 (14, 'Kirkpatrick L4 Result (1-5)', l4_final, 'Rata-rata dampak terhadap kinerja/IKU unit (Atasan IDP & Form 9 HCDP)'),
                 (15, 'Alumni Re-entry S2/S3 (Total)', reentry_qs.count(), f"Selesai diseminasi: {reentry_qs.filter(dissemination_status='COMPLETED').count()} alumni"),
+                (16, 'Komposisi 10-20-70 Instansi (Target JP)', f"{total_method_target_jp} JP", ' | '.join(f"{m['label']}: {m['target_jp']} JP ({m['target_share_pct']}%)" for m in method_10_20_70_list)),
+                (17, 'Komposisi 10-20-70 Instansi (Realisasi Sah JP)', f"{total_method_realized_jp} JP", ' | '.join(f"{m['label']}: {m['realized_jp']} JP ({m['realized_share_pct']}%)" for m in method_10_20_70_list)),
             ]
             for idx_r, row_vals in enumerate(summary_rows):
                 fill = alt_fill if idx_r % 2 else wht_fill
@@ -4246,6 +4288,11 @@ class CorpuExecutiveAnalyticsAPIView(APIView):
                 'completed': reentry_qs.filter(dissemination_status='COMPLETED').count(),
             },
             'skj_domain_summary': _compute_skj_domain_summary(plan_items_qs, hcdp_period=hcdp_period),
+            'learning_mix_10_20_70': {
+                'total_target_jp': total_method_target_jp,
+                'total_realized_jp': total_method_realized_jp,
+                'by_method': method_10_20_70_list,
+            },
             'audit_logs': audit_data,
         })
 

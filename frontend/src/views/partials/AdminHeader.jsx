@@ -369,7 +369,7 @@ function AdminHeader() {
                     <div className="brand-content">
                         <i className="fas fa-shield-alt brand-icon"></i>
                         <div className="brand-text">
-                            <span className="brand-title">LMSetjen DPD RI</span>
+                            <span className="brand-title">Setjen DPD RI Corpu</span>
                             <span className="brand-subtitle">Admin Panel</span>
                         </div>
                     </div>

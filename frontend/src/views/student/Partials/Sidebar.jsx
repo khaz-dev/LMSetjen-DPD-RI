@@ -41,9 +41,11 @@ function Sidebar() {
         };
         fetchAlerts();
         window.addEventListener("corpu-alerts-updated", fetchAlerts);
+        window.addEventListener("studentProgressUpdated", fetchAlerts);
         return () => {
             mounted = false;
             window.removeEventListener("corpu-alerts-updated", fetchAlerts);
+            window.removeEventListener("studentProgressUpdated", fetchAlerts);
         };
     }, [isInternalUser]);
 
@@ -240,6 +242,15 @@ function Sidebar() {
                                                 {(idpAlerts.needs_skp_activation || idpAlerts.own_idp_status === 'APPROVED_CLO') && (
                                                     <span className="badge bg-info text-dark" style={{ fontSize: "0.62rem" }} title="IDP sudah disetujui CLO. Klik Tandai Aktif di SKP pada Langkah 5.">
                                                         Aktivasi SKP
+                                                    </span>
+                                                )}
+                                                {!idpAlerts.needs_own_idp && !idpAlerts.needs_skp_activation && idpAlerts.own_idp_status !== 'APPROVED_CLO' && (
+                                                    <span
+                                                        className={`badge ${(idpAlerts.own_realized_jp || 0) >= 20 ? "bg-success" : "bg-primary-subtle text-primary"}`}
+                                                        style={{ fontSize: "0.62rem" }}
+                                                        title={`Realisasi Sah ${idpAlerts.active_year || ''}: ${idpAlerts.own_realized_jp || 0} / 20 JP`}
+                                                    >
+                                                        {idpAlerts.own_realized_jp || 0}/20 JP
                                                     </span>
                                                 )}
                                             </span>
