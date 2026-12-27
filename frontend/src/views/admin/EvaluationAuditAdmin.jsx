@@ -6,6 +6,7 @@ import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationRepor
 import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
 import CorpuExecutiveDashboard from "../../components/Corpu/CorpuExecutiveDashboard";
 import CorpuMaturityTab from "../../components/Corpu/CorpuMaturityTab";
+import CorpuLearningCalendarPanel from "../../components/Corpu/CorpuLearningCalendarPanel";
 import apiInstance from "../../utils/axios";
 import { moment } from "../../utils/dayjs";
 import "./ReportsAdmin.css";
@@ -40,6 +41,14 @@ const resolveEvaluationTab = (tabParam) => {
         t === "7pilar"
     ) {
         return "corpu-maturity";
+    }
+    if (
+        t === "learning-calendar" ||
+        t === "calendar" ||
+        t === "kalender" ||
+        t === "kurikulum"
+    ) {
+        return "learning-calendar";
     }
     return "course-evaluations";
 };
@@ -182,6 +191,26 @@ function EvaluationAuditAdmin() {
             description:
                 "Audit kesiapan & skor maturitas 7 Pilar ASN Corporate University secara real-time beserta deteksi otomatis gap program HCDP",
             component: <CorpuMaturityTab refreshTrigger={refreshTrigger} />,
+        },
+        {
+            id: "learning-calendar",
+            label: "Kalender & Kurikulum Wajib",
+            icon: "fas fa-calendar-alt",
+            badge: (
+                <span
+                    className="tab-badge"
+                    style={{
+                        backgroundColor: "rgba(139, 92, 246, 0.14)",
+                        color: "#6d28d9",
+                        border: "1px solid rgba(139, 92, 246, 0.3)",
+                    }}
+                >
+                    Corpu
+                </span>
+            ),
+            description:
+                "Pengelolaan Kalender Pembelajaran HCDP (Triwulan I–IV) dan CRUD Paket Kurikulum Wajib & Learning Path Onboarding ASN",
+            component: <CorpuLearningCalendarPanel canManage={true} />,
         },
     ];
 

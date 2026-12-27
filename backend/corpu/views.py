@@ -33,6 +33,7 @@ from .models import (
     IDPPerformanceDialog,
     IDPTriwulanEvaluation,
     ReentryDisseminationPlan,
+    CorpuMandatoryCurriculum,
 )
 from .permissions import IsSuperAdminOrAdminForCorpu, IsHCDPManager, IsIDPVerifier, IsCorpuMember, IsKMBridgeAuthorized, is_super_admin_user
 from .reminders import dispatch_idp_reminders
@@ -57,6 +58,7 @@ from .serializers import (
     IDPTriwulanEvaluationSerializer,
     EmployeeIDPSerializer,
     ReentryDisseminationPlanSerializer,
+    CorpuMandatoryCurriculumSerializer,
 )
 
 User = get_user_model()
@@ -5264,8 +5266,7 @@ class CorpuLearningCalendarAPIView(APIView):
         calendar_items = []
         for idx, p in enumerate(progs):
             yr_target = (p.yearly_targets or {}).get(str(year), 0)
-            # Assign logical default quarter cycle if not explicitly encoded in yearly_targets
-            q_label = quarter_labels[idx % 4]
+            q_label = (p.planned_quarter or '').strip() or quarter_labels[idx % 4]
             comp = p.competency_need.competency
             calendar_items.append({
                 'program_id': p.id,
@@ -5277,6 +5278,9 @@ class CorpuLearningCalendarAPIView(APIView):
                 'target_participants': p.target_participants,
                 'yearly_target': int(yr_target or 0),
                 'quarter': q_label,
+                'planned_quarter': p.planned_quarter or '',
+                'schedule_notes': p.schedule_notes or '',
+                'is_default_schedule': not bool((p.planned_quarter or '').strip()),
                 'linked_course_id': p.linked_course_id,
                 'linked_course_title': p.linked_course.title if p.linked_course else None,
                 'linked_course_jp': getattr(p.linked_course, 'total_jam_pelatihan', 0) if p.linked_course else 0,
@@ -5284,53 +5288,90 @@ class CorpuLearningCalendarAPIView(APIView):
                 'linked_forum_title': p.linked_forum_topic.title if p.linked_forum_topic else None,
             })
 
-        published_courses = _get_deduplicated_published_courses(limit=50)
-        def _match_courses(keywords):
-            matched = []
-            for c in published_courses:
-                t_low = (c.title or '').lower()
-                if any(kw in t_low for kw in keywords):
-                    matched.append({
-                        'id': c.id,
-                        'slug': c.slug,
-                        'title': c.title,
-                        'jp': int(getattr(c, 'total_jam_pelatihan', 0) or 4),
-                    })
-            return matched
+        published_courses = _get_deduplicated_published_courses(limit=100)
+        def _match_course_objs(keywords):
+            return [
+                c for c in published_courses
+                if any(kw in (c.title or '').lower() for kw in keywords)
+            ]
 
-        mandatory_paths = [
-            {
-                'code': 'ONBOARDING_ASN',
-                'title': 'Paket Kurikulum Wajib Onboarding ASN & Core Values BerAKHLAK',
-                'audience': 'CPNS / PPPK Baru & Seluruh ASN Setjen DPD RI',
-                'target_jp': 12,
-                'description': 'Penguatan nilai dasar BerAKHLAK, integritas ASN, serta budaya belajar kolaboratif di lingkungan Setjen DPD RI.',
-                'courses': _match_courses(['berakhlak', 'berintegritas', 'integritas']),
-            },
-            {
-                'code': 'DIGITAL_SPBE',
-                'title': 'Paket Kurikulum Transformasi Digital & Literasi Data (SPBE)',
-                'audience': 'Pranata Komputer, Penata Kelola TI & Seluruh Unit Kerja',
-                'target_jp': 10,
-                'description': 'Peningkatan literasi digital, pola pikir inovatif (Design Thinking), dan tata kelola layanan digital parlemen.',
-                'courses': _match_courses(['design thinking', 'digital', 'spbe', 'data', 'siber']),
-            },
-            {
-                'code': 'LEGISLASI_TATA_KELOLA',
-                'title': 'Paket Kurikulum Penguatan Dukungan Legislasi & Tata Kelola',
-                'audience': 'Perancang PUU, Analis Kebijakan, Risalah & Pengelola Kinerja',
-                'target_jp': 10,
-                'description': 'Pendalaman dukungan keahlian legislasi RUU, pengelolaan persidangan, dan akuntabilitas kinerja instansi.',
-                'courses': _match_courses(['legislasi', 'hukum', 'risalah', 'kinerja', 'rb']),
-            },
-        ]
+        if not CorpuMandatoryCurriculum.objects.exists():
+            defaults = [
+                (
+                    'ONBOARDING_ASN',
+                    'Paket Kurikulum Wajib Onboarding ASN & Core Values BerAKHLAK',
+                    'CPNS / PPPK Baru & Seluruh ASN Setjen DPD RI',
+                    12,
+                    'Penguatan nilai dasar BerAKHLAK, integritas ASN, serta budaya belajar kolaboratif di lingkungan Setjen DPD RI.',
+                    ['berakhlak', 'berintegritas', 'integritas'],
+                    1,
+                ),
+                (
+                    'DIGITAL_SPBE',
+                    'Paket Kurikulum Transformasi Digital & Literasi Data (SPBE)',
+                    'Pranata Komputer, Penata Kelola TI & Seluruh Unit Kerja',
+                    10,
+                    'Peningkatan literasi digital, pola pikir inovatif (Design Thinking), dan tata kelola layanan digital parlemen.',
+                    ['design thinking', 'digital', 'spbe', 'data', 'siber'],
+                    2,
+                ),
+                (
+                    'LEGISLASI_TATA_KELOLA',
+                    'Paket Kurikulum Penguatan Dukungan Legislasi & Tata Kelola',
+                    'Perancang PUU, Analis Kebijakan, Risalah & Pengelola Kinerja',
+                    10,
+                    'Pendalaman dukungan keahlian legislasi RUU, pengelolaan persidangan, dan akuntabilitas kinerja instansi.',
+                    ['legislasi', 'hukum', 'risalah', 'kinerja', 'rb'],
+                    3,
+                ),
+            ]
+            for code, title, audience, t_jp, desc, kws, order in defaults:
+                obj, created = CorpuMandatoryCurriculum.objects.get_or_create(
+                    code=code,
+                    defaults={
+                        'title': title,
+                        'audience': audience,
+                        'target_jp': t_jp,
+                        'description': desc,
+                        'display_order': order,
+                        'is_active': True,
+                    },
+                )
+                if created:
+                    matched_objs = _match_course_objs(kws)
+                    if matched_objs:
+                        obj.courses.set(matched_objs)
+
+        curriculums_qs = CorpuMandatoryCurriculum.objects.filter(is_active=True).prefetch_related('courses')
+        mandatory_paths = CorpuMandatoryCurriculumSerializer(curriculums_qs, many=True).data
+        for mp in mandatory_paths:
+            mp['courses_ids'] = mp.get('courses', [])
+            mp['courses'] = mp.get('courses_detail', [])
 
         return Response({
             'year': year,
             'hcdp_period_title': hcdp_period.title if hcdp_period else '-',
             'calendar_items': calendar_items,
             'mandatory_paths': mandatory_paths,
+            'available_courses': [
+                {
+                    'id': c.id,
+                    'slug': c.slug,
+                    'title': c.title,
+                    'jp': int(getattr(c, 'total_jam_pelatihan', 0) or 4),
+                }
+                for c in published_courses
+            ],
         })
+
+
+class CorpuMandatoryCurriculumViewSet(viewsets.ModelViewSet):
+    """CRUD Paket Kurikulum Wajib & Learning Path Onboarding ASN Corpu."""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsHCDPManager]
+    serializer_class = CorpuMandatoryCurriculumSerializer
+    queryset = CorpuMandatoryCurriculum.objects.prefetch_related('courses').all()
+
 
 
 

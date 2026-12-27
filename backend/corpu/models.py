@@ -441,6 +441,18 @@ class HCDPLearningProgram(models.Model):
         blank=True,
         help_text='Target peserta & jadwal per tahun, misal {"2025": 30, "2026": 45}',
     )
+    planned_quarter = models.CharField(
+        max_length=30,
+        blank=True,
+        default='',
+        help_text="Jadwal triwulan pelaksanaan (Triwulan I, Triwulan II, Triwulan III, Triwulan IV, Sepanjang Tahun)",
+    )
+    schedule_notes = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Catatan jadwal/bulan pelaksanaan",
+    )
     estimated_budget = models.DecimalField(max_digits=15, decimal_places=2, default=0, help_text="Estimasi anggaran (IDR)")
     is_verified_clo = models.BooleanField(default=False)
     is_approved_ppk = models.BooleanField(default=False)
@@ -819,3 +831,34 @@ class ReentryDisseminationPlan(models.Model):
 
     def __str__(self):
         return f"{self.user.full_name or self.user.username} - {self.get_program_type_display()} ({self.completion_year})"
+
+
+class CorpuMandatoryCurriculum(models.Model):
+    """
+    Paket Kurikulum Wajib & Learning Path Onboarding ASN Setjen DPD RI.
+    Dikelola oleh Admin HCDP / CLO dan ditampilkan pada Kalender & Kurikulum Wajib.
+    """
+    code = models.CharField(max_length=50, unique=True)
+    title = models.CharField(max_length=255)
+    audience = models.CharField(max_length=255, blank=True, default='', help_text="Sasaran peserta (mis. CPNS/PPPK Baru)")
+    target_jp = models.PositiveIntegerField(default=10)
+    description = models.TextField(blank=True, default='')
+    courses = models.ManyToManyField(
+        'api.Course',
+        blank=True,
+        related_name='mandatory_curriculums',
+        help_text="Daftar kursus LMS yang tergabung dalam paket wajib ini",
+    )
+    display_order = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['display_order', 'id']
+        verbose_name = 'Paket Kurikulum Wajib Corpu'
+        verbose_name_plural = 'Paket Kurikulum Wajib Corpu'
+
+    def __str__(self):
+        return f"{self.code} - {self.title}"
+

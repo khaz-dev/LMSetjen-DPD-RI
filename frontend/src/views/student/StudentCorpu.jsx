@@ -194,7 +194,7 @@ function StudentCorpu() {
                                             onNavigateTab={(tabName) => setActiveTab(tabName)}
                                         />
                                     )}
-                                    {activeTab === 'calendar' && <CorpuLearningCalendarPanel />}
+                                    {activeTab === 'calendar' && <CorpuLearningCalendarPanel canManage={canHcdp} />}
                                 </>
                             )}
                         </div>

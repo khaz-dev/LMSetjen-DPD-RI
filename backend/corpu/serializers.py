@@ -18,6 +18,7 @@ from .models import (
     IDPTriwulanEvaluation,
     HCDPEvaluation,
     ReentryDisseminationPlan,
+    CorpuMandatoryCurriculum,
 )
 
 User = get_user_model()
@@ -205,6 +206,8 @@ class HCDPLearningProgramSerializer(serializers.ModelSerializer):
             'execution_level',
             'execution_level_display',
             'yearly_targets',
+            'planned_quarter',
+            'schedule_notes',
             'estimated_budget',
             'is_verified_clo',
             'is_approved_ppk',
@@ -212,6 +215,39 @@ class HCDPLearningProgramSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = ('created_at', 'updated_at')
+
+
+class CorpuMandatoryCurriculumSerializer(serializers.ModelSerializer):
+    courses_detail = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CorpuMandatoryCurriculum
+        fields = (
+            'id',
+            'code',
+            'title',
+            'audience',
+            'target_jp',
+            'description',
+            'courses',
+            'courses_detail',
+            'display_order',
+            'is_active',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('created_at', 'updated_at')
+
+    def get_courses_detail(self, obj):
+        return [
+            {
+                'id': c.id,
+                'slug': c.slug,
+                'title': c.title,
+                'jp': int(getattr(c, 'total_jam_pelatihan', 0) or 4),
+            }
+            for c in obj.courses.all()
+        ]
 
 
 class HCDPCompetencyNeedSerializer(serializers.ModelSerializer):

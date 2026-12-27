@@ -26,6 +26,7 @@ from .views import (
     CorpuMaturityAssessmentAPIView,
     CorpuKMBridgeAPIView,
     CorpuLearningCalendarAPIView,
+    CorpuMandatoryCurriculumViewSet,
 )
 
 router = DefaultRouter()
@@ -45,6 +46,7 @@ router.register(r'idp/quarterly-evaluations', IDPTriwulanEvaluationViewSet, base
 router.register(r'idp/verification', IDPVerificationViewSet, basename='corpu-idp-verification')
 router.register(r'hcdp/evaluations', HCDPEvaluationViewSet, basename='corpu-hcdp-evaluations')
 router.register(r'hcdp/reentry-plans', ReentryDisseminationPlanViewSet, basename='corpu-hcdp-reentry-plans')
+router.register(r'hcdp/mandatory-curriculums', CorpuMandatoryCurriculumViewSet, basename='corpu-mandatory-curriculums')
 
 urlpatterns = [
     path('my-roles/', CorpuMyRolesAPIView.as_view(), name='corpu-my-roles'),
