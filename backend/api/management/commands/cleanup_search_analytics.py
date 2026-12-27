@@ -114,16 +114,16 @@ class Command(BaseCommand):
             for q_key, info in grouped_zero.items():
                 display_q = info['display'][:255]
                 uniq_cnt = max(1, len(info['users']))
-                cg, created = ContentGap.objects.get_or_create(
-                    search_query=display_q,
-                    defaults={
-                        'attempt_count': info['count'],
-                        'unique_users': uniq_cnt,
-                        'priority_score': ContentGap.calculate_priority_score(info['count'], uniq_cnt),
-                        'suggested_course_title': display_q,
-                    },
-                )
-                if not created:
+                cg = ContentGap.objects.filter(search_query__iexact=display_q).first()
+                if cg is None:
+                    cg = ContentGap.objects.create(
+                        search_query=display_q,
+                        attempt_count=info['count'],
+                        unique_users=uniq_cnt,
+                        priority_score=ContentGap.calculate_priority_score(info['count'], uniq_cnt),
+                        suggested_course_title=display_q,
+                    )
+                else:
                     cg.attempt_count = max(cg.attempt_count, info['count'])
                     cg.unique_users = max(cg.unique_users, uniq_cnt)
                     cg.priority_score = ContentGap.calculate_priority_score(cg.attempt_count, cg.unique_users)
