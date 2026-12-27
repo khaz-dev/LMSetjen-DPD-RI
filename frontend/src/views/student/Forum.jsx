@@ -1,4 +1,4 @@
- mainimport React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -823,9 +823,13 @@ function Forum() {
         }
     }, [activeTab, fetchTopics, fetchCourseDiscussions, fetchMyDiscussions]);
 
-    // Switch tab handler - clears active in-place views
+    // Switch tab handler - clears active in-place views and incompatible status filters
     const handleSwitchTab = (tab) => {
         setActiveTab(tab);
+        if (tab === "course-discussions" && ["bookmarked", "internal"].includes(statusFilter)) {
+            setStatusFilter("all");
+            setCoursePage(1);
+        }
         setViewingTopic(null);
         setViewingCourseQA(null);
     };
@@ -2612,8 +2616,10 @@ function Forum() {
                                                 }}
                                             >
                                                 <option value="all">Semua Status</option>
-                                                <option value="bookmarked">⭐ Disimpan (Favorit)</option>
-                                                {isInternalSetjen && (
+                                                {activeTab !== "course-discussions" && (
+                                                    <option value="bookmarked">⭐ Disimpan (Favorit)</option>
+                                                )}
+                                                {activeTab !== "course-discussions" && isInternalSetjen && (
                                                     <option value="internal">🔒 Khusus Setjen DPD RI</option>
                                                 )}
                                                 <option value="solved">Terpecahkan</option>
@@ -2638,6 +2644,7 @@ function Forum() {
                                                 <option value="newest">Terbaru</option>
                                                 <option value="popular">Terpopuler</option>
                                                 <option value="active">Aktivitas Terakhir</option>
+                                                <option value="oldest">Terlama</option>
                                             </select>
                                         </div>
                                     </div>
@@ -3986,9 +3993,13 @@ function Forum() {
                                                                 </span>
                                                             </div>
 
-                                                            <h3 className="card-title-compact">{qa.title}</h3>
+                                                            <h3 className="card-title-compact">
+                                                                {renderHighlightedText(qa.title, searchQuery)}
+                                                            </h3>
                                                             {qa.messages?.[0]?.message && (
-                                                                <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
+                                                                <p className="card-snippet-compact">
+                                                                    {renderHighlightedText(stripMarkdown(qa.messages[0].message, 160), searchQuery)}
+                                                                </p>
                                                             )}
 
                                                             <div className="card-bottom-meta">
@@ -4133,9 +4144,13 @@ function Forum() {
                                                                     <span className="micro-badge-course">{qa.course_title}</span>
                                                                     <span className="card-time">{dayjs(qa.date).fromNow()}</span>
                                                                 </div>
-                                                                <h4 className="card-title-compact">{qa.title}</h4>
+                                                                <h4 className="card-title-compact">
+                                                                    {renderHighlightedText(qa.title, searchQuery)}
+                                                                </h4>
                                                                 {qa.messages?.[0]?.message && (
-                                                                    <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
+                                                                    <p className="card-snippet-compact">
+                                                                        {renderHighlightedText(stripMarkdown(qa.messages[0].message, 160), searchQuery)}
+                                                                    </p>
                                                                 )}
                                                             </div>
                                                         ))}

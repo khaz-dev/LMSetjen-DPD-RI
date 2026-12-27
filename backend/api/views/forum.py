@@ -1,5 +1,6 @@
 import os
-from django.db.models import Q, Count, F
+from django.db.models import Q, Count, F, OuterRef, Subquery, IntegerField
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
@@ -133,7 +134,7 @@ class ForumTopicListCreateAPIView(generics.ListCreateAPIView):
             else:
                 queryset = queryset.filter(category__slug=category_param)
 
-        # Search Query
+        # Search Query (includes topic fields and reply message content)
         search = self.request.query_params.get('search', '').strip()
         if search:
             queryset = queryset.filter(
@@ -141,8 +142,9 @@ class ForumTopicListCreateAPIView(generics.ListCreateAPIView):
                 Q(content__icontains=search) |
                 Q(category__name__icontains=search) |
                 Q(user__full_name__icontains=search) |
-                Q(user__username__icontains=search)
-            )
+                Q(user__username__icontains=search) |
+                Q(replies__message__icontains=search)
+            ).distinct()
 
         # Status & Special Filter
         filter_status = self.request.query_params.get('filter')
@@ -714,13 +716,16 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
             else:
                 return api_models.Question_Answer.objects.none()
 
-        # Filter by specific course
+        # Filter by specific course (supports both numeric 6-digit course_id ShortUUID and integer PK)
         course_param = self.request.query_params.get('course_id')
         if course_param and course_param != 'all':
-            if str(course_param).isdigit():
-                queryset = queryset.filter(course_id=course_param)
+            course_str = str(course_param).strip()
+            if course_str.isdigit():
+                queryset = queryset.filter(
+                    Q(course__course_id=course_str) | Q(course_id=int(course_str))
+                )
             else:
-                queryset = queryset.filter(course__course_id=course_param)
+                queryset = queryset.filter(course__course_id=course_str)
 
         # Optional scope='mine' for "Diskusi Saya" tab (composable with status/search/sort filters)
         scope = self.request.query_params.get('scope')
@@ -746,8 +751,16 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
         if filter_status == 'solved':
             queryset = queryset.filter(is_solved=True)
         elif filter_status == 'unanswered':
-            # replied messages only has original message (count <= 1)
-            queryset = queryset.annotate(msg_count=Count('reply_messages')).filter(msg_count__lte=1)
+            # Use isolated Subquery so JOINs from search/scope=mine never skew reply count
+            msg_count_sq = (
+                api_models.Question_Answer_Message.objects.filter(question=OuterRef('pk'))
+                .values('question')
+                .annotate(cnt=Count('id'))
+                .values('cnt')[:1]
+            )
+            queryset = queryset.annotate(
+                total_msg_count=Coalesce(Subquery(msg_count_sq, output_field=IntegerField()), 0)
+            ).filter(total_msg_count__lte=1)
         elif filter_status == 'pinned':
             queryset = queryset.filter(is_pinned=True)
         elif filter_status == 'my_questions':
@@ -760,7 +773,16 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
         # Sorting
         sort = self.request.query_params.get('sort', 'newest')
         if sort == 'popular':
-            queryset = queryset.annotate(like_cnt=Count('likes')).order_by('-is_pinned', '-like_cnt', '-date')
+            queryset = queryset.annotate(like_cnt=Count('likes', distinct=True)).order_by('-is_pinned', '-like_cnt', '-date')
+        elif sort == 'active':
+            last_reply_sq = (
+                api_models.Question_Answer_Message.objects.filter(question=OuterRef('pk'))
+                .order_by('-date')
+                .values('date')[:1]
+            )
+            queryset = queryset.annotate(
+                last_activity=Coalesce(Subquery(last_reply_sq), F('date'))
+            ).order_by('-is_pinned', '-last_activity', '-date')
         elif sort == 'oldest':
             queryset = queryset.order_by('-is_pinned', 'date')
         else:  # newest
