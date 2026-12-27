@@ -1221,7 +1221,7 @@ function CorpuGovernanceAdmin() {
                                                             <th>Unit / Kepakaran</th>
                                                             <th>SK &amp; Catatan</th>
                                                             <th>Status</th>
-                                                            <th className="text-end">Aksi</th>
+                                                            <th className="text-center">Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -1679,7 +1679,7 @@ function CorpuGovernanceAdmin() {
                                                             <th>Kategori</th>
                                                             <th>Jabatan Sasaran</th>
                                                             <th>Level</th>
-                                                            <th className="text-end">Aksi</th>
+                                                            <th className="text-center">Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -2069,7 +2069,7 @@ function CorpuGovernanceAdmin() {
                                                             <th>Unit Kerja</th>
                                                             <th>Sasaran &amp; Indikator</th>
                                                             <th>Target</th>
-                                                            <th className="text-end">Aksi</th>
+                                                            <th className="text-center">Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -2533,7 +2533,7 @@ function CorpuGovernanceAdmin() {
                                                             <th style={{ minWidth: '240px' }}>Rumpun Kepakaran (Ubah Cepat)</th>
                                                             <th>Kompetensi SKJ</th>
                                                             <th>Status</th>
-                                                            <th className="text-end">Aksi</th>
+                                                            <th className="text-center">Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>

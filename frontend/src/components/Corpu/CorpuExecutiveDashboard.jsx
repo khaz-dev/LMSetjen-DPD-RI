@@ -557,7 +557,7 @@ function CorpuExecutiveDashboard({
                             <table className="table table-sm table-hover align-middle mb-0 small">
                                 <thead className="table-light">
                                     <tr>
-                                        <th style={{ width: '44px' }}>No.</th>
+                                        <th className="text-center" style={{ width: '44px' }}>No.</th>
                                         <th>Unit Organisasi</th>
                                         <th className="text-center">Butir IDP</th>
                                         <th className="text-center">Gap Prioritas Tinggi</th>
@@ -570,7 +570,7 @@ function CorpuExecutiveDashboard({
                                         <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada data IKK unit kerja.</td></tr>
                                     ) : pagedIkkUnits.map((u, idx) => (
                                         <tr key={u.unit_name}>
-                                            <td className="text-muted">{(safeIkkPage - 1) * execPageSize + idx + 1}</td>
+                                            <td className="text-muted text-center">{(safeIkkPage - 1) * execPageSize + idx + 1}</td>
                                             <td className="fw-semibold">{u.unit_name}</td>
                                             <td className="text-center">{u.total_items}</td>
                                             <td className="text-center"><span className="badge bg-danger-subtle text-danger">{u.high_priority_gaps}</span></td>
@@ -708,7 +708,7 @@ function CorpuExecutiveDashboard({
                             <table className="table table-sm table-hover align-middle mb-0 small">
                                 <thead className="table-light">
                                     <tr>
-                                        <th style={{ width: '44px' }}>No.</th>
+                                        <th className="text-center" style={{ width: '44px' }}>No.</th>
                                         <th>Unit Organisasi</th>
                                         <th className="text-center">Total</th>
                                         <th className="text-center">Draf/Revisi</th>
@@ -721,7 +721,7 @@ function CorpuExecutiveDashboard({
                                         <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada data IDP pada tahun {year}.</td></tr>
                                     ) : pagedProgUnits.map((u, idx) => (
                                         <tr key={u.unit_name}>
-                                            <td className="text-muted">{(safeProgUnitPage - 1) * execPageSize + idx + 1}</td>
+                                            <td className="text-muted text-center">{(safeProgUnitPage - 1) * execPageSize + idx + 1}</td>
                                             <td className="fw-semibold">{u.unit_name}</td>
                                             <td className="text-center">{u.total}</td>
                                             <td className="text-center"><span className="badge bg-secondary-subtle text-dark">{u.draft}</span></td>
@@ -794,7 +794,7 @@ function CorpuExecutiveDashboard({
                             <table className="table table-sm table-hover align-middle mb-0 small">
                                 <thead className="table-light">
                                     <tr>
-                                        <th style={{ width: '44px' }}>No.</th>
+                                        <th className="text-center" style={{ width: '44px' }}>No.</th>
                                         <th>Waktu</th>
                                         <th>Aktor</th>
                                         <th>Aktivitas</th>
@@ -807,7 +807,7 @@ function CorpuExecutiveDashboard({
                                         const badge = getAuditBadge(a);
                                         return (
                                             <tr key={a.id}>
-                                                <td className="text-muted">{(safeAuditPage - 1) * execPageSize + idx + 1}</td>
+                                                <td className="text-muted text-center">{(safeAuditPage - 1) * execPageSize + idx + 1}</td>
                                                 <td className="text-muted" style={{ whiteSpace: 'nowrap', fontSize: '0.72rem' }}>
                                                     {new Date(a.timestamp).toLocaleString('id-ID')}
                                                 </td>

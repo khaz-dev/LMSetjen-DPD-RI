@@ -210,7 +210,7 @@ function EvaluationAuditAdmin() {
             ),
             description:
                 "Pengelolaan Kalender Pembelajaran HCDP (Triwulan I–IV) dan CRUD Paket Kurikulum Wajib & Learning Path Onboarding ASN",
-            component: <CorpuLearningCalendarPanel canManage={true} />,
+            component: <CorpuLearningCalendarPanel canManage={true} isAdminView={true} />,
         },
     ];
 

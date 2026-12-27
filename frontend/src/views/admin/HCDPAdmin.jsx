@@ -2387,12 +2387,12 @@ export function HCDPWorkspacePanel() {
                                                     <table className="table table-hover align-middle mb-0 small">
                                                         <thead className="table-light">
                                                             <tr>
-                                                                <th style={{ width: '46px' }}>No.</th>
+                                                                <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                                 <th>Mandat / Sasaran</th>
                                                                 <th>Cakupan &amp; Unit</th>
                                                                 <th>Learning Problem</th>
                                                                 <th>Non-Learning Problem</th>
-                                                                <th className="text-end">Aksi</th>
+                                                                <th className="text-center">Aksi</th>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
@@ -2400,7 +2400,7 @@ export function HCDPWorkspacePanel() {
                                                                 <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada mandat strategis yang sesuai filter.</td></tr>
                                                             ) : pagedMandates.map((m, idx) => (
                                                                 <tr key={m.id} className={editingMandateId === m.id ? 'table-warning' : ''}>
-                                                                    <td className="text-muted">{((safeMandatePage - 1) * hcdpPageSize) + idx + 1}</td>
+                                                                    <td className="text-muted text-center">{((safeMandatePage - 1) * hcdpPageSize) + idx + 1}</td>
                                                                     <td className="fw-semibold">
                                                                         {m.mandate_title}
                                                                         {m.is_center_of_excellence && <span className="badge bg-warning text-dark ms-1">CoE</span>}
@@ -2753,12 +2753,12 @@ export function HCDPWorkspacePanel() {
                                                     <table className="table table-hover align-middle mb-0 small">
                                                         <thead className="table-light">
                                                             <tr>
-                                                                <th style={{ width: '46px' }}>No.</th>
+                                                                <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                                 <th>Kompetensi &amp; Profil Gap</th>
                                                                 <th>Mandat Terkait</th>
                                                                 <th>Sasaran Peserta</th>
                                                                 <th>Aspek &amp; Metode</th>
-                                                                <th className="text-end">Aksi</th>
+                                                                <th className="text-center">Aksi</th>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
@@ -2766,7 +2766,7 @@ export function HCDPWorkspacePanel() {
                                                                 <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada kebutuhan kompetensi yang sesuai filter.</td></tr>
                                                             ) : pagedNeeds.map((n, idx) => (
                                                                 <tr key={n.id} className={editingNeedId === n.id ? 'table-warning' : ''}>
-                                                                    <td className="text-muted">{((safeNeedPage - 1) * hcdpPageSize) + idx + 1}</td>
+                                                                    <td className="text-muted text-center">{((safeNeedPage - 1) * hcdpPageSize) + idx + 1}</td>
                                                                     <td>
                                                                         <div className="fw-semibold">{n.competency_name}</div>
                                                                         <span className="badge bg-info-subtle text-info">{n.competency_type_display}</span>
@@ -3362,14 +3362,14 @@ export function HCDPWorkspacePanel() {
                                                     <table className="table table-hover align-middle mb-0 small">
                                                         <thead className="table-light">
                                                             <tr>
-                                                                <th style={{ width: '46px' }}>No.</th>
+                                                                <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                                 <th>Kompetensi &amp; Tujuan</th>
                                                                 <th>Metode &amp; Jalur</th>
                                                                 <th>Level &amp; Konten</th>
                                                                 <th>Target 5 Thn</th>
                                                                 <th>Anggaran</th>
                                                                 <th>Status</th>
-                                                                <th className="text-end">Aksi</th>
+                                                                <th className="text-center">Aksi</th>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
@@ -3377,7 +3377,7 @@ export function HCDPWorkspacePanel() {
                                                                 <tr><td colSpan="8" className="text-center py-4 text-muted">Belum ada program pembelajaran HCDP yang sesuai filter.</td></tr>
                                                             ) : pagedPrograms.map((p, idx) => (
                                                                 <tr key={p.id}>
-                                                                    <td className="text-muted">{((safeProgPage - 1) * hcdpPageSize) + idx + 1}</td>
+                                                                    <td className="text-muted text-center">{((safeProgPage - 1) * hcdpPageSize) + idx + 1}</td>
                                                                     <td>
                                                                         <div className="fw-semibold">{p.competency_name}</div>
                                                                         <div className="text-muted" style={{ fontSize: '0.75rem' }}>{p.learning_objective}</div>
@@ -3844,45 +3844,119 @@ export function HCDPWorkspacePanel() {
                                                         </div>
                                                     </div>
 
-                                                    <div className="mb-2 p-2 rounded bg-light border">
-                                                        <label className="form-label fw-semibold mb-1 d-block">5. Kesesuaian Penyelenggaraan (Formulir 7)</label>
-                                                        <div className="d-flex flex-wrap gap-3">
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evPath" checked={evalForm.pathway_aligned} onChange={(e) => setEvalForm({ ...evalForm, pathway_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evPath">Jalur Belajar Sesuai</label>
-                                                            </div>
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evSched" checked={evalForm.schedule_and_quota_aligned} onChange={(e) => setEvalForm({ ...evalForm, schedule_and_quota_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evSched">Jadwal &amp; Kuota Sesuai</label>
-                                                            </div>
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evBud" checked={evalForm.budget_aligned} onChange={(e) => setEvalForm({ ...evalForm, budget_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evBud">Anggaran Sesuai</label>
-                                                            </div>
-                                                        </div>
-                                                    </div>
+                                                    {(() => {
+                                                        const f7Items = [
+                                                            { id: 'evPath', key: 'pathway_aligned', label: 'Jalur Belajar' },
+                                                            { id: 'evSched', key: 'schedule_and_quota_aligned', label: 'Jadwal & Kuota' },
+                                                            { id: 'evBud', key: 'budget_aligned', label: 'Anggaran' },
+                                                        ];
+                                                        const f8Items = [
+                                                            { id: 'evObj', key: 'objective_aligned', label: 'Tujuan' },
+                                                            { id: 'evPart', key: 'participant_aligned', label: 'Sasaran' },
+                                                            { id: 'evMet', key: 'method_aligned', label: 'Metode' },
+                                                            { id: 'evCont', key: 'content_aligned', label: 'Konten / Kurikulum' },
+                                                        ];
+                                                        const f7OkCount = f7Items.filter((x) => Boolean(evalForm[x.key])).length;
+                                                        const f8OkCount = f8Items.filter((x) => Boolean(evalForm[x.key])).length;
+                                                        const allF7 = f7OkCount === f7Items.length;
+                                                        const allF8 = f8OkCount === f8Items.length;
 
-                                                    <div className="mb-2 p-2 rounded bg-light border">
-                                                        <label className="form-label fw-semibold mb-1 d-block">6. Kesesuaian Desain Pembelajaran (Formulir 8)</label>
-                                                        <div className="d-flex flex-wrap gap-3">
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evObj" checked={evalForm.objective_aligned} onChange={(e) => setEvalForm({ ...evalForm, objective_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evObj">Tujuan Sesuai</label>
+                                                        return (
+                                                            <div className="row g-2 mb-2">
+                                                                <div className="col-md-6">
+                                                                    <div className="p-2 rounded border bg-white shadow-sm h-100 border-start border-3 border-primary">
+                                                                        <div className="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                                                            <span className="fw-semibold text-dark" style={{ fontSize: '0.78rem' }}>
+                                                                                5. Kesesuaian Penyelenggaraan <span className="text-muted fw-normal">(Form 7)</span>
+                                                                            </span>
+                                                                            <div className="d-flex align-items-center gap-1">
+                                                                                <span className={`badge ${allF7 ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-dark'}`} style={{ fontSize: '0.67rem' }}>
+                                                                                    {f7OkCount}/{f7Items.length}
+                                                                                </span>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-link p-0 text-primary"
+                                                                                    style={{ fontSize: '0.69rem', textDecoration: 'none' }}
+                                                                                    onClick={() => setEvalForm((prev) => ({
+                                                                                        ...prev,
+                                                                                        pathway_aligned: !allF7,
+                                                                                        schedule_and_quota_aligned: !allF7,
+                                                                                        budget_aligned: !allF7,
+                                                                                    }))}
+                                                                                >
+                                                                                    {allF7 ? 'Reset' : 'Semua'}
+                                                                                </button>
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="d-flex flex-wrap gap-1">
+                                                                            {f7Items.map((item) => {
+                                                                                const checked = Boolean(evalForm[item.key]);
+                                                                                return (
+                                                                                    <button
+                                                                                        key={item.id}
+                                                                                        type="button"
+                                                                                        aria-pressed={checked}
+                                                                                        onClick={() => setEvalForm((prev) => ({ ...prev, [item.key]: !checked }))}
+                                                                                        className={`btn btn-sm py-1 px-2 d-inline-flex align-items-center gap-1 ${checked ? 'btn-primary-subtle text-primary border border-primary-subtle fw-semibold' : 'btn-light text-muted border'}`}
+                                                                                        style={{ fontSize: '0.73rem', borderRadius: '6px' }}
+                                                                                    >
+                                                                                        <i className={`fas ${checked ? 'fa-check-circle text-primary' : 'fa-circle text-secondary opacity-50'}`} style={{ fontSize: '0.72rem' }} />
+                                                                                        <span>{item.label}</span>
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="col-md-6">
+                                                                    <div className="p-2 rounded border bg-white shadow-sm h-100 border-start border-3 border-info">
+                                                                        <div className="d-flex justify-content-between align-items-center gap-1 mb-2">
+                                                                            <span className="fw-semibold text-dark" style={{ fontSize: '0.78rem' }}>
+                                                                                6. Desain Pembelajaran <span className="text-muted fw-normal">(Form 8)</span>
+                                                                            </span>
+                                                                            <div className="d-flex align-items-center gap-1">
+                                                                                <span className={`badge ${allF8 ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-dark'}`} style={{ fontSize: '0.67rem' }}>
+                                                                                    {f8OkCount}/{f8Items.length}
+                                                                                </span>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-link p-0 text-primary"
+                                                                                    style={{ fontSize: '0.69rem', textDecoration: 'none' }}
+                                                                                    onClick={() => setEvalForm((prev) => ({
+                                                                                        ...prev,
+                                                                                        objective_aligned: !allF8,
+                                                                                        participant_aligned: !allF8,
+                                                                                        method_aligned: !allF8,
+                                                                                        content_aligned: !allF8,
+                                                                                    }))}
+                                                                                >
+                                                                                    {allF8 ? 'Reset' : 'Semua'}
+                                                                                </button>
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="d-flex flex-wrap gap-1">
+                                                                            {f8Items.map((item) => {
+                                                                                const checked = Boolean(evalForm[item.key]);
+                                                                                return (
+                                                                                    <button
+                                                                                        key={item.id}
+                                                                                        type="button"
+                                                                                        aria-pressed={checked}
+                                                                                        onClick={() => setEvalForm((prev) => ({ ...prev, [item.key]: !checked }))}
+                                                                                        className={`btn btn-sm py-1 px-2 d-inline-flex align-items-center gap-1 ${checked ? 'btn-info-subtle text-dark border border-info-subtle fw-semibold' : 'btn-light text-muted border'}`}
+                                                                                        style={{ fontSize: '0.73rem', borderRadius: '6px' }}
+                                                                                    >
+                                                                                        <i className={`fas ${checked ? 'fa-check-circle text-info' : 'fa-circle text-secondary opacity-50'}`} style={{ fontSize: '0.72rem' }} />
+                                                                                        <span>{item.label}</span>
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
                                                             </div>
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evPart" checked={evalForm.participant_aligned} onChange={(e) => setEvalForm({ ...evalForm, participant_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evPart">Sasaran Peserta Sesuai</label>
-                                                            </div>
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evMet" checked={evalForm.method_aligned} onChange={(e) => setEvalForm({ ...evalForm, method_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evMet">Metode Sesuai</label>
-                                                            </div>
-                                                            <div className="form-check">
-                                                                <input type="checkbox" className="form-check-input" id="evCont" checked={evalForm.content_aligned} onChange={(e) => setEvalForm({ ...evalForm, content_aligned: e.target.checked })} />
-                                                                <label className="form-check-label" htmlFor="evCont">Konten / Kurikulum Sesuai</label>
-                                                            </div>
-                                                        </div>
-                                                    </div>
+                                                        );
+                                                    })()}
 
                                                     <div className="mb-2">
                                                         <label className="form-label fw-semibold mb-1">7. Target &amp; Realisasi Dampak Tujuan Organisasi (Formulir 9)</label>
@@ -4050,17 +4124,17 @@ export function HCDPWorkspacePanel() {
                                                     <table className="table table-sm mb-0 small align-middle">
                                                         <thead className="table-light">
                                                             <tr>
-                                                                <th style={{ width: '46px' }}>No.</th>
+                                                                <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                                 <th>Program / Kursus LMS</th>
                                                                 <th>Realisasi (LMS &amp; IDP)</th>
                                                                 <th>Skor L1–L2 (LMS) &amp; L3–L4 (Atasan)</th>
-                                                                <th className="text-end">Aksi</th>
+                                                                <th className="text-center">Aksi</th>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
                                                             {lmsMetrics.map((m, idx) => (
                                                                 <tr key={m.hcdp_program_id}>
-                                                                    <td className="text-muted">{idx + 1}</td>
+                                                                    <td className="text-muted text-center">{idx + 1}</td>
                                                                     <td><strong>{m.program_name}</strong><div className="text-muted">{m.course_title}</div></td>
                                                                     <td>
                                                                         <div>
@@ -4149,12 +4223,12 @@ export function HCDPWorkspacePanel() {
                                                 <table className="table table-hover align-middle mb-0 small">
                                                     <thead className="table-light">
                                                         <tr>
-                                                            <th style={{ width: '46px' }}>No.</th>
+                                                            <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                             <th>Tahun &amp; Program</th>
                                                             <th>Realisasi</th>
                                                             <th>Kesesuaian</th>
                                                             <th>Tindak Lanjut &amp; RoTI</th>
-                                                            <th className="text-end" style={{ width: '110px' }}>Aksi</th>
+                                                            <th className="text-center" style={{ width: '110px' }}>Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -4173,7 +4247,7 @@ export function HCDPWorkspacePanel() {
                                                                 : null;
                                                             return (
                                                                 <tr key={ev.id}>
-                                                                    <td className="text-muted">{(safeEvalPage - 1) * hcdpPageSize + idx + 1}</td>
+                                                                    <td className="text-muted text-center">{(safeEvalPage - 1) * hcdpPageSize + idx + 1}</td>
                                                                     <td>
                                                                         <span className="badge bg-primary">{ev.evaluation_year}</span>
                                                                         <div className="fw-semibold mt-1">{ev.program_title}</div>
@@ -4456,7 +4530,7 @@ export function HCDPWorkspacePanel() {
                                             </div>
                                         )}
                                         <div className="d-flex flex-wrap justify-content-between align-items-end gap-2">
-                                            <div className="d-flex flex-wrap gap-2 align-items-end">
+                                            <div className="d-flex flex-wrap gap-2 align-items-end w-100">
                                                 <div>
                                                     <label className="form-label fw-semibold small mb-1">1. Tahun Siklus IDP</label>
                                                     <input type="number" className="form-control form-control-sm" style={{ width: '100px' }} value={rapYear} onChange={(e) => { setRapUnitPage(1); setRapItemPage(1); setRapYear(Number(e.target.value || new Date().getFullYear())); }} />
@@ -4470,13 +4544,6 @@ export function HCDPWorkspacePanel() {
                                                         ))}
                                                     </select>
                                                 </div>
-                                                <div>
-                                                    <label className="form-label fw-semibold small mb-1">3. Cakupan Status IDP</label>
-                                                    <select className="form-select form-select-sm" style={{ width: 'auto', minWidth: '250px' }} value={rapScope} onChange={(e) => { setRapUnitPage(1); setRapItemPage(1); setRapScope(e.target.value); }}>
-                                                        <option value="APPROVED">Resmi (Disetujui CLO / Aktif SKP)</option>
-                                                        <option value="IN_REVIEW">Termasuk Proses Review (Atasan / KK)</option>
-                                                    </select>
-                                                </div>
                                                 {(rapUnitId || rapSkjFilter) && (
                                                     <button
                                                         type="button"
@@ -4486,6 +4553,13 @@ export function HCDPWorkspacePanel() {
                                                         <i className="fas fa-times me-1"></i>Reset Filter
                                                     </button>
                                                 )}
+                                                <div className="ms-auto">
+                                                    <label className="form-label fw-semibold small mb-1 d-block text-end">3. Cakupan Status IDP</label>
+                                                    <select className="form-select form-select-sm" style={{ width: 'auto', minWidth: '250px' }} value={rapScope} onChange={(e) => { setRapUnitPage(1); setRapItemPage(1); setRapScope(e.target.value); }}>
+                                                        <option value="APPROVED">Resmi (Disetujui CLO / Aktif SKP)</option>
+                                                        <option value="IN_REVIEW">Termasuk Proses Review (Atasan / KK)</option>
+                                                    </select>
+                                                </div>
                                             </div>
                                             <div className="d-flex flex-wrap gap-2 ms-auto justify-content-end">
                                                 {incompleteUnorInduk.length > 0 && (
@@ -4698,7 +4772,7 @@ export function HCDPWorkspacePanel() {
                                                         <table className="table table-sm table-hover align-middle mb-0 small">
                                                             <thead className="table-light">
                                                                 <tr>
-                                                                    <th style={{ width: '44px' }}>No.</th>
+                                                                    <th className="text-center" style={{ width: '44px' }}>No.</th>
                                                                     <th>Unit Kerja</th>
                                                                     <th className="text-center">IDP</th>
                                                                     <th className="text-center">Verif.</th>
@@ -4721,7 +4795,7 @@ export function HCDPWorkspacePanel() {
                                                                                 setRapItemPage(1);
                                                                             }}
                                                                         >
-                                                                            <td className="text-muted">{(safeUnitPage - 1) * hcdpPageSize + idx + 1}</td>
+                                                                            <td className="text-muted text-center">{(safeUnitPage - 1) * hcdpPageSize + idx + 1}</td>
                                                                             <td>
                                                                                 <div className="fw-semibold">{u.unit_name}</div>
                                                                                 <div className="text-muted" style={{ fontSize: '0.72rem' }}>
@@ -4823,7 +4897,7 @@ export function HCDPWorkspacePanel() {
                                                         <table className="table table-sm table-hover align-middle mb-0 small">
                                                             <thead className="table-light">
                                                                 <tr>
-                                                                    <th style={{ width: '44px' }}>No.</th>
+                                                                    <th className="text-center" style={{ width: '44px' }}>No.</th>
                                                                     <th>Pegawai &amp; Unit</th>
                                                                     <th>Kompetensi, Jalur &amp; Sumber</th>
                                                                     <th>Jadwal &amp; JP</th>
@@ -4835,7 +4909,7 @@ export function HCDPWorkspacePanel() {
                                                                     <tr><td colSpan="5" className="text-center py-4 text-muted">Belum ada butir RAP yang sesuai filter.</td></tr>
                                                                 ) : pagedRapItems.map((it, idx) => (
                                                                     <tr key={it.id}>
-                                                                        <td className="text-muted">{(safeRapItemPage - 1) * hcdpPageSize + idx + 1}</td>
+                                                                        <td className="text-muted text-center">{(safeRapItemPage - 1) * hcdpPageSize + idx + 1}</td>
                                                                         <td>
                                                                             <div className="fw-semibold">{it.employee_name}</div>
                                                                             <div className="text-muted" style={{ fontSize: '0.72rem' }}>{it.unit_name}</div>
@@ -5276,12 +5350,12 @@ export function HCDPWorkspacePanel() {
                                                 <table className="table table-hover align-middle mb-0 small">
                                                     <thead className="table-light">
                                                         <tr>
-                                                            <th style={{ width: '46px' }}>No.</th>
+                                                            <th className="text-center" style={{ width: '46px' }}>No.</th>
                                                             <th>Alumni &amp; Studi</th>
                                                             <th>Penempatan Kembali</th>
                                                             <th>Kewajiban Diseminasi</th>
                                                             <th>Status</th>
-                                                            <th className="text-end" style={{ width: '100px' }}>Aksi</th>
+                                                            <th className="text-center" style={{ width: '100px' }}>Aksi</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -5298,7 +5372,7 @@ export function HCDPWorkspacePanel() {
                                                             const isOverdue = rp.dissemination_target_date && rp.dissemination_status !== 'COMPLETED' && new Date(rp.dissemination_target_date) < new Date(new Date().toDateString());
                                                             return (
                                                                 <tr key={rp.id}>
-                                                                    <td className="text-muted">{(safeReentryPage - 1) * hcdpPageSize + idx + 1}</td>
+                                                                    <td className="text-muted text-center">{(safeReentryPage - 1) * hcdpPageSize + idx + 1}</td>
                                                                     <td>
                                                                         <div className="fw-semibold">{rp.user_name}</div>
                                                                         <div className="text-muted">{rp.program_type_display} ({rp.completion_year})</div>

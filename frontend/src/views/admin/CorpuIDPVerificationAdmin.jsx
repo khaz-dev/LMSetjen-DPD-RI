@@ -1051,7 +1051,7 @@ export function CorpuIDPVerificationPanel() {
                                     <table className="table table-hover align-middle mb-0 small">
                                         <thead className="table-light">
                                             <tr>
-                                                <th style={{ width: '44px' }}>No.</th>
+                                                <th className="text-center" style={{ width: '44px' }}>No.</th>
                                                 <th>Kode &amp; Kompetensi</th>
                                                 <th title="Teknis = lingkup individu/subbagian; Operasional = lintas unit/biro; Strategis = kebijakan instansi">
                                                     Level Pelaksanaan
@@ -1071,7 +1071,7 @@ export function CorpuIDPVerificationPanel() {
                                                 const recPrio = getRecommendedPriority(it);
                                                 return (
                                                 <tr key={it.id}>
-                                                    <td className="text-muted">{idx + 1}</td>
+                                                    <td className="text-muted text-center">{idx + 1}</td>
                                                     <td>
                                                         <div className="d-flex align-items-center gap-1 mb-1">
                                                             <span className="badge bg-light text-dark border">{it.relevance_code || '-'}</span>

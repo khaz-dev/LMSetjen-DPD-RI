@@ -5344,13 +5344,119 @@ class CorpuLearningCalendarAPIView(APIView):
 
         curriculums_qs = CorpuMandatoryCurriculum.objects.filter(is_active=True).prefetch_related('courses')
         mandatory_paths = CorpuMandatoryCurriculumSerializer(curriculums_qs, many=True).data
+
+        # Status progres kursus LMS milik user saat ini
+        from api.models import Certificate
+        completed_course_ids = set(
+            Certificate.objects.filter(user=request.user, is_valid=True)
+            .exclude(integrity_status='rejected')
+            .values_list('course_id', flat=True)
+        )
+        enrolled_map = dict(
+            EnrolledCourse.objects.filter(user=request.user)
+            .values_list('course_id', 'cached_completion_percentage')
+        )
+        for cid, pct in enrolled_map.items():
+            if float(pct or 0) >= 100.0:
+                completed_course_ids.add(cid)
+
         for mp in mandatory_paths:
             mp['courses_ids'] = mp.get('courses', [])
-            mp['courses'] = mp.get('courses_detail', [])
+            enriched_courses = []
+            for c_item in mp.get('courses_detail', []):
+                cid = c_item['id']
+                if cid in completed_course_ids:
+                    u_status = 'COMPLETED'
+                elif cid in enrolled_map:
+                    u_status = 'IN_PROGRESS'
+                else:
+                    u_status = 'NOT_STARTED'
+                enriched_courses.append({**c_item, 'user_status': u_status})
+            mp['courses'] = enriched_courses
+
+        by_quarter = {}
+        by_method = {'FORMAL': 0, 'SOCIAL': 0, 'EXPERIENTIAL': 0}
+        linked_count = 0
+        total_target_participants = 0
+        for it in calendar_items:
+            q_k = it['quarter']
+            by_quarter[q_k] = by_quarter.get(q_k, 0) + 1
+            m_k = it['method'] if it['method'] in by_method else 'FORMAL'
+            by_method[m_k] += 1
+            total_target_participants += int(it['yearly_target'] or 0)
+            if it['linked_course_id'] or it['linked_forum_topic_id']:
+                linked_count += 1
+
+        if request.query_params.get('export') == 'xlsx':
+            import openpyxl
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.utils import get_column_letter
+
+            wb = openpyxl.Workbook()
+            hdr_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+            thin = Side(style='thin', color='CBD5E1')
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            # Sheet 1: Paket Kurikulum Wajib
+            ws1 = wb.active
+            ws1.title = 'Kurikulum Wajib ASN'
+            ws1.merge_cells('A1:F1')
+            ws1['A1'] = f'PAKET KURIKULUM WAJIB & LEARNING PATH ASN CORPU ({year})'
+            ws1['A1'].font = Font(bold=True, size=12, color='1B365D')
+            h1 = ['Kode', 'Nama Paket Kurikulum', 'Sasaran Peserta', 'Target JP', 'Daftar Kursus LMS', 'Deskripsi']
+            w1 = [20, 38, 32, 12, 42, 42]
+            for c_i, h in enumerate(h1, start=1):
+                cell = ws1.cell(3, c_i, h)
+                cell.font = Font(bold=True, size=10, color='FFFFFF')
+                cell.fill = hdr_fill
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = border
+                ws1.column_dimensions[get_column_letter(c_i)].width = w1[c_i - 1]
+            for r_i, mp in enumerate(mandatory_paths, start=4):
+                crs_txt = '; '.join(f"{c['title']} ({c['jp']} JP)" for c in mp.get('courses', [])) or 'Belum ada kursus LMS tertaut'
+                vals = [mp['code'], mp['title'], mp['audience'], mp['target_jp'], crs_txt, mp['description']]
+                for c_i, val in enumerate(vals, start=1):
+                    cell = ws1.cell(r_i, c_i, val)
+                    cell.border = border
+                    cell.alignment = Alignment(horizontal='center' if c_i == 4 else 'left', vertical='top', wrap_text=True)
+
+            # Sheet 2: Jadwal Program HCDP
+            ws2 = wb.create_sheet(f'Kalender HCDP {year}')
+            ws2.merge_cells('A1:G1')
+            ws2['A1'] = f'KALENDER PEMBELAJARAN HCDP SETJEN DPD RI — TAHUN {year}'
+            ws2['A1'].font = Font(bold=True, size=12, color='1B365D')
+            h2 = ['Jadwal Triwulan', 'Catatan Bulan/Jadwal', 'Kompetensi & Program', 'Metode 10-20-70', 'Jalur Pembelajaran', 'Sasaran Peserta', f'Target {year}']
+            w2 = [18, 24, 40, 16, 32, 34, 14]
+            for c_i, h in enumerate(h2, start=1):
+                cell = ws2.cell(3, c_i, h)
+                cell.font = Font(bold=True, size=10, color='FFFFFF')
+                cell.fill = hdr_fill
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = border
+                ws2.column_dimensions[get_column_letter(c_i)].width = w2[c_i - 1]
+            for r_i, it in enumerate(calendar_items, start=4):
+                vals = [it['quarter'], it['schedule_notes'] or '-', it['competency_name'], it['method'], it['pathway_display'], it['target_participants'], it['yearly_target']]
+                for c_i, val in enumerate(vals, start=1):
+                    cell = ws2.cell(r_i, c_i, val)
+                    cell.border = border
+                    cell.alignment = Alignment(horizontal='center' if c_i in (1, 4, 7) else 'left', vertical='top', wrap_text=True)
+
+            resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = f'attachment; filename="Kalender_Pembelajaran_Corpu_{year}.xlsx"'
+            wb.save(resp)
+            return resp
 
         return Response({
             'year': year,
             'hcdp_period_title': hcdp_period.title if hcdp_period else '-',
+            'summary': {
+                'total_programs': len(calendar_items),
+                'total_target_participants': total_target_participants,
+                'by_quarter': by_quarter,
+                'by_method': by_method,
+                'linked_count': linked_count,
+                'mandatory_paths_count': len(mandatory_paths),
+            },
             'calendar_items': calendar_items,
             'mandatory_paths': mandatory_paths,
             'available_courses': [

@@ -1552,7 +1552,7 @@ function StudentIDP() {
                             <div className="idp-hero-strip">
                                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
                                     <div>
-                                        <div className="d-flex align-items-center gap-2">
+                                        <div className="d-flex align-items-center gap-2 ms-auto">
                                             <h5 className="fw-bold text-white mb-0">
                                                 <i className="fas fa-user-graduate me-2"></i>
                                                 IDP Pegawai ASN (Kepka LAN 605/2025)
@@ -1567,7 +1567,7 @@ function StudentIDP() {
                                             Tenggat Pengajuan: <strong>{formatDeadline(workspace?.selected_period?.submission_start, workspace?.selected_period?.submission_end)}</strong>
                                         </div>
                                     </div>
-                                    <div className="d-flex align-items-center gap-2">
+                                    <div className="d-flex align-items-center gap-2 ms-auto">
                                         <select
                                             className="form-select form-select-sm bg-white border-0"
                                             style={{ minWidth: '295px', maxWidth: '100%', width: 'auto' }}
@@ -3651,7 +3651,7 @@ function StudentIDP() {
                                                                         <th>Metode &amp; Sumber</th>
                                                                         <th>Waktu &amp; JP</th>
                                                                         <th>Bukti / RPL</th>
-                                                                        {isEditable && <th className="text-end">Aksi</th>}
+                                                                        {isEditable && <th className="text-center">Aksi</th>}
                                                                     </tr>
                                                                 </thead>
                                                                 <tbody>
