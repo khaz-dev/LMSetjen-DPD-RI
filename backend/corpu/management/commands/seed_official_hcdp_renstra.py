@@ -666,9 +666,9 @@ class Command(BaseCommand):
         )
 
         # 5. Penautan otomatis Kursus LMS & Topik Forum eksisting ke Program HCDP 2025-2029
-        course_berakhlak = Course.objects.filter(title__icontains="BerAKHLAK").first()
-        course_integritas = Course.objects.filter(title__icontains="Berintegritas").first()
-        course_design_thinking = Course.objects.filter(title__icontains="Design Thinking").first()
+        course_berakhlak = Course.objects.filter(title__icontains="BerAKHLAK").order_by("-id").first()
+        course_integritas = Course.objects.filter(title__icontains="Berintegritas").order_by("-id").first()
+        course_design_thinking = Course.objects.filter(title__icontains="Design Thinking").order_by("-id").first()
         forum_risalah = ForumTopic.objects.filter(title__icontains="Risalah").first()
         forum_siber = ForumTopic.objects.filter(title__icontains="Keamanan Siber").first()
 

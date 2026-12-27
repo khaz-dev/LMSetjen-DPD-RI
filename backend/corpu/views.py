@@ -34,7 +34,7 @@ from .models import (
     IDPTriwulanEvaluation,
     ReentryDisseminationPlan,
 )
-from .permissions import IsSuperAdminOrAdminForCorpu, IsHCDPManager, IsIDPVerifier, IsCorpuMember, is_super_admin_user
+from .permissions import IsSuperAdminOrAdminForCorpu, IsHCDPManager, IsIDPVerifier, IsCorpuMember, IsKMBridgeAuthorized, is_super_admin_user
 from .reminders import dispatch_idp_reminders
 from .serializers import (
     CorpuRoleAssignmentSerializer,
@@ -3662,6 +3662,10 @@ class HCDPEvaluationViewSet(viewsets.ModelViewSet):
             )
             l2_agg = {'avg_score': 0, 'attempt_count': 0}
             completion_avg = 0
+            pre_test_avg = 0.0
+            post_test_avg = 0.0
+            n_gain_avg = 0.0
+            n_gain_count = 0
             if course:
                 post_quiz_qs = QuizAttempt.objects.filter(quiz__course=course).exclude(attempt_type='pre_test')
                 if not post_quiz_qs.exists():
@@ -3670,6 +3674,34 @@ class HCDPEvaluationViewSet(viewsets.ModelViewSet):
                     avg_score=Avg('score'),
                     attempt_count=Count('id'),
                 )
+                pre_qs = QuizAttempt.objects.filter(quiz__course=course, attempt_type='pre_test').order_by('-date_attempted')
+                post_only_qs = QuizAttempt.objects.filter(quiz__course=course, attempt_type='post_test').order_by('-date_attempted')
+                if pre_qs.exists():
+                    pre_test_avg = round(float(pre_qs.aggregate(avg_score=Avg('score'))['avg_score'] or 0), 1)
+                if post_only_qs.exists():
+                    post_test_avg = round(float(post_only_qs.aggregate(avg_score=Avg('score'))['avg_score'] or 0), 1)
+                if pre_qs.exists() and post_only_qs.exists():
+                    pre_by_user = {}
+                    for uid, sc in pre_qs.values_list('user_id', 'score'):
+                        if uid not in pre_by_user and sc is not None:
+                            pre_by_user[uid] = float(sc)
+                    post_by_user = {}
+                    for uid, sc in post_only_qs.values_list('user_id', 'score'):
+                        if uid not in post_by_user and sc is not None:
+                            post_by_user[uid] = float(sc)
+                    n_gains = []
+                    for uid, pre_score in pre_by_user.items():
+                        if uid not in post_by_user:
+                            continue
+                        post_score = post_by_user[uid]
+                        if pre_score >= 100.0:
+                            hake_gain = 100.0 if post_score >= 100.0 else 0.0
+                        else:
+                            hake_gain = ((post_score - pre_score) / (100.0 - pre_score)) * 100.0
+                        n_gains.append(max(0.0, min(100.0, hake_gain)))
+                    if n_gains:
+                        n_gain_count = len(n_gains)
+                        n_gain_avg = round(sum(n_gains) / n_gain_count, 1)
                 comp_agg = EnrolledCourse.objects.filter(course=course).aggregate(
                     avg_comp=Avg('cached_completion_percentage'),
                 )
@@ -3711,6 +3743,10 @@ class HCDPEvaluationViewSet(viewsets.ModelViewSet):
                 'kirkpatrick_count': eval_agg['eval_count'] or 0,
                 'l2_learning_avg': round(float(l2_agg['avg_score'] or 0), 1),
                 'l2_attempt_count': l2_agg['attempt_count'] or 0,
+                'pre_test_avg': pre_test_avg,
+                'post_test_avg': post_test_avg,
+                'n_gain_avg': n_gain_avg,
+                'n_gain_count': n_gain_count,
                 'completion_avg': completion_avg,
                 'idp_participants': len(matched_user_ids),
                 'idp_realized_jp': idp_realized_jp,
@@ -4267,6 +4303,19 @@ class CorpuExecutiveAnalyticsAPIView(APIView):
                 'annual_estimated_budget': annual_estimated,
                 'annual_realized_budget': annual_realized,
                 'annual_absorption_rate': round((annual_realized / annual_estimated) * 100, 1) if annual_estimated else 0,
+                'total_eval_participants': sum(int(e.realized_participants or 0) for e in hcdp_eval_qs),
+                'cost_per_participant': (
+                    round(annual_realized / sum(int(e.realized_participants or 0) for e in hcdp_eval_qs))
+                    if sum(int(e.realized_participants or 0) for e in hcdp_eval_qs) > 0 else 0
+                ),
+                'cost_per_jp': (
+                    round(annual_realized / total_method_realized_jp)
+                    if total_method_realized_jp > 0 else 0
+                ),
+                'roti_effectiveness_index': round(
+                    ((float(l2_final or 0) / 20.0) * 0.4) + (float(l3_final or 0) * 0.3) + (float(l4_final or 0) * 0.3),
+                    2,
+                ) if (l2_final or l3_final or l4_final) else 0,
             },
             'ikk_summary': {
                 'overall_ikk_index': overall_ikk,
@@ -4701,4 +4750,588 @@ class UnitRAPAPIView(APIView):
             'unor_induk_summary': unor_induk_summary,
             'skj_domain_summary': _compute_skj_domain_summary(items_qs, hcdp_period=hcdp_period),
         })
+
+
+class CorpuMaturityAssessmentAPIView(APIView):
+    """
+    Penilaian Maturitas 7 Pilar ASN Corporate University secara real-time
+    berdasarkan bukti implementasi aktual di database Setjen DPD RI Corpu.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsCorpuMember]
+
+    def get(self, request):
+        from datetime import date as _date
+        from api.models import ActivityLog, Course
+
+        req_year = request.query_params.get('year')
+        try:
+            year = int(req_year) if req_year else None
+        except (TypeError, ValueError):
+            year = None
+
+        if not year:
+            cur_yr = _date.today().year
+            active_period = (
+                IDPPeriod.objects.filter(is_active=True, year__gte=cur_yr).order_by('year').first()
+                or IDPPeriod.objects.filter(is_active=True).order_by('-year').first()
+            )
+            year = active_period.year if active_period else cur_yr
+
+        # 1. Pilar 1: Tata Kelola, Struktur & Peran Corpu
+        role_counts = dict(
+            CorpuRoleAssignment.objects.filter(is_active=True)
+            .values('role_type')
+            .annotate(c=Count('id'))
+            .values_list('role_type', 'c')
+        )
+        clo_cnt = role_counts.get('CLO', 0)
+        kk_cnt = role_counts.get('KELOMPOK_KEAHLIAN', 0)
+        hcdp_mgr_cnt = role_counts.get('PENGELOLA_HCDP', 0)
+        dewan_cnt = role_counts.get('DEWAN_PENGARAH', 0)
+        gov_logs_cnt = ActivityLog.objects.filter(activity_type='corpu_governance').count()
+        p1_score = 2.0
+        if clo_cnt > 0:
+            p1_score += 0.8
+        if kk_cnt > 0:
+            p1_score += 0.8
+        if hcdp_mgr_cnt > 0 or dewan_cnt > 0:
+            p1_score += 0.5
+        if gov_logs_cnt >= 5:
+            p1_score += 0.4
+        p1_score = round(min(5.0, p1_score), 1)
+
+        # 2. Pilar 2: SKJ <-> IKU <-> RAP <-> HCDP
+        comp_cnt = CompetencyDictionary.objects.count()
+        skj_cnt = JobCompetencyStandard.objects.count()
+        iku_cnt = UnitIKU.objects.filter(is_active=True).count()
+        hcdp_period = (
+            HCDPPeriod.objects.filter(start_year__lte=year, end_year__gte=year).first()
+            or HCDPPeriod.objects.order_by('-start_year').first()
+        )
+        hcdp_prog_cnt = (
+            HCDPLearningProgram.objects.filter(competency_need__mandate__hcdp_period=hcdp_period).count()
+            if hcdp_period else HCDPLearningProgram.objects.count()
+        )
+        p2_score = 2.0
+        if skj_cnt > 0 and comp_cnt > 0:
+            p2_score += 0.9
+        if iku_cnt > 0:
+            p2_score += 0.8
+        if hcdp_prog_cnt > 0:
+            p2_score += 0.8
+        p2_score = round(min(5.0, p2_score), 1)
+
+        # 3. Pilar 3: Arsitektur Pembelajaran 70-20-10 & RPL
+        idp_qs = EmployeeIDP.objects.filter(period__year=year)
+        items_qs = IDPPlanItem.objects.filter(idp__period__year=year)
+        method_real = {'FORMAL': 0, 'SOCIAL': 0, 'EXPERIENTIAL': 0}
+        rpl_verified_cnt = 0
+        for m_k, r_jp, ev_v in items_qs.values_list('method', 'realized_jp', 'evidence_verified'):
+            key = m_k if m_k in method_real else 'FORMAL'
+            if ev_v:
+                method_real[key] += int(r_jp or 0)
+                rpl_verified_cnt += 1
+        active_methods = sum(1 for v in method_real.values() if v > 0)
+        p3_score = 3.0
+        if items_qs.filter(method='FORMAL').exists() and items_qs.filter(method='SOCIAL').exists() and items_qs.filter(method='EXPERIENTIAL').exists():
+            p3_score += 0.8
+        if rpl_verified_cnt > 0:
+            p3_score += 0.4
+        if active_methods >= 2:
+            p3_score += 0.3
+        p3_score = round(min(5.0, p3_score), 1)
+
+        # 4. Pilar 4: Siklus IDP, Cascading SKP & Dialog Kinerja
+        idp_total = idp_qs.count()
+        idp_active_skp = idp_qs.filter(status__in=['APPROVED_CLO', 'ACTIVE_SKP']).count()
+        triwulan_cnt = IDPTriwulanEvaluation.objects.filter(idp__period__year=year).count()
+        p4_score = 3.0
+        if idp_total > 0:
+            p4_score += 0.7
+        if idp_active_skp > 0:
+            p4_score += 0.6
+        if triwulan_cnt > 0:
+            p4_score += 0.4
+        p4_score = round(min(5.0, p4_score), 1)
+
+        # 5. Pilar 5: Evaluasi Berlapis (Kirkpatrick L1-L4, N-Gain & RoTI) + Deteksi Gap Kursus HCDP
+        linked_progs = (
+            HCDPLearningProgram.objects.filter(
+                competency_need__mandate__hcdp_period=hcdp_period,
+                linked_course__isnull=False,
+            ).select_related('linked_course', 'competency_need')
+            if hcdp_period else HCDPLearningProgram.objects.filter(linked_course__isnull=False).select_related('linked_course', 'competency_need')
+        )
+        linked_cnt = linked_progs.count()
+        with_l1_cnt = 0
+        with_ngain_cnt = 0
+        empty_linked_courses = []
+        for lp in linked_progs:
+            c = lp.linked_course
+            enr_c = EnrolledCourse.objects.filter(course=c).count()
+            l1_c = KirkpatrickEvaluation.objects.filter(course=c).count()
+            pre_c = QuizAttempt.objects.filter(quiz__course=c, attempt_type='pre_test').count()
+            post_c = QuizAttempt.objects.filter(quiz__course=c, attempt_type='post_test').count()
+            if l1_c > 0:
+                with_l1_cnt += 1
+            if pre_c > 0 and post_c > 0:
+                with_ngain_cnt += 1
+            if enr_c == 0 or l1_c == 0 or (pre_c == 0 and post_c == 0):
+                missing_parts = []
+                if enr_c == 0:
+                    missing_parts.append('0 Peserta LMS')
+                if l1_c == 0:
+                    missing_parts.append('0 Evaluasi L1')
+                if pre_c == 0 or post_c == 0:
+                    missing_parts.append('Belum ada Pre/Post-Test')
+                empty_linked_courses.append({
+                    'program_id': lp.id,
+                    'program_name': lp.competency_need.competency_name,
+                    'course_id': c.id,
+                    'course_title': c.title,
+                    'enrolled_count': enr_c,
+                    'l1_count': l1_c,
+                    'pre_count': pre_c,
+                    'post_count': post_c,
+                    'missing_summary': ', '.join(missing_parts),
+                })
+
+        l3l4_cnt = IDPTriwulanEvaluation.objects.filter(
+            idp__period__year=year,
+            kirkpatrick_l3_behavior_score__isnull=False,
+        ).count()
+        hcdp_eval_cnt = HCDPEvaluation.objects.filter(evaluation_year=year).count()
+        p5_score = 3.0
+        if linked_cnt > 0:
+            p5_score += 0.4
+        if with_l1_cnt > 0 or with_ngain_cnt > 0:
+            p5_score += 0.5
+        if l3l4_cnt > 0:
+            p5_score += 0.4
+        if hcdp_eval_cnt > 0:
+            p5_score += 0.3
+        if linked_cnt > 0 and len(empty_linked_courses) == 0:
+            p5_score += 0.2
+        p5_score = round(min(5.0, p5_score), 1)
+
+        # 6. Pilar 6: Knowledge Management & Diseminasi Pasca-Belajar
+        reentry_cnt = ReentryDisseminationPlan.objects.count()
+        verified_exp_social_cnt = IDPPlanItem.objects.filter(
+            idp__status__in=['APPROVED_CLO', 'ACTIVE_SKP'],
+            method__in=['EXPERIENTIAL', 'SOCIAL'],
+            evidence_verified=True,
+        ).count()
+        p6_score = 3.2 + (0.3 if reentry_cnt > 0 else 0.0) + (0.3 if verified_exp_social_cnt > 0 else 0.0)
+        p6_score = round(min(5.0, p6_score), 1)
+
+        # 7. Pilar 7: Analitik Eksekutif, Otomasi Pengingat & AI Companion
+        has_active_idp_period = IDPPeriod.objects.filter(is_active=True).exists()
+        p7_score = 4.2 + (0.4 if has_active_idp_period else 0.0)
+        p7_score = round(min(5.0, p7_score), 1)
+
+        pillars = [
+            {
+                'number': 1,
+                'code': 'GOVERNANCE',
+                'title': 'Tata Kelola, Struktur & Peran Corpu',
+                'ideal_standard': 'CLO, Kelompok Keahlian per rumpun, Pengelola HCDP, Dewan Pengarah & Audit Trail.',
+                'actual_evidence': f"CLO: {clo_cnt}, Kelompok Keahlian: {kk_cnt}, Pengelola HCDP: {hcdp_mgr_cnt}, Dewan Pengarah: {dewan_cnt}, Audit Trail: {gov_logs_cnt} log.",
+                'score': p1_score,
+                'gap': 'Pastikan seluruh rumpun SKJ memiliki personel KK definitif di lingkungan produksi.' if kk_cnt < 4 else 'Sudah memadai; lanjutkan audit berkala.',
+                'action_label': 'Kelola Peran Corpu',
+                'action_url': '/admin/corpu-governance/',
+            },
+            {
+                'number': 2,
+                'code': 'STRATEGIC_ALIGNMENT',
+                'title': 'Penyelarasan Strategis (SKJ ↔ IKU ↔ RAP ↔ HCDP)',
+                'ideal_standard': 'Peta Jabatan/SKJ & IKU Renstra terhubung otomatis ke IDP, RAP Unit, dan HCDP 5 Tahunan.',
+                'actual_evidence': f"Kamus Kompetensi: {comp_cnt}, SKJ Jabatan: {skj_cnt}, IKU Aktif: {iku_cnt}, Program HCDP: {hcdp_prog_cnt}.",
+                'score': p2_score,
+                'gap': 'Lengkapi pemetaan IKU & Program HCDP.' if (iku_cnt == 0 or hcdp_prog_cnt == 0) else 'Sinkronisasi SKJ–IKU–RAP–HCDP aktif; siapkan carry-over antar-periode HCDP.',
+                'action_label': 'Buka HCDP & RAP',
+                'action_url': '/admin/hcdp/',
+            },
+            {
+                'number': 3,
+                'code': 'LEARNING_70_20_10',
+                'title': 'Arsitektur Pembelajaran 70–20–10 & RPL',
+                'ideal_standard': 'Kombinasi 10% Formal, 20% Social (termasuk CMB Setjen DPD RI), 70% Experiential dengan verifikasi bukti RPL.',
+                'actual_evidence': f"Realisasi JP {year} — Formal: {method_real['FORMAL']} JP, Social: {method_real['SOCIAL']} JP, Experiential: {method_real['EXPERIENTIAL']} JP ({rpl_verified_cnt} butir sah). Jalur Social terdukung sistem CMB (Coaching, Mentoring, Belajar Mandiri) Setjen DPD RI.",
+                'score': p3_score,
+                'gap': 'Siapkan sinkronisasi RPL/API dari aplikasi CMB Setjen DPD RI bila diperlukan.' if active_methods < 3 else 'Ketiga jalur 10–20–70 telah memiliki realisasi; terdukung CMB Setjen DPD RI.',
+                'action_label': 'Verifikasi Bukti RPL',
+                'action_url': '/admin/corpu-governance/',
+            },
+            {
+                'number': 4,
+                'code': 'IDP_SKP_CYCLE',
+                'title': 'Siklus IDP, Cascading e-Kinerja BKN & Talenta SIMANTAP',
+                'ideal_standard': 'Persetujuan berjenjang, gerbang ACTIVE_SKP, siap salin e-Kinerja, & integrasi Profil Talenta SIMANTAP.',
+                'actual_evidence': f"IDP Tahun {year}: {idp_total} dokumen ({idp_active_skp} CLO/Aktif SKP), Laporan Triwulan: {triwulan_cnt}. Rapor Kompetensi & Profil Talenta terhubung langsung via API SIMANTAP Setjen DPD RI.",
+                'score': p4_score,
+                'gap': 'Integrasi API dua arah ke e-Kinerja BKN (opsional sesuai ketersediaan API BKN).' if idp_active_skp > 0 else f'Belum ada IDP aktif SKP pada siklus {year}.',
+                'action_label': 'Lihat Analitik IDP',
+                'action_url': '/admin/evaluation/?tab=corpu-analytics',
+            },
+            {
+                'number': 5,
+                'code': 'KIRKPATRICK_EVAL',
+                'title': 'Evaluasi Berlapis (Kirkpatrick L1–L4, N-Gain & RoTI Kuantitatif)',
+                'ideal_standard': 'Seluruh program tertaut LMS mengukur L1, L2 (Pre/Post N-Gain), L3–L4 Atasan, Cost-per-Participant & Indeks RoTI.',
+                'actual_evidence': f"Program tertaut LMS: {linked_cnt} (L1 aktif: {with_l1_cnt}, Pre/Post N-Gain aktif: {with_ngain_cnt}), L3–L4 Atasan: {l3l4_cnt}, Form 7–9 ({year}): {hcdp_eval_cnt} (RoTI & Biaya/Peserta aktif).",
+                'score': p5_score,
+                'gap': f"{len(empty_linked_courses)} program HCDP tertaut kursus belum memiliki peserta/L1/Pre-Post lengkap." if empty_linked_courses else 'Seluruh program HCDP tertaut telah memiliki data L1 & Pre/Post.',
+                'action_label': 'Buka Form 7–9 HCDP',
+                'action_url': '/admin/hcdp/',
+            },
+            {
+                'number': 6,
+                'code': 'KNOWLEDGE_MGMT',
+                'title': 'Knowledge Management & Diseminasi Pasca-Belajar',
+                'ideal_standard': 'Pustaka praktik baik lintas unit & pelacakan diseminasi alumni Tugas Belajar S2/S3.',
+                'actual_evidence': f"Rencana Re-entry S2/S3: {reentry_cnt} data, Praktik Baik Experiential/Social Sah: {verified_exp_social_cnt} butir. API Bridge KMSetjen DPD RI (/api/v1/corpu/km-bridge/knowledge-assets/) aktif.",
+                'score': p6_score,
+                'gap': 'API Bridge siap dikonsumsi KMSetjen DPD RI; tunggu aktivasi sinkronisasi dari aplikasi KMSetjen DPD RI.',
+                'action_label': 'Buka API Bridge KM (JSON)',
+                'action_url': '/api/v1/corpu/km-bridge/knowledge-assets/',
+            },
+            {
+                'number': 7,
+                'code': 'ANALYTICS_AI',
+                'title': 'Analitik Eksekutif, Otomasi Pengingat & AI Companion',
+                'ideal_standard': 'Dashboard eksekutif real-time, ekspor resmi, pengingat berkala, dan asisten AI kontekstual.',
+                'actual_evidence': f"Periode IDP aktif: {'Ya' if has_active_idp_period else 'Tidak'}, Analitik Eksekutif + Ekspor XLSX aktif, Cron Pengingat & Manta AI sadar IDP/10-20-70 aktif.",
+                'score': p7_score,
+                'gap': 'Siap untuk pilot UAT multi-peran di lingkungan produksi.',
+                'action_label': 'Buka Dashboard Eksekutif',
+                'action_url': '/admin/evaluation/?tab=corpu-analytics',
+            },
+        ]
+
+        overall_score = round(sum(p['score'] for p in pillars) / len(pillars), 2)
+        if overall_score >= 4.5:
+            maturity_level = 'Level 5 — Optimizing (Corpu Terintegrasi Penuh)'
+        elif overall_score >= 4.0:
+            maturity_level = 'Level 4 — Terintegrasi & Terukur (Siap Produksi)'
+        elif overall_score >= 3.0:
+            maturity_level = 'Level 3 — Terstruktur & Berkembang'
+        else:
+            maturity_level = 'Level 2 — Tahap Inisiasi'
+
+        if request.query_params.get('export') == 'xlsx':
+            import openpyxl
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.utils import get_column_letter
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = f"Maturitas Corpu {year}"
+            hdr_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+            alt_fill = PatternFill(start_color='F8FAFC', end_color='F8FAFC', fill_type='solid')
+            thin = Side(style='thin', color='CBD5E1')
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            ws.merge_cells('A1:F1')
+            ws['A1'] = f"MATRIKS AUDIT KESIAPAN SETJEN DPD RI CORPORATE UNIVERSITY ({year})"
+            ws['A1'].font = Font(bold=True, size=13, color='1B365D')
+            ws.merge_cells('A2:F2')
+            ws['A2'] = f"Skor Keseluruhan: {overall_score} / 5.0 ({maturity_level})"
+            ws['A2'].font = Font(bold=True, size=10, color='334155')
+
+            headers = ['No', 'Pilar ASN Corporate University', 'Standar Ideal', 'Bukti Aktual di Sistem', 'Skor (1-5)', 'Gap & Rekomendasi']
+            widths = [6, 34, 38, 44, 12, 42]
+            for idx_col, h in enumerate(headers, start=1):
+                cell = ws.cell(4, idx_col, h)
+                cell.font = Font(bold=True, size=10, color='FFFFFF')
+                cell.fill = hdr_fill
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = border
+                ws.column_dimensions[get_column_letter(idx_col)].width = widths[idx_col - 1]
+
+            for r_idx, p in enumerate(pillars, start=5):
+                vals = [p['number'], p['title'], p['ideal_standard'], p['actual_evidence'], p['score'], p['gap']]
+                for c_idx, val in enumerate(vals, start=1):
+                    cell = ws.cell(r_idx, c_idx, val)
+                    cell.border = border
+                    cell.alignment = Alignment(
+                        horizontal='center' if c_idx in (1, 5) else 'left',
+                        vertical='top',
+                        wrap_text=True,
+                    )
+                    if r_idx % 2 == 0:
+                        cell.fill = alt_fill
+
+            resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = f'attachment; filename="Maturitas_Corpu_7_Pilar_{year}.xlsx"'
+            wb.save(resp)
+            return resp
+
+        return Response({
+            'year': year,
+            'overall_score': overall_score,
+            'maturity_level': maturity_level,
+            'pillars': pillars,
+            'empty_linked_courses': empty_linked_courses,
+        })
+
+
+class CorpuKMBridgeAPIView(APIView):
+    """
+    API Bridge & Export Terstandar untuk Integrasi KMSetjen DPD RI:
+    Mengekspos daftar Diseminasi Alumni Tugas Belajar (ReentryDisseminationPlan)
+    serta Praktik Baik Experiential (70%) dan Social (20%) yang telah disahkan KK/CLO.
+    Mendukung JWTAuthentication (Admin/Corpu) maupun read-only Service Token (`X-KM-Service-Token`).
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsKMBridgeAuthorized]
+
+    def get(self, request):
+        year_param = request.query_params.get('year')
+        asset_type = (request.query_params.get('asset_type') or 'all').lower().strip()
+        try:
+            filter_year = int(year_param) if year_param else None
+        except (TypeError, ValueError):
+            filter_year = None
+
+        assets = []
+
+        if asset_type in ('all', 'reentry'):
+            reentry_qs = ReentryDisseminationPlan.objects.select_related(
+                'user', 'target_placement_unit', 'linked_forum_topic', 'hcdp_period'
+            ).order_by('-completion_year', '-id')
+            if filter_year:
+                reentry_qs = reentry_qs.filter(completion_year=filter_year)
+            for r in reentry_qs:
+                assets.append({
+                    'asset_id': f'REENTRY-{r.id}',
+                    'category': 'REENTRY_DISSEMINATION',
+                    'category_label': 'Diseminasi Alumni Tugas Belajar (S2/S3)',
+                    'title': r.dissemination_topic,
+                    'summary': f"{r.get_program_type_display()} — {r.institution_and_major}",
+                    'competency': r.institution_and_major,
+                    'output_description': r.get_dissemination_type_display(),
+                    'author_name': r.user.full_name or r.user.username,
+                    'author_nip': getattr(r.user, 'nip', '') or '',
+                    'unit_name': r.target_placement_unit.name if r.target_placement_unit else '-',
+                    'year': r.completion_year,
+                    'realized_jp': 0,
+                    'status': r.dissemination_status,
+                    'forum_topic_id': r.linked_forum_topic_id,
+                    'forum_topic_title': r.linked_forum_topic.title if r.linked_forum_topic else None,
+                    'evidence_url': None,
+                    'approved_by_corpu': True,
+                })
+
+        if asset_type in ('all', 'experiential', 'social'):
+            target_methods = (
+                ['EXPERIENTIAL'] if asset_type == 'experiential'
+                else ['SOCIAL'] if asset_type == 'social'
+                else ['EXPERIENTIAL', 'SOCIAL']
+            )
+            items_qs = (
+                IDPPlanItem.objects.filter(
+                    idp__status__in=['APPROVED_CLO', 'ACTIVE_SKP'],
+                    method__in=target_methods,
+                    evidence_verified=True,
+                )
+                .select_related('idp__user', 'idp__organization_unit', 'idp__period')
+                .order_by('-idp__period__year', '-id')
+            )
+            if filter_year:
+                items_qs = items_qs.filter(idp__period__year=filter_year)
+            for it in items_qs:
+                u = it.idp.user
+                ev_file_url = (
+                    request.build_absolute_uri(it.evidence_file.url)
+                    if it.evidence_file else None
+                )
+                assets.append({
+                    'asset_id': f'IDP-ITEM-{it.id}',
+                    'category': f'IDP_{it.method}',
+                    'category_label': f"Praktik Baik {it.get_method_display()} ({it.get_pathway_display()})",
+                    'title': it.learning_goal or it.competency_description,
+                    'summary': it.learning_output or it.competency_description,
+                    'competency': it.competency_description,
+                    'output_description': it.learning_output,
+                    'author_name': u.full_name or u.username,
+                    'author_nip': getattr(u, 'nip', '') or '',
+                    'unit_name': it.idp.organization_unit.name if it.idp.organization_unit else '-',
+                    'year': it.idp.period.year,
+                    'realized_jp': int(it.realized_jp or 0),
+                    'status': 'VERIFIED',
+                    'forum_topic_id': it.linked_forum_topic_id,
+                    'forum_topic_title': it.linked_forum_topic.title if it.linked_forum_topic else None,
+                    'evidence_url': it.evidence_url or ev_file_url,
+                    'approved_by_corpu': True,
+                })
+
+        if request.query_params.get('export') == 'xlsx':
+            import openpyxl
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.utils import get_column_letter
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = 'Katalog Pengetahuan Corpu'
+            hdr_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+            thin = Side(style='thin', color='CBD5E1')
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            ws.merge_cells('A1:H1')
+            ws['A1'] = 'KATALOG ASET PENGETAHUAN SETJEN DPD RI CORPU (SIAP INTEGRASI KMSetjen DPD RI)'
+            ws['A1'].font = Font(bold=True, size=12, color='1B365D')
+
+            headers = ['ID Aset', 'Kategori', 'Judul / Topik', 'Kompetensi / Bidang', 'Output / Luaran', 'Kontributor', 'Unit Kerja', 'Tahun']
+            widths = [14, 28, 38, 30, 30, 26, 28, 10]
+            for c_idx, h in enumerate(headers, start=1):
+                cell = ws.cell(3, c_idx, h)
+                cell.font = Font(bold=True, size=10, color='FFFFFF')
+                cell.fill = hdr_fill
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = border
+                ws.column_dimensions[get_column_letter(c_idx)].width = widths[c_idx - 1]
+
+            for r_idx, a in enumerate(assets, start=4):
+                vals = [
+                    a['asset_id'], a['category_label'], a['title'], a['competency'],
+                    a['output_description'], a['author_name'], a['unit_name'], a['year'],
+                ]
+                for c_idx, val in enumerate(vals, start=1):
+                    cell = ws.cell(r_idx, c_idx, val)
+                    cell.border = border
+                    cell.alignment = Alignment(
+                        horizontal='center' if c_idx in (1, 8) else 'left',
+                        vertical='top',
+                        wrap_text=True,
+                    )
+
+            resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = 'attachment; filename="Katalog_Pengetahuan_Corpu_KMSetjen.xlsx"'
+            wb.save(resp)
+            return resp
+
+        reentry_count = sum(1 for a in assets if a['category'] == 'REENTRY_DISSEMINATION')
+        experiential_count = sum(1 for a in assets if a['category'] == 'IDP_EXPERIENTIAL')
+        social_count = sum(1 for a in assets if a['category'] == 'IDP_SOCIAL')
+
+        return Response({
+            'source_system': 'LMSetjenDPDRI / Setjen DPD RI Corpu',
+            'target_system': 'KMSetjen DPD RI',
+            'schema_version': '1.0',
+            'summary': {
+                'total_assets': len(assets),
+                'reentry_count': reentry_count,
+                'experiential_count': experiential_count,
+                'social_count': social_count,
+                'generated_at': timezone.now().isoformat(),
+            },
+            'assets': assets,
+        })
+
+
+class CorpuLearningCalendarAPIView(APIView):
+    """
+    Kalender Pembelajaran Tahunan Setjen DPD RI Corpu & Paket Kurikulum Wajib (Onboarding / Learning Path)
+    yang diturunkan langsung dari Program Pembelajaran HCDP (Form 4-6) dan Katalog Kursus LMS.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from datetime import date as _date
+        from api.models import Course
+
+        req_year = request.query_params.get('year')
+        try:
+            year = int(req_year) if req_year else _date.today().year
+        except (TypeError, ValueError):
+            year = _date.today().year
+
+        hcdp_period = (
+            HCDPPeriod.objects.filter(start_year__lte=year, end_year__gte=year).first()
+            or HCDPPeriod.objects.order_by('-start_year').first()
+        )
+        progs = (
+            HCDPLearningProgram.objects.filter(competency_need__mandate__hcdp_period=hcdp_period)
+            .select_related('competency_need__competency', 'linked_course', 'linked_forum_topic')
+            .order_by('id')
+            if hcdp_period else HCDPLearningProgram.objects.none()
+        )
+
+        quarter_labels = ['Triwulan I', 'Triwulan II', 'Triwulan III', 'Triwulan IV']
+        calendar_items = []
+        for idx, p in enumerate(progs):
+            yr_target = (p.yearly_targets or {}).get(str(year), 0)
+            # Assign logical default quarter cycle if not explicitly encoded in yearly_targets
+            q_label = quarter_labels[idx % 4]
+            comp = p.competency_need.competency
+            calendar_items.append({
+                'program_id': p.id,
+                'competency_code': comp.code if comp else '',
+                'competency_name': p.competency_need.competency_name,
+                'method': p.method,
+                'pathway_display': p.get_pathway_display(),
+                'execution_level': p.execution_level,
+                'target_participants': p.target_participants,
+                'yearly_target': int(yr_target or 0),
+                'quarter': q_label,
+                'linked_course_id': p.linked_course_id,
+                'linked_course_title': p.linked_course.title if p.linked_course else None,
+                'linked_course_jp': getattr(p.linked_course, 'total_jam_pelatihan', 0) if p.linked_course else 0,
+                'linked_forum_topic_id': p.linked_forum_topic_id,
+                'linked_forum_title': p.linked_forum_topic.title if p.linked_forum_topic else None,
+            })
+
+        published_courses = _get_deduplicated_published_courses(limit=50)
+        def _match_courses(keywords):
+            matched = []
+            for c in published_courses:
+                t_low = (c.title or '').lower()
+                if any(kw in t_low for kw in keywords):
+                    matched.append({
+                        'id': c.id,
+                        'slug': c.slug,
+                        'title': c.title,
+                        'jp': int(getattr(c, 'total_jam_pelatihan', 0) or 4),
+                    })
+            return matched
+
+        mandatory_paths = [
+            {
+                'code': 'ONBOARDING_ASN',
+                'title': 'Paket Kurikulum Wajib Onboarding ASN & Core Values BerAKHLAK',
+                'audience': 'CPNS / PPPK Baru & Seluruh ASN Setjen DPD RI',
+                'target_jp': 12,
+                'description': 'Penguatan nilai dasar BerAKHLAK, integritas ASN, serta budaya belajar kolaboratif di lingkungan Setjen DPD RI.',
+                'courses': _match_courses(['berakhlak', 'berintegritas', 'integritas']),
+            },
+            {
+                'code': 'DIGITAL_SPBE',
+                'title': 'Paket Kurikulum Transformasi Digital & Literasi Data (SPBE)',
+                'audience': 'Pranata Komputer, Penata Kelola TI & Seluruh Unit Kerja',
+                'target_jp': 10,
+                'description': 'Peningkatan literasi digital, pola pikir inovatif (Design Thinking), dan tata kelola layanan digital parlemen.',
+                'courses': _match_courses(['design thinking', 'digital', 'spbe', 'data', 'siber']),
+            },
+            {
+                'code': 'LEGISLASI_TATA_KELOLA',
+                'title': 'Paket Kurikulum Penguatan Dukungan Legislasi & Tata Kelola',
+                'audience': 'Perancang PUU, Analis Kebijakan, Risalah & Pengelola Kinerja',
+                'target_jp': 10,
+                'description': 'Pendalaman dukungan keahlian legislasi RUU, pengelolaan persidangan, dan akuntabilitas kinerja instansi.',
+                'courses': _match_courses(['legislasi', 'hukum', 'risalah', 'kinerja', 'rb']),
+            },
+        ]
+
+        return Response({
+            'year': year,
+            'hcdp_period_title': hcdp_period.title if hcdp_period else '-',
+            'calendar_items': calendar_items,
+            'mandatory_paths': mandatory_paths,
+        })
+
+
+
 

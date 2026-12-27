@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import BaseHeader from '../partials/BaseHeader';
@@ -1268,6 +1268,80 @@ function StudentIDP() {
     const competenciesList = workspace?.competencies || [];
     const colCompetencies = competenciesList.filter((c) => c.is_critical_col);
     const colCompetencyCodes = new Set(colCompetencies.map((c) => c.code));
+
+    // Smart Course & Program HCDP Recommendation berbasis SKJ & Gap SIMANTAP
+    const skjSmartRecommendations = useMemo(() => {
+        const lmsCourses = workspace?.courses || [];
+        const rumpunCode = (jobSkj?.rumpun_kode || '').toUpperCase();
+        const skjText = [
+            jobSkj?.nama_jabatan || '',
+            jobSkj?.rumpun_nama || '',
+            ...(jobSkj?.core_competencies || []).map((c) => `${c.code || ''} ${c.name || ''}`),
+        ].join(' ').toLowerCase();
+        const deficitNames = (deficitItems || []).map((d) => (d.nama || '').toLowerCase()).filter(Boolean);
+        const tokens = Array.from(new Set(
+            `${skjText} ${deficitNames.join(' ')}`
+                .split(/[\s,;/()\-–—]+/)
+                .filter((t) => t.length >= 4 && !['yang', 'dan', 'atau', 'untuk', 'pada', 'dengan', 'level', 'target', 'pengelolaan', 'layanan'].includes(t))
+        ));
+
+        const recs = [];
+        hcdpPrograms.forEach((p) => {
+            const hay = `${p.competency_name || ''} ${p.learning_objective || ''} ${p.linked_course_title || ''}`.toLowerCase();
+            let score = 0;
+            const reasons = [];
+            if (rumpunCode && p.competency_code && String(p.competency_code).toUpperCase().includes(rumpunCode)) {
+                score += 5;
+                reasons.push(`Cocok SKJ ${rumpunCode}`);
+            }
+            const matchedToks = tokens.filter((t) => hay.includes(t));
+            if (matchedToks.length > 0) {
+                score += Math.min(4, matchedToks.length * 2);
+                if (!reasons.length && rumpunCode) reasons.push(`Relevan ${rumpunCode}`);
+            }
+            if (deficitNames.some((dn) => hay.includes(dn) || dn.split(' ').some((w) => w.length >= 5 && hay.includes(w)))) {
+                score += 4;
+                reasons.push('Tutup Gap SIMANTAP');
+            }
+            if (p.linked_course) {
+                score += 3;
+                reasons.push('Kursus LMS Siap');
+            }
+            if (score >= 3) {
+                recs.push({
+                    key: `hcdp-${p.id}`,
+                    kind: 'HCDP',
+                    score,
+                    title: p.competency_name,
+                    subtitle: `${p.method} • ${p.pathway_display}${p.linked_course_title ? ` • ${p.linked_course_title}` : ''}`,
+                    jp: p.linked_course_jp ? Number(p.linked_course_jp) : (p.method === 'FORMAL' ? 8 : p.method === 'SOCIAL' ? 6 : 10),
+                    reasons: reasons.slice(0, 2),
+                    program: p,
+                });
+            }
+        });
+
+        const linkedCourseIds = new Set(hcdpPrograms.map((p) => p.linked_course).filter(Boolean));
+        lmsCourses.forEach((c) => {
+            if (linkedCourseIds.has(c.id)) return;
+            const hay = `${c.title || ''} ${c.category_title || ''}`.toLowerCase();
+            const matchedToks = tokens.filter((t) => hay.includes(t));
+            if (matchedToks.length > 0) {
+                recs.push({
+                    key: `crs-${c.id}`,
+                    kind: 'LMS',
+                    score: 2 + Math.min(4, matchedToks.length * 2),
+                    title: c.title,
+                    subtitle: `Kursus LMS • ${c.total_jam_pelatihan || 4} JP`,
+                    jp: Number(c.total_jam_pelatihan || 4),
+                    reasons: [rumpunCode ? `Relevan SKJ ${rumpunCode}` : 'Sesuai Profil', 'Kursus LMS Siap'],
+                    course: c,
+                });
+            }
+        });
+
+        return recs.sort((a, b) => b.score - a.score).slice(0, 6);
+    }, [workspace?.courses, hcdpPrograms, jobSkj, deficitItems]);
 
     const diagnosisPilarsFilled = [
         Boolean(analysisForm.analysis_1_1_org_learning.trim() || analysisForm.analysis_1_2_hcdp_ref.trim()),
@@ -2984,6 +3058,88 @@ function StudentIDP() {
                                                             }}
                                                         />
                                                     </div>
+                                                    {skjSmartRecommendations.length > 0 && (
+                                                        <div className="mt-2 pt-2 border-top">
+                                                            <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                                                                <span className="small fw-semibold text-primary">
+                                                                    <i className="fas fa-magic me-1"></i>
+                                                                    Rekomendasi Kursus &amp; Program HCDP Sesuai SKJ{jobSkj?.rumpun_kode ? ` (${jobSkj.rumpun_kode})` : ''}:
+                                                                </span>
+                                                                <span className="text-muted" style={{ fontSize: '0.72rem' }}>
+                                                                    Klik kartu untuk langsung mengisi form usulan
+                                                                </span>
+                                                            </div>
+                                                            <div className="row g-2">
+                                                                {skjSmartRecommendations.map((rec) => (
+                                                                    <div key={rec.key} className="col-md-6 col-xl-4">
+                                                                        <div className="p-2 rounded border bg-light h-100 d-flex flex-column justify-content-between">
+                                                                            <div>
+                                                                                <div className="d-flex flex-wrap gap-1 mb-1">
+                                                                                    {rec.reasons.map((rsn) => (
+                                                                                        <span key={rsn} className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '0.66rem' }}>
+                                                                                            {rsn}
+                                                                                        </span>
+                                                                                    ))}
+                                                                                    <span className="badge bg-secondary-subtle text-dark ms-auto" style={{ fontSize: '0.66rem' }}>
+                                                                                        {rec.jp} JP
+                                                                                    </span>
+                                                                                </div>
+                                                                                <div className="fw-semibold text-dark" style={{ fontSize: '0.77rem' }}>
+                                                                                    {rec.title}
+                                                                                </div>
+                                                                                <div className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                                                                    {rec.subtitle}
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className="mt-2 text-end">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-outline-primary btn-sm py-0 px-2"
+                                                                                    style={{ fontSize: '0.71rem' }}
+                                                                                    onClick={() => {
+                                                                                        if (rec.kind === 'HCDP' && rec.program) {
+                                                                                            const prog = rec.program;
+                                                                                            setItemForm((prev) => ({
+                                                                                                ...prev,
+                                                                                                relevance_code: deficitItems.length > 0 ? '4.1' : '1.2',
+                                                                                                hcdp_program: String(prog.id),
+                                                                                                competency_description: prog.competency_name || prev.competency_description,
+                                                                                                learning_goal: prog.learning_objective || prev.learning_goal,
+                                                                                                method: prog.method || prev.method,
+                                                                                                pathway: prog.pathway || prev.pathway,
+                                                                                                learning_source: prog.content_provider || prog.linked_course_title || prev.learning_source,
+                                                                                                linked_course: prog.linked_course ? String(prog.linked_course) : '',
+                                                                                                linked_forum_topic: prog.linked_forum_topic ? String(prog.linked_forum_topic) : '',
+                                                                                                proposed_level: prog.implementation_level || prev.proposed_level,
+                                                                                                target_jp: rec.jp,
+                                                                                            }));
+                                                                                        } else if (rec.course) {
+                                                                                            const crs = rec.course;
+                                                                                            setItemForm((prev) => ({
+                                                                                                ...prev,
+                                                                                                relevance_code: '4.1',
+                                                                                                competency_description: crs.title,
+                                                                                                learning_goal: `Menyelesaikan kursus LMS "${crs.title}" untuk penguatan kompetensi SKJ`,
+                                                                                                learning_output: 'Sertifikat Digital LMS Setjen DPD RI',
+                                                                                                method: 'FORMAL',
+                                                                                                pathway: 'E_LEARNING',
+                                                                                                learning_source: 'LMSetjen DPD RI',
+                                                                                                linked_course: String(crs.id),
+                                                                                                target_jp: rec.jp,
+                                                                                            }));
+                                                                                        }
+                                                                                        Toast().fire({ icon: 'success', title: `Rekomendasi "${rec.title}" diterapkan ke form Bagian C.` });
+                                                                                    }}
+                                                                                >
+                                                                                    + Terapkan ke Form
+                                                                                </button>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
 

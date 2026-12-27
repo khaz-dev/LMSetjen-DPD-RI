@@ -407,6 +407,25 @@ function CorpuExecutiveDashboard({
                             <div className="small text-muted">
                                 Serapan {year}: <strong>{budget.annual_absorption_rate || 0}%</strong> (5 Thn: {budget.absorption_rate || 0}%)
                             </div>
+                            {(Number(budget.cost_per_participant) > 0 || Number(budget.cost_per_jp) > 0 || Number(budget.roti_effectiveness_index) > 0) && (
+                                <div className="mt-1 pt-1 border-top d-flex flex-wrap gap-1" style={{ fontSize: "0.7rem" }}>
+                                    {Number(budget.cost_per_participant) > 0 && (
+                                        <span className="badge bg-light text-dark border">
+                                            Biaya/Org: {formatRupiah(budget.cost_per_participant)}
+                                        </span>
+                                    )}
+                                    {Number(budget.cost_per_jp) > 0 && (
+                                        <span className="badge bg-light text-dark border">
+                                            Biaya/JP: {formatRupiah(budget.cost_per_jp)}
+                                        </span>
+                                    )}
+                                    {Number(budget.roti_effectiveness_index) > 0 && (
+                                        <span className="badge bg-success-subtle text-success border border-success-subtle">
+                                            Indeks RoTI: {budget.roti_effectiveness_index}/5
+                                        </span>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>

@@ -23,6 +23,9 @@ from .views import (
     ReentryDisseminationPlanViewSet,
     UnitRAPAPIView,
     CorpuExecutiveAnalyticsAPIView,
+    CorpuMaturityAssessmentAPIView,
+    CorpuKMBridgeAPIView,
+    CorpuLearningCalendarAPIView,
 )
 
 router = DefaultRouter()
@@ -50,5 +53,8 @@ urlpatterns = [
     path('idp/documents/<int:pk>/skp-export/', EmployeeIDPExportAndSKPAPIView.as_view(), name='corpu-idp-skp-export'),
     path('rap/unit-summary/', UnitRAPAPIView.as_view(), name='corpu-rap-unit-summary'),
     path('executive-analytics/', CorpuExecutiveAnalyticsAPIView.as_view(), name='corpu-executive-analytics'),
+    path('maturity-assessment/', CorpuMaturityAssessmentAPIView.as_view(), name='corpu-maturity-assessment'),
+    path('km-bridge/knowledge-assets/', CorpuKMBridgeAPIView.as_view(), name='corpu-km-bridge'),
+    path('learning-calendar/', CorpuLearningCalendarAPIView.as_view(), name='corpu-learning-calendar'),
     path('', include(router.urls)),
 ]

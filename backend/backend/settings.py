@@ -864,5 +864,8 @@ SIMANTAP_API_TIMEOUT = env.int('SIMANTAP_API_TIMEOUT', default=30)
 SIMANTAP_API_VERIFY_SSL = env.bool('SIMANTAP_API_VERIFY_SSL', default=True)
 SIMANTAP_API_CA_BUNDLE = env('SIMANTAP_API_CA_BUNDLE', default='')
 
+# KMSetjen DPD RI Server-to-Server Read-Only Bridge Token
+KM_BRIDGE_SERVICE_TOKEN = env('KM_BRIDGE_SERVICE_TOKEN', default='')
+
 # Manta AI Virtual Assistant (Google Gemini LLM Integration)
 GEMINI_API_KEY = env('GEMINI_API_KEY', default=None)

@@ -1546,12 +1546,18 @@ class AIAssistantChatAPIView(APIView):
                 cert_jp = int(cert_qs.aggregate(s=_Sum('course__total_jam_pelatihan'))['s'] or 0)
                 rpl_jp = 0
                 target_jp = 0
+                rpl_pending_count = 0
+                rpl_rejected_count = 0
+                quarterly_count = 0
                 method_mix = {
                     'FORMAL': {'target': 0, 'realized': 0},
                     'SOCIAL': {'target': 0, 'realized': 0},
                     'EXPERIENTIAL': {'target': 0, 'realized': 0},
                 }
                 if own_idp:
+                    quarterly_count = own_idp.quarterly_evaluations.exclude(
+                        plan_execution_alignment=''
+                    ).count()
                     for it in own_idp.plan_items.all():
                         t_jp = int(it.target_jp or 0)
                         r_jp = int(it.realized_jp or 0)
@@ -1562,6 +1568,18 @@ class AIAssistantChatAPIView(APIView):
                             method_mix[m_k]['realized'] += r_jp
                         if it.evidence_verified and it.linked_course_id not in cert_course_ids:
                             rpl_jp += r_jp
+                        elif getattr(it, 'evidence_rejected', False):
+                            rpl_rejected_count += 1
+                        elif (it.evidence_file or it.evidence_url) and not it.evidence_verified:
+                            rpl_pending_count += 1
+                total_realized_all = cert_jp + rpl_jp
+                if cert_jp > 0 and method_mix['FORMAL']['realized'] == 0:
+                    method_mix['FORMAL']['realized'] = cert_jp
+                mix_real_total = sum(v['realized'] for v in method_mix.values())
+                pct_10_20_70 = {
+                    k: round((v['realized'] / mix_real_total) * 100, 1) if mix_real_total > 0 else 0.0
+                    for k, v in method_mix.items()
+                }
                 corpu_roles = list(
                     CorpuRoleAssignment.objects.filter(user=user, is_active=True)
                     .values_list('role_type', flat=True)
@@ -1572,10 +1590,14 @@ class AIAssistantChatAPIView(APIView):
                     'status': own_idp.status if own_idp else 'NONE',
                     'status_display': own_idp.get_status_display() if own_idp else 'Belum Membuat Draf',
                     'target_jp': target_jp,
-                    'realized_jp': cert_jp + rpl_jp,
+                    'realized_jp': total_realized_all,
                     'cert_jp': cert_jp,
                     'rpl_jp': rpl_jp,
+                    'rpl_pending_count': rpl_pending_count,
+                    'rpl_rejected_count': rpl_rejected_count,
+                    'quarterly_count': quarterly_count,
                     'method_mix': method_mix,
+                    'pct_10_20_70': pct_10_20_70,
                     'corpu_roles': corpu_roles,
                 }
         except Exception:
@@ -4069,9 +4091,31 @@ class AIAssistantChatAPIView(APIView):
         c_jp = corpu.get("cert_jp", 0)
         rpl_jp = corpu.get("rpl_jp", 0)
         mix = corpu.get("method_mix", {})
+        pct_mix = corpu.get("pct_10_20_70", {})
         f_m = mix.get("FORMAL", {})
         s_m = mix.get("SOCIAL", {})
         e_m = mix.get("EXPERIENTIAL", {})
+        f_pct = pct_mix.get("FORMAL", 0.0)
+        s_pct = pct_mix.get("SOCIAL", 0.0)
+        e_pct = pct_mix.get("EXPERIENTIAL", 0.0)
+
+        # Rekomendasi 10-20-70 berdasarkan porsi realisasi terhadap benchmark ideal
+        gap_10_20_70 = [
+            ("EXPERIENTIAL", 70.0 - e_pct, "Experiential (70%): tambahkan penugasan proyek/magang/detasering dan unggah bukti RPL di Bagian C."),
+            ("SOCIAL", 20.0 - s_pct, "Social (20%): jadwalkan sesi coaching/mentoring atau aktif di Community of Practice (Forum LMS)."),
+            ("FORMAL", 10.0 - f_pct, "Formal (10%): selesaikan kursus E-Learning LMS terakreditasi untuk memperoleh sertifikat & JP otomatis."),
+        ]
+        gap_10_20_70.sort(key=lambda x: x[1], reverse=True)
+        rec_10_20_70 = gap_10_20_70[0][2]
+
+        alerts_lines = []
+        if corpu.get("rpl_rejected_count", 0) > 0:
+            alerts_lines.append(f"⚠️ Ada **{corpu['rpl_rejected_count']} bukti RPL ditolak** oleh KK/CLO — silakan unggah ulang dokumen yang sesuai di Bagian C.")
+        if corpu.get("rpl_pending_count", 0) > 0:
+            alerts_lines.append(f"🕒 Ada **{corpu['rpl_pending_count']} bukti RPL** sedang menunggu verifikasi KK/CLO.")
+        if st_code == "ACTIVE_SKP" and corpu.get("quarterly_count", 0) == 0:
+            alerts_lines.append("📝 Belum ada **Evaluasi Kinerja Triwulanan (Bagian E)** yang dikirim ke Atasan Langsung.")
+        alerts_block = ("\n" + "\n".join(alerts_lines) + "\n") if alerts_lines else ""
 
         next_hint = {
             "NONE": "Segera buat draf IDP di menu **IDP → IDP Saya** dengan target minimal **20 JP**.",
@@ -4091,10 +4135,12 @@ class AIAssistantChatAPIView(APIView):
             f"• **Realisasi Sah (LMS + RPL):** **{r_jp} / 20 JP** "
             f"{'✅ *(Memenuhi ≥ 20 JP)*' if r_jp >= 20 else f'⏳ *(Kurang {max(0, 20 - r_jp)} JP lagi)*'}\n"
             f"  *(Rincian: {c_jp} JP Sertifikat LMS + {rpl_jp} JP RPL Terverifikasi; Total Target Rencana IDP: {t_jp} JP)*\n"
-            f"• **Komposisi 10–20–70:**\n"
-            f"  - Formal (10%): **{f_m.get('realized', 0)} / {f_m.get('target', 0)} JP**\n"
-            f"  - Social (20%): **{s_m.get('realized', 0)} / {s_m.get('target', 0)} JP**\n"
-            f"  - Experiential (70%): **{e_m.get('realized', 0)} / {e_m.get('target', 0)} JP**\n\n"
+            f"• **Komposisi 10–20–70 (Realisasi):**\n"
+            f"  - Formal (ideal 10%): **{f_m.get('realized', 0)} / {f_m.get('target', 0)} JP** ({f_pct}%)\n"
+            f"  - Social (ideal 20%): **{s_m.get('realized', 0)} / {s_m.get('target', 0)} JP** ({s_pct}%)\n"
+            f"  - Experiential (ideal 70%): **{e_m.get('realized', 0)} / {e_m.get('target', 0)} JP** ({e_pct}%)\n"
+            f"{alerts_block}\n"
+            f"💡 **Rekomendasi 10–20–70:** {rec_10_20_70}\n"
             f"👉 **Langkah Berikutnya:** {next_hint}"
         )
         actions = [{"label": "📋 Buka IDP Saya", "url": "/student/idp/", "type": "route"}]
@@ -4206,6 +4252,11 @@ class AIAssistantChatAPIView(APIView):
                     "enrollment_id": enr.enrollment_id
                 })
 
+        corpu_ctx = user_ctx.get("corpu_idp") or {}
+        rpl_jp = int(corpu_ctx.get("rpl_jp") or 0)
+        if rpl_jp > 0:
+            achieved_jp += rpl_jp
+
         remaining_jp = max(0, target_jp - achieved_jp)
         completion_pct = min(100.0, round((achieved_jp / target_jp) * 100, 1))
         projected_pct = min(100.0, round(((achieved_jp + in_progress_jp) / target_jp) * 100, 1))
@@ -4307,6 +4358,8 @@ class AIAssistantChatAPIView(APIView):
             {"label": "📚 Buka Kursus Saya", "url": "/student/courses/", "type": "route"},
             {"label": "🔍 Katalog Kursus Pengejar JP", "url": "/search/", "type": "route"}
         ]
+        if corpu_ctx:
+            actions.append({"label": "📋 Buka IDP Saya", "url": "/student/idp/", "type": "route"})
         if user_ctx.get("certificates_count", 0) > 0:
             actions.append({
                 "label": f"📜 Bukti Sertifikat ({user_ctx['certificates_count']})",

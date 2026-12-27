@@ -1350,7 +1350,16 @@ export function HCDPWorkspacePanel() {
             realParts.push(`Terealisasi ${actualPart} peserta (LMS: ${lmsEnrolled} org, IDP: ${idpPart} org / ${matched?.idp_realized_jp || 0} JP)`);
         }
         if (Number(matched?.l2_learning_avg || 0) > 0) {
-            realParts.push(`rata-rata nilai kuis/L2 ${matched.l2_learning_avg}%`);
+            const gainParts = [];
+            if (Number(matched?.pre_test_avg || 0) > 0 || Number(matched?.post_test_avg || 0) > 0) {
+                gainParts.push(`Pre ${matched.pre_test_avg}% → Post ${matched.post_test_avg}%`);
+            }
+            if (Number(matched?.n_gain_count || 0) > 0) {
+                gainParts.push(`N-Gain ${matched.n_gain_avg}%`);
+            }
+            realParts.push(
+                `rata-rata nilai kuis/L2 ${matched.l2_learning_avg}%${gainParts.length > 0 ? ` (${gainParts.join(', ')})` : ''}`
+            );
         }
         if (Number(matched?.l3l4_count || 0) > 0) {
             realParts.push(`skor L3 Perilaku ${matched.avg_l3_behavior}/5 & L4 Dampak ${matched.avg_l4_result}/5 (${matched.l3l4_count} nilai Atasan)`);
@@ -1360,7 +1369,10 @@ export function HCDPWorkspacePanel() {
         let rotiNotes = '';
         if (plannedYr && plannedYr > 0 && actualPart > 0) {
             const pct = Math.round((actualPart / plannedYr) * 100);
-            rotiNotes = `Capaian peserta ${pct}% (${actualPart}/${plannedYr} target ${yr}); estimasi pagu ${formatRupiah(estAnnualBudget)}/tahun (${methodLabel}).`;
+            const nGainNote = Number(matched?.n_gain_count || 0) > 0
+                ? ` N-Gain L2 ${matched.n_gain_avg}% (${matched.pre_test_avg}% → ${matched.post_test_avg}%, ${matched.n_gain_count} peserta).`
+                : '';
+            rotiNotes = `Capaian peserta ${pct}% (${actualPart}/${plannedYr} target ${yr}); estimasi pagu ${formatRupiah(estAnnualBudget)}/tahun (${methodLabel}).${nGainNote}`;
         } else if (estAnnualBudget > 0) {
             rotiNotes = `Mengacu pagu rencana tahunan ${formatRupiah(estAnnualBudget)} (${methodLabel} — ${pathwayLabel}).`;
         } else {
@@ -3804,6 +3816,11 @@ export function HCDPWorkspacePanel() {
                                                                     )}
                                                                     <span>&bull; L1: <strong>{Number(matchedLms.kirkpatrick_avg) > 0 ? `${matchedLms.kirkpatrick_avg}/5` : '-'}</strong></span>
                                                                     <span>&bull; L2: <strong>{Number(matchedLms.l2_learning_avg) > 0 ? `${matchedLms.l2_learning_avg}%` : '-'}</strong></span>
+                                                                    {Number(matchedLms.n_gain_count) > 0 && (
+                                                                        <span>
+                                                                            &bull; Pre/Post: <strong>{matchedLms.pre_test_avg}% &rarr; {matchedLms.post_test_avg}%</strong> (N-Gain <strong>{matchedLms.n_gain_avg}%</strong>)
+                                                                        </span>
+                                                                    )}
                                                                     {matchedLms.l3l4_count > 0 && (
                                                                         <span>&bull; L3/L4: <strong>{matchedLms.avg_l3_behavior}/{matchedLms.avg_l4_result}</strong></span>
                                                                     )}
@@ -4074,6 +4091,18 @@ export function HCDPWorkspacePanel() {
                                                                                 <span className="badge bg-secondary-subtle text-secondary">-</span>
                                                                             )}
                                                                         </div>
+                                                                        {(Number(m.pre_test_avg) > 0 || Number(m.post_test_avg) > 0 || Number(m.n_gain_count) > 0) && (
+                                                                            <div className="mt-1 d-flex flex-wrap gap-1 align-items-center" style={{ fontSize: '0.7rem' }}>
+                                                                                <span className="badge bg-light text-dark border">
+                                                                                    Pre {m.pre_test_avg}% &rarr; Post {m.post_test_avg}%
+                                                                                </span>
+                                                                                {Number(m.n_gain_count) > 0 && (
+                                                                                    <span className={`badge ${Number(m.n_gain_avg) >= 70 ? 'bg-success-subtle text-success' : Number(m.n_gain_avg) >= 30 ? 'bg-info-subtle text-info' : 'bg-secondary-subtle text-secondary'}`}>
+                                                                                        N-Gain {m.n_gain_avg}% ({m.n_gain_count})
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        )}
                                                                         {m.l3l4_count > 0 && (
                                                                             <div className="mt-1 d-flex flex-wrap gap-1">
                                                                                 <span className="badge bg-warning-subtle text-dark">L3: {m.avg_l3_behavior}/5</span>
@@ -4172,6 +4201,11 @@ export function HCDPWorkspacePanel() {
                                                                                 </span>
                                                                             )}
                                                                         </div>
+                                                                        {Number(ev.realized_participants) > 0 && Number(ev.realized_budget) > 0 && (
+                                                                            <div className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                                                                Biaya/Peserta: <strong>{formatRupiah(Math.round(Number(ev.realized_budget) / Number(ev.realized_participants)))}</strong>
+                                                                            </div>
+                                                                        )}
                                                                     </td>
                                                                     <td>
                                                                         <div className="d-flex flex-column gap-1">

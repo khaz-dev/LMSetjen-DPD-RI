@@ -8,6 +8,7 @@ import api from '../../utils/useAxios';
 import { HCDPWorkspacePanel } from '../admin/HCDPAdmin';
 import { CorpuIDPVerificationPanel } from '../admin/CorpuIDPVerificationAdmin';
 import CorpuExecutiveDashboard from '../../components/Corpu/CorpuExecutiveDashboard';
+import CorpuLearningCalendarPanel from '../../components/Corpu/CorpuLearningCalendarPanel';
 import './Dashboard.css';
 import './StudentIDP.css';
 
@@ -130,6 +131,13 @@ function StudentCorpu() {
                                             <i className="fas fa-chart-pie me-1"></i>
                                             Analitik Eksekutif &amp; Audit Trail
                                         </button>
+                                        <button
+                                            className={`idp-compact-tab-btn ${activeTab === 'calendar' ? 'active' : ''}`}
+                                            onClick={() => setActiveTab('calendar')}
+                                        >
+                                            <i className="fas fa-calendar-alt me-1"></i>
+                                            Kalender &amp; Kurikulum Wajib
+                                        </button>
                                     </div>
 
                                     {/* Panduan & Kamus Singkatan / Istilah Corpu */}
@@ -186,6 +194,7 @@ function StudentCorpu() {
                                             onNavigateTab={(tabName) => setActiveTab(tabName)}
                                         />
                                     )}
+                                    {activeTab === 'calendar' && <CorpuLearningCalendarPanel />}
                                 </>
                             )}
                         </div>

@@ -5,6 +5,7 @@ import Footer from "../partials/Footer";
 import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
 import CorpuExecutiveDashboard from "../../components/Corpu/CorpuExecutiveDashboard";
+import CorpuMaturityTab from "../../components/Corpu/CorpuMaturityTab";
 import apiInstance from "../../utils/axios";
 import { moment } from "../../utils/dayjs";
 import "./ReportsAdmin.css";
@@ -31,6 +32,14 @@ const resolveEvaluationTab = (tabParam) => {
         t === "corpu"
     ) {
         return "corpu-analytics";
+    }
+    if (
+        t === "corpu-maturity" ||
+        t === "maturity" ||
+        t === "maturitas" ||
+        t === "7pilar"
+    ) {
+        return "corpu-maturity";
     }
     return "course-evaluations";
 };
@@ -153,6 +162,26 @@ function EvaluationAuditAdmin() {
             description:
                 "Dashboard eksekutif kepatuhan 20 JP, IKK, Kirkpatrick L1–L4, serapan anggaran HCDP, serta Audit Trail tata kelola ASN Corpu",
             component: <CorpuExecutiveDashboard refreshTrigger={refreshTrigger} />,
+        },
+        {
+            id: "corpu-maturity",
+            label: "Maturitas Corpu (7 Pilar)",
+            icon: "fas fa-shield-alt",
+            badge: (
+                <span
+                    className="tab-badge"
+                    style={{
+                        backgroundColor: "rgba(16, 185, 129, 0.14)",
+                        color: "#047857",
+                        border: "1px solid rgba(16, 185, 129, 0.3)",
+                    }}
+                >
+                    7 Pilar
+                </span>
+            ),
+            description:
+                "Audit kesiapan & skor maturitas 7 Pilar ASN Corporate University secara real-time beserta deteksi otomatis gap program HCDP",
+            component: <CorpuMaturityTab refreshTrigger={refreshTrigger} />,
         },
     ];
 

@@ -1,3 +1,6 @@
+import hmac
+import os
+from django.conf import settings
 from rest_framework import permissions
 from .models import CorpuRoleAssignment
 
@@ -106,3 +109,28 @@ class IsCorpuMember(permissions.BasePermission):
         if has_admin and (not current_role or current_role == 'admin'):
             return True
         return has_corpu_role(request.user, ['DEWAN_PENGARAH', 'PPK', 'CLO', 'KELOMPOK_KEAHLIAN'])
+
+
+class IsKMBridgeAuthorized(permissions.BasePermission):
+    """
+    Mengizinkan akses read-only (GET/HEAD/OPTIONS) melalui Service Token server-to-server
+    (header `X-KM-Service-Token` atau `Authorization: ApiKey <token>`) untuk aplikasi KMSetjen DPD RI,
+    atau akses penuh anggota tata kelola Corpu via JWTAuthentication.
+    """
+    message = 'Token layanan KMSetjen atau akses anggota tata kelola ASN Corpu diperlukan.'
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            configured = (
+                getattr(settings, 'KM_BRIDGE_SERVICE_TOKEN', '')
+                or os.environ.get('KM_BRIDGE_SERVICE_TOKEN', '')
+            ).strip()
+            if configured:
+                provided = (request.headers.get('X-KM-Service-Token') or '').strip()
+                if not provided:
+                    auth_hdr = (request.headers.get('Authorization') or '').strip()
+                    if auth_hdr.lower().startswith('apikey '):
+                        provided = auth_hdr[7:].strip()
+                if provided and hmac.compare_digest(provided, configured):
+                    return True
+        return IsCorpuMember().has_permission(request, view)
