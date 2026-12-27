@@ -1289,6 +1289,111 @@ class AdminUserPagination(PageNumberPagination):
     max_page_size = 100
 
 
+def _build_admin_user_base_queryset():
+    """Shared base queryset with annotations and select_related for Admin User Management & Export."""
+    from django.db.models import Count, Case, When
+
+    return User.objects.select_related(
+        'admin',
+        'profile',
+        'profile__position',
+        'profile__organization_unit',
+    ).annotate(
+        _enrollment_count=Case(
+            When(is_student=True, then=Count('enrolledcourse', distinct=True)),
+            default=0,
+        ),
+        _course_count=Case(
+            When(is_instructor=True, then=Count('teacher__course', distinct=True)),
+            default=0,
+        ),
+    ).order_by('-date_joined')
+
+
+def _apply_admin_user_filters(queryset, params):
+    """Apply shared AdminUserManagement filters; returns (filtered_queryset, base_queryset_before_search)."""
+    from datetime import timedelta
+
+    role_filter = params.get('role', None)
+    if role_filter and role_filter != 'all':
+        if role_filter in ['teacher', 'instructor']:
+            queryset = queryset.filter(is_instructor=True)
+        elif role_filter == 'student':
+            queryset = queryset.filter(is_student=True)
+        elif role_filter == 'admin':
+            queryset = queryset.filter(is_admin=True)
+        else:
+            queryset = queryset.filter(role=role_filter)
+
+    user_type_filter = params.get('user_type', None)
+    if user_type_filter and str(user_type_filter).upper() != 'ALL':
+        queryset = queryset.filter(user_type=str(user_type_filter).upper())
+
+    status_filter = params.get('status', None)
+    if status_filter and status_filter != 'all':
+        if status_filter == 'active':
+            queryset = queryset.filter(is_active=True)
+        elif status_filter == 'inactive':
+            queryset = queryset.filter(is_active=False)
+        elif status_filter == 'online':
+            cutoff = timezone.now() - timedelta(minutes=5)
+            queryset = queryset.filter(
+                Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
+            )
+
+    phone_status = (params.get('phone_status') or '').strip().lower()
+    if phone_status == 'missing':
+        queryset = queryset.filter(
+            Q(profile__isnull=True)
+            | Q(profile__phone__isnull=True)
+            | Q(profile__phone='')
+        )
+    elif phone_status == 'has_phone':
+        queryset = queryset.filter(
+            Q(profile__phone__isnull=False) & ~Q(profile__phone='')
+        )
+
+    pangkat_golongan_param = (params.get('pangkat_golongan') or '').strip()
+    if pangkat_golongan_param:
+        queryset = queryset.filter(
+            Q(profile__pangkat_golongan__iexact=pangkat_golongan_param)
+            | Q(golongan__iexact=pangkat_golongan_param)
+        )
+
+    unor_nama_param = (params.get('unor_nama') or '').strip()
+    if unor_nama_param:
+        queryset = queryset.filter(
+            Q(profile__unor_nama__iexact=unor_nama_param)
+            | Q(profile__organization_unit__name__iexact=unor_nama_param)
+        )
+
+    unor_induk_nama_param = (params.get('unor_induk_nama') or '').strip()
+    if unor_induk_nama_param:
+        queryset = queryset.filter(profile__unor_induk_nama__iexact=unor_induk_nama_param)
+
+    jabatan_param = (params.get('jabatan') or '').strip()
+    if jabatan_param:
+        queryset = queryset.filter(profile__position__name__iexact=jabatan_param)
+
+    jenjang_jabatan_param = (params.get('jenjang_jabatan') or '').strip()
+    if jenjang_jabatan_param:
+        queryset = queryset.filter(profile__asn_jenjang_jabatan__iexact=jenjang_jabatan_param)
+
+    base_before_search = queryset
+
+    search_param = (params.get('search') or '').strip()
+    if search_param:
+        queryset = queryset.filter(
+            Q(full_name__icontains=search_param)
+            | Q(email__icontains=search_param)
+            | Q(username__icontains=search_param)
+            | Q(nip__icontains=search_param)
+            | Q(profile__unor_nama__icontains=search_param)
+        )
+
+    return queryset, base_before_search
+
+
 class AdminUserManagementAPIView(generics.ListAPIView):
     """
     Admin view to manage all users in the system - OPTIMIZED
@@ -1310,27 +1415,9 @@ class AdminUserManagementAPIView(generics.ListAPIView):
         # ✨ SPRINT 1 OPTIMIZATION: Use annotations instead of N+1 queries
         # This eliminates the problem where enrollment_count and course_count
         # were being queried for each user in the list
-        from django.db.models import Count, Case, When, Q
-        
-        queryset = User.objects.select_related(
-            'admin',
-            'profile',
-            'profile__position',
-            'profile__organization_unit'
-        ).annotate(
-            # ✨ SPRINT 1: Pre-calculate enrollment count for students
-            _enrollment_count=Case(
-                When(is_student=True, then=Count('enrolledcourse', distinct=True)),
-                default=0
-            ),
-            # ✨ SPRINT 1: Pre-calculate course count for instructors
-            _course_count=Case(
-                When(is_instructor=True, then=Count('teacher__course', distinct=True)),
-                default=0
-            )
-        ).only(
+        queryset = _build_admin_user_base_queryset().only(
             'id',
-            'username', 
+            'username',
             'email',
             'full_name',
             'role',
@@ -1373,60 +1460,116 @@ class AdminUserManagementAPIView(generics.ListAPIView):
             'profile__atasan_synced_at',
             'profile__position__name',
             'profile__organization_unit__name'
-        ).order_by('-date_joined')
-        
-        # Apply filtering if provided (support multi-role boolean flags)
-        role_filter = self.request.query_params.get('role', None)
-        if role_filter:
-            if role_filter in ['teacher', 'instructor']:
-                queryset = queryset.filter(is_instructor=True)
-            elif role_filter == 'student':
-                queryset = queryset.filter(is_student=True)
-            elif role_filter == 'admin':
-                queryset = queryset.filter(is_admin=True)
-            else:
-                queryset = queryset.filter(role=role_filter)
-
-        user_type_filter = self.request.query_params.get('user_type', None)
-        if user_type_filter and user_type_filter.upper() != 'ALL':
-            queryset = queryset.filter(user_type=user_type_filter.upper())
-        
-        status_filter = self.request.query_params.get('status', None)
-        if status_filter:
-            if status_filter == 'active':
-                queryset = queryset.filter(is_active=True)
-            elif status_filter == 'inactive':
-                queryset = queryset.filter(is_active=False)
-            elif status_filter == 'online':
-                from datetime import timedelta
-                cutoff = timezone.now() - timedelta(minutes=5)
-                queryset = queryset.filter(
-                    Q(last_seen__gte=cutoff) | Q(last_seen__isnull=True, last_login__gte=cutoff)
-                )
-
-        phone_status = (self.request.query_params.get('phone_status') or '').strip().lower()
-        if phone_status == 'missing':
-            queryset = queryset.filter(
-                Q(profile__isnull=True)
-                | Q(profile__phone__isnull=True)
-                | Q(profile__phone='')
-            )
-        elif phone_status == 'has_phone':
-            queryset = queryset.filter(
-                Q(profile__phone__isnull=False) & ~Q(profile__phone='')
-            )
-        
-        search_param = (self.request.query_params.get('search') or '').strip()
-        if search_param:
-            queryset = queryset.filter(
-                Q(full_name__icontains=search_param)
-                | Q(email__icontains=search_param)
-                | Q(username__icontains=search_param)
-                | Q(nip__icontains=search_param)
-                | Q(profile__unor_nama__icontains=search_param)
-            )
-
+        )
+        queryset, self._filtered_base_queryset = _apply_admin_user_filters(queryset, self.request.query_params)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if isinstance(response.data, dict):
+            search_param = (request.query_params.get('search') or '').strip()
+            if search_param and hasattr(self, '_filtered_base_queryset'):
+                response.data['filtered_base_count'] = self._filtered_base_queryset.count()
+            else:
+                response.data['filtered_base_count'] = response.data.get('count', 0)
+        return response
+
+
+class AdminInternalUserFilterOptionsAPIView(APIView):
+    """
+    Returns distinct dropdown filter options for Internal DPD RI users:
+    pangkat_golongan, unor_nama, unor_induk_nama, jabatan, jenjang_jabatan.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def get(self, request):
+        if not (hasattr(request.user, 'is_admin') and request.user.is_admin):
+            return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
+
+        rows = (
+            User.objects.filter(Q(user_type='INTERNAL') | Q(is_internal=True))
+            .select_related('profile', 'profile__position', 'profile__organization_unit')
+            .values_list(
+                'golongan',
+                'profile__pangkat_golongan',
+                'profile__unor_nama',
+                'profile__organization_unit__name',
+                'profile__unor_induk_nama',
+                'profile__position__name',
+                'profile__asn_jenjang_jabatan',
+            )
+        )
+
+        pangkat_set = set()
+        unor_set = set()
+        unor_induk_set = set()
+        jabatan_set = set()
+        jenjang_set = set()
+
+        for gol, pangkat_gol, unor_nama, org_unit_name, unor_induk, pos_name, jenjang in rows:
+            pg = (pangkat_gol or gol or '').strip()
+            if pg:
+                pangkat_set.add(pg)
+            un = (unor_nama or org_unit_name or '').strip()
+            if un:
+                unor_set.add(un)
+            ui = (unor_induk or '').strip()
+            if ui:
+                unor_induk_set.add(ui)
+            jb = (pos_name or '').strip()
+            if jb:
+                jabatan_set.add(jb)
+            jj = (jenjang or '').strip()
+            if jj:
+                jenjang_set.add(jj)
+
+        return Response({
+            'pangkat_golongan': sorted(pangkat_set, key=lambda s: s.lower()),
+            'unor_nama': sorted(unor_set, key=lambda s: s.lower()),
+            'unor_induk_nama': sorted(unor_induk_set, key=lambda s: s.lower()),
+            'jabatan': sorted(jabatan_set, key=lambda s: s.lower()),
+            'jenjang_jabatan': sorted(jenjang_set, key=lambda s: s.lower()),
+        })
+
+
+class AdminUserExportXlsxAPIView(APIView):
+    """
+    Export users to .xlsx with admin-selected columns and scope ('filtered' or 'all'),
+    joining LMS User/Profile data with OKK Master Pegawai and SIMANTAP by NIP.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminUser]
+
+    def post(self, request):
+        if not (hasattr(request.user, 'is_admin') and request.user.is_admin):
+            return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
+
+        from django.http import HttpResponse
+        from api.user_export_xlsx import build_users_xlsx_bytes
+
+        payload = request.data if isinstance(request.data, dict) else {}
+        selected_columns = payload.get('columns') or []
+        if not isinstance(selected_columns, list) or not selected_columns:
+            return Response({'detail': 'Pilih minimal 1 kolom untuk di-export.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        scope = str(payload.get('scope') or 'filtered').strip().lower()
+        filters = payload.get('filters') if isinstance(payload.get('filters'), dict) else {}
+
+        queryset = _build_admin_user_base_queryset()
+        if scope != 'all':
+            queryset, _ = _apply_admin_user_filters(queryset, filters)
+
+        xlsx_bytes = build_users_xlsx_bytes(queryset, selected_columns)
+        timestamp = timezone.localtime(timezone.now()).strftime('%Y%m%d_%H%M')
+        filename = f"Data_Pengguna_LMSetjen_DPD_RI_{timestamp}.xlsx"
+
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
 
 

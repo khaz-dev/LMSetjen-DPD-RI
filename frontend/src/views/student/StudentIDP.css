@@ -1,0 +1,195 @@
+/* ==========================================================================
+   LMSetjen DPD RI - Compact Modern IDP Pegawai ASN
+   Selaras dengan Dashboard.css (.dpd-teal / .dpd-slate)
+   ========================================================================== */
+
+.idp-hero-strip {
+    background: linear-gradient(135deg, #064e3b 0%, #0f766e 60%, #115e59 100%);
+    border-radius: 12px;
+    padding: 0.9rem 1.1rem;
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgba(6, 78, 59, 0.16);
+    margin-bottom: 0.85rem;
+}
+
+.idp-hero-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+}
+
+@media (max-width: 991.98px) {
+    .idp-hero-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 575.98px) {
+    .idp-hero-kpi-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.idp-kpi-pill {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px;
+    padding: 0.5rem 0.7rem;
+    backdrop-filter: blur(4px);
+}
+
+.idp-kpi-label {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    opacity: 0.82;
+    margin-bottom: 2px;
+}
+
+.idp-kpi-value {
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.idp-kpi-sub {
+    font-size: 0.68rem;
+    opacity: 0.85;
+    margin-top: 2px;
+}
+
+.idp-compact-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.25rem;
+    margin-bottom: 0.85rem;
+    border-bottom: 2px solid #cbd5e1;
+    padding-bottom: 0;
+}
+
+.idp-compact-tab-btn {
+    position: relative;
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: #f1f5f9;
+    color: #475569;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding: 0.52rem 1.05rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: all 0.15s ease;
+    cursor: pointer;
+    margin-bottom: -2px;
+}
+
+.idp-compact-tab-btn:hover:not(.active) {
+    background: #e2e8f0;
+    color: #0f766e;
+}
+
+.idp-compact-tab-btn.active {
+    background: #ffffff;
+    color: #0f766e;
+    border-color: #cbd5e1;
+    border-top: 3px solid #0f766e;
+    border-bottom: 2px solid #ffffff;
+    font-weight: 700;
+}
+
+.idp-stepper-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.75rem;
+}
+
+@media (max-width: 767.98px) {
+    .idp-stepper-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.idp-step-pill {
+    width: 100%;
+    min-height: 50px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #475569;
+    border-radius: 8px;
+    padding: 0.42rem 0.55rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    transition: all 0.15s ease;
+    white-space: normal;
+}
+
+.idp-step-pill:not(.active):hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+.idp-step-pill.active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(15, 118, 110, 0.2);
+}
+
+.idp-compact-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.idp-compact-card .card-header {
+    padding: 0.55rem 0.85rem;
+    font-size: 0.84rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+.idp-compact-card .card-body {
+    padding: 0.8rem 0.9rem;
+}
+
+.idp-compact-card > .list-group:last-child,
+.idp-compact-card > .list-group:last-child > .list-group-item:last-child {
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
+}
+
+.corpu-stepper-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.75rem;
+}
+
+@media (max-width: 1199.98px) {
+    .corpu-stepper-bar {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 575.98px) {
+    .corpu-stepper-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

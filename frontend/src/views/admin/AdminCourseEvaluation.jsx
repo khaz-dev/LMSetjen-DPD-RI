@@ -61,7 +61,7 @@ function AdminCourseEvaluation() {
     const [attemptsTotalCount, setAttemptsTotalCount] = useState(0);
     const [attemptsLoading, setAttemptsLoading] = useState(false);
     const attemptsReqIdRef = React.useRef(0);
-    const attemptsPageSize = 25;
+    const [attemptsPageSize, setAttemptsPageSize] = useState(25);
 
     // Tab 2 (Unit Kerja Rekap) Filters & Server-Side Pagination
     const [unitFilter, setUnitFilter] = useState("all");
@@ -93,7 +93,7 @@ function AdminCourseEvaluation() {
     const [downloadingInternalExcel, setDownloadingInternalExcel] = useState(false);
     const [importingPhones, setImportingPhones] = useState(false);
     const phoneFileInputRef = React.useRef(null);
-    const internalPageSize = 25;
+    const [internalPageSize, setInternalPageSize] = useState(25);
 
     // Modal Transparansi Jawaban State
     const [selectedAttempt, setSelectedAttempt] = useState(null);
@@ -390,10 +390,10 @@ function AdminCourseEvaluation() {
             const stLabel = st === "completed"
                 ? "Selesai (Sertifikat)"
                 : st === "in_progress"
-                ? "Sedang Progress"
-                : st === "not_started"
-                ? "Terdaftar, Belum Mulai"
-                : "Belum Mendaftar";
+                    ? "Sedang Progress"
+                    : st === "not_started"
+                        ? "Terdaftar, Belum Mulai"
+                        : "Belum Mendaftar";
             return [
                 idx + 1,
                 `"${emp.nip || "-"}"`,
@@ -470,7 +470,7 @@ function AdminCourseEvaluation() {
                 setAttemptsLoading(false);
             }
         }
-    }, [course_id, attemptsPage, examTypeFilter, examStatusFilter, debouncedExamSearch]);
+    }, [course_id, attemptsPage, attemptsPageSize, examTypeFilter, examStatusFilter, debouncedExamSearch]);
 
     const fetchRecap = useCallback(async () => {
         if (!course_id) return;
@@ -669,7 +669,7 @@ function AdminCourseEvaluation() {
                     <select id="swal-reset-reason" class="swal2-select" style="width:100%; margin:0 0 10px 0; font-size:0.85rem; padding:6px 10px;">
                         <option value="Peserta mengalami kendala teknis / jaringan saat ujian">Peserta mengalami kendala jaringan saat ujian (Technical Glitch)</option>
                         <option value="Dugaan anomali durasi / sistem terputus tiba-tiba">Dugaan anomali durasi / sistem terputus tiba-tiba</option>
-                        <option value="Disposisi resmi permohonan ujian ulang dari Biro SDM">Disposisi resmi permohonan ujian ulang dari Biro SDM</option>
+                        <option value="Disposisi resmi permohonan ujian ulang dari Biro OKK">Disposisi resmi permohonan ujian ulang dari Biro OKK</option>
                         <option value="Pembersihan riwayat attempt untuk pengujian validitas UAT">Pembersihan riwayat attempt untuk pengujian validitas UAT</option>
                     </select>
                     <div style="color:#64748b; font-size:0.775rem;">
@@ -1410,11 +1410,29 @@ function AdminCourseEvaluation() {
                                                     </tbody>
                                                 </table>
                                             </div>
-                                            {filteredInternalList.length > internalPageSize && (
-                                                <div className="d-flex justify-content-between align-items-center px-3 py-2 border-top bg-light small">
-                                                    <span>
-                                                        Halaman {internalPage} dari {Math.ceil(filteredInternalList.length / internalPageSize)} ({filteredInternalList.length} pegawai)
-                                                    </span>
+                                            {filteredInternalList.length > 10 && (
+                                                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-top bg-light small">
+                                                    <div className="d-flex align-items-center gap-2">
+                                                        <span>
+                                                            Halaman {internalPage} dari {Math.max(1, Math.ceil(filteredInternalList.length / internalPageSize))} ({filteredInternalList.length} pegawai)
+                                                        </span>
+                                                        <div className="d-flex align-items-center gap-1">
+                                                            <span className="text-muted">Baris:</span>
+                                                            <select
+                                                                className="form-select form-select-sm py-0"
+                                                                style={{ width: 'auto', fontSize: '0.75rem' }}
+                                                                value={internalPageSize}
+                                                                onChange={(e) => {
+                                                                    setInternalPage(1);
+                                                                    setInternalPageSize(Number(e.target.value));
+                                                                }}
+                                                            >
+                                                                {[10, 20, 25, 50, 100].map((sz) => (
+                                                                    <option key={sz} value={sz}>{sz}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                    </div>
                                                     <div className="d-flex gap-1">
                                                         <button
                                                             type="button"
@@ -1630,11 +1648,29 @@ function AdminCourseEvaluation() {
                                             </table>
                                         </div>
                                     )}
-                                    {attemptsTotalCount > attemptsPageSize && (
+                                    {attemptsTotalCount > 10 && (
                                         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 px-1">
-                                            <span className="small text-muted">
-                                                Menampilkan {((attemptsPage - 1) * attemptsPageSize) + 1}–{Math.min(attemptsPage * attemptsPageSize, attemptsTotalCount)} dari {attemptsTotalCount} percobaan ujian
-                                            </span>
+                                            <div className="d-flex flex-wrap align-items-center gap-2">
+                                                <span className="small text-muted">
+                                                    Menampilkan {((attemptsPage - 1) * attemptsPageSize) + 1}–{Math.min(attemptsPage * attemptsPageSize, attemptsTotalCount)} dari {attemptsTotalCount} percobaan ujian
+                                                </span>
+                                                <div className="d-flex align-items-center gap-1 small">
+                                                    <span className="text-muted">Baris:</span>
+                                                    <select
+                                                        className="form-select form-select-sm py-0"
+                                                        style={{ width: 'auto', fontSize: '0.75rem' }}
+                                                        value={attemptsPageSize}
+                                                        onChange={(e) => {
+                                                            setAttemptsPage(1);
+                                                            setAttemptsPageSize(Number(e.target.value));
+                                                        }}
+                                                    >
+                                                        {[10, 20, 25, 50, 100].map((sz) => (
+                                                            <option key={sz} value={sz}>{sz}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
                                             <div className="d-flex align-items-center gap-2">
                                                 <button
                                                     type="button"

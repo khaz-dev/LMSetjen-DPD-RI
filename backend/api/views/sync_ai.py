@@ -717,11 +717,9 @@ class SyncExternalUsersAPIView(APIView):
             else:
                 normalized_pos = None
 
-        # Extract SIASN organization hierarchy (unorId, unorNama, unorIndukId, unorIndukNama) from json sub-object
+        # Extract SIASN organization hierarchy (unorId, unorIndukId, unorIndukNama) and prioritize top-level unit_organisasi_name
         unor_id = self._pick_first_value(raw_json, ['unorId', 'unor_id'])
-        unor_nama = self._pick_first_value(raw_json, ['unorNama', 'unor_nama'])
-        if not unor_nama and normalized_org:
-            unor_nama = normalized_org.get('name')
+        unor_nama = (normalized_org.get('name') if normalized_org else None) or self._pick_first_value(raw_json, ['unorNama', 'unor_nama'])
         unor_induk_id = self._pick_first_value(raw_json, ['unorIndukId', 'unor_induk_id'])
         unor_induk_nama = self._pick_first_value(raw_json, ['unorIndukNama', 'unor_induk_nama'])
         asn_jenjang_jabatan = self._pick_first_value(raw_json, ['asnJenjangJabatan', 'asn_jenjang_jabatan'])
@@ -1194,6 +1192,26 @@ class SyncExternalUsersAPIView(APIView):
                 comparison_complete=False
             )
 
+            from api.okk_master_service import fetch_master_pegawai_unor_induk_map
+            master_unor_induk_map, master_unor_warning = fetch_master_pegawai_unor_induk_map()
+            if master_unor_warning:
+                print(f"⚠️ OKK Master Pegawai sync warning: {master_unor_warning}")
+                sync_results['errors'].append({
+                    'external_id': 'okk_master_pegawai',
+                    'error': master_unor_warning
+                })
+                sync_results['failed'] = len(sync_results['errors'])
+                update_sync_state(
+                    failed=sync_results['failed'],
+                    errors=sync_results['errors']
+                )
+
+            if master_unor_induk_map:
+                for u in users_data:
+                    nip_key = str(u.get('nip') or '').strip()
+                    if nip_key and nip_key in master_unor_induk_map:
+                        u['unor_induk_nama'] = master_unor_induk_map[nip_key]
+
             print("Starting user data comparison...")
             categorized_users = categorize_users_for_sync(users_data)
 
@@ -1342,6 +1360,11 @@ class SyncExternalUsersAPIView(APIView):
 
                     nip_key = str(validated_data.get('nip') or user.nip or '').strip()
                     atasan_info = peta_map.get(nip_key) if nip_key else None
+                    resolved_unor_induk = (
+                        (master_unor_induk_map.get(nip_key) if nip_key else None)
+                        or validated_data.get('unor_induk_nama')
+                        or None
+                    )
 
                     synced_phone = (
                         validated_data.get('phone')
@@ -1356,7 +1379,7 @@ class SyncExternalUsersAPIView(APIView):
                         'unor_id': validated_data.get('unor_id') or None,
                         'unor_nama': validated_data.get('unor_nama') or None,
                         'unor_induk_id': validated_data.get('unor_induk_id') or None,
-                        'unor_induk_nama': validated_data.get('unor_induk_nama') or None,
+                        'unor_induk_nama': resolved_unor_induk,
                         'asn_jenjang_jabatan': validated_data.get('asn_jenjang_jabatan') or None,
                         'phone': synced_phone or None,
                         'user_type': 'INTERNAL',
@@ -1378,7 +1401,7 @@ class SyncExternalUsersAPIView(APIView):
                         profile.unor_id = validated_data.get('unor_id') or None
                         profile.unor_nama = validated_data.get('unor_nama') or None
                         profile.unor_induk_id = validated_data.get('unor_induk_id') or None
-                        profile.unor_induk_nama = validated_data.get('unor_induk_nama') or None
+                        profile.unor_induk_nama = resolved_unor_induk
                         profile.asn_jenjang_jabatan = validated_data.get('asn_jenjang_jabatan') or None
                         if synced_phone:
                             profile.phone = synced_phone
@@ -1413,20 +1436,24 @@ class SyncExternalUsersAPIView(APIView):
                     )
                     continue
 
-            if peta_map:
-                # Ensure unchanged internal users also receive supervisor updates
+            if peta_map or master_unor_induk_map:
+                # Ensure unchanged internal users also receive supervisor and st_unor_induk updates
                 internal_users = User.objects.filter(
                     is_internal=True,
                     nip__isnull=False
                 ).exclude(nip='').select_related('profile')
                 for int_user in internal_users:
-                    atasan_info = peta_map.get(str(int_user.nip).strip())
-                    if not atasan_info:
-                        continue
+                    nip_str = str(int_user.nip).strip()
+                    atasan_info = peta_map.get(nip_str) if peta_map else None
+                    new_unor_induk = master_unor_induk_map.get(nip_str) if master_unor_induk_map else None
                     prof = getattr(int_user, 'profile', None)
                     if not prof:
                         continue
-                    if (
+                    update_fields = []
+                    if new_unor_induk and (prof.unor_induk_nama or '').strip() != new_unor_induk:
+                        prof.unor_induk_nama = new_unor_induk
+                        update_fields.append('unor_induk_nama')
+                    if atasan_info and (
                         prof.atasan_synced_at is None
                         or prof.pangkat_golongan != atasan_info['pangkat_golongan']
                         or prof.jenis_kelamin != atasan_info['jenis_kelamin']
@@ -1444,7 +1471,7 @@ class SyncExternalUsersAPIView(APIView):
                         prof.atasan_unit = atasan_info['atasan_unit']
                         prof.bawahan_langsung = atasan_info['bawahan_langsung']
                         prof.atasan_synced_at = atasan_sync_now
-                        prof.save(update_fields=[
+                        update_fields.extend([
                             'pangkat_golongan',
                             'jenis_kelamin',
                             'atasan_nip',
@@ -1454,6 +1481,8 @@ class SyncExternalUsersAPIView(APIView):
                             'bawahan_langsung',
                             'atasan_synced_at',
                         ])
+                    if update_fields:
+                        prof.save(update_fields=update_fields)
                         sync_results['updated'] += 1
                         update_sync_state(updated=sync_results['updated'])
 

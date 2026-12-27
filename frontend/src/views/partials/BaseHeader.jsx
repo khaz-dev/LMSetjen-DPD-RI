@@ -4,6 +4,7 @@ import { WishlistContext, RolesContext, ProfileContext } from '../plugin/Context
 import { useAuthStore } from "../../store/auth";
 import UserData from "../plugin/UserData";
 import apiInstance from "../../utils/axios";
+import api from "../../utils/useAxios";
 import logoWebP from "../../assets/logo/logo-192.webp";
 import logoPNG from "../../assets/logo/logo-192.png";
 import { logout } from "../../utils/auth";
@@ -61,6 +62,33 @@ function BaseHeader() {
         userData?.is_internal ||
         userData?.user_type === "INTERNAL"
     );
+    const [hasCorpuAccess, setHasCorpuAccess] = useState(false);
+    const [idpAlerts, setIdpAlerts] = useState({ needs_own_idp: false, needs_skp_activation: false, own_idp_status: 'NONE', subordinate_pending_count: 0 });
+
+    useEffect(() => {
+        if (!isInternalUser || !isLoggedIn()) {
+            setHasCorpuAccess(false);
+            setIdpAlerts({ needs_own_idp: false, needs_skp_activation: false, own_idp_status: 'NONE', subordinate_pending_count: 0 });
+            return;
+        }
+        let mounted = true;
+        const fetchAlerts = () => {
+            api.get("corpu/my-roles/")
+                .then((res) => {
+                    if (!mounted) return;
+                    const d = res.data || {};
+                    setHasCorpuAccess(Boolean(d.is_super_admin || (d.role_codes && d.role_codes.length > 0)));
+                    if (d.idp_alerts) setIdpAlerts(d.idp_alerts);
+                })
+                .catch(() => {});
+        };
+        fetchAlerts();
+        window.addEventListener("corpu-alerts-updated", fetchAlerts);
+        return () => {
+            mounted = false;
+            window.removeEventListener("corpu-alerts-updated", fetchAlerts);
+        };
+    }, [isInternalUser, isLoggedIn]);
     
     // ✨ PHASE 4.21: Determine menu to show based on currentRole, not hasTeacherId
     // hasTeacherId is a permanent user attribute that doesn't change with role switches
@@ -515,7 +543,18 @@ function BaseHeader() {
         { to: "/student/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard" },
         { to: "/student/courses/", icon: "fas fa-book-open", text: "Kursus Saya" },
         { to: "/student/forum/", icon: "fas fa-comments", text: "Forum Pembelajaran" },
-        ...(isInternalUser ? [{ to: "#idp-coming-soon", icon: "fas fa-chart-line", text: "IDP", comingSoon: true }] : []),
+        ...(isInternalUser ? [{
+            to: "/student/idp/",
+            icon: "fas fa-chart-line",
+            text: "IDP",
+            idpAlerts,
+        }] : []),
+        ...(isInternalUser && hasCorpuAccess ? [{
+            to: "/student/corpu/",
+            icon: "fas fa-university",
+            text: "HCDP & Corpu",
+            corpuAlerts: idpAlerts,
+        }] : []),
         { to: "/student/wishlist/", icon: "fas fa-bookmark", text: "Kursus ingin dipelajari" },
         { to: "/student/profile/", icon: "fas fa-user", text: "Profil" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }
@@ -587,7 +626,33 @@ function BaseHeader() {
                         onClick={() => setDropdownOpen(false)}
                     >
                         <i className={item.icon}></i>
-                        <span>{item.text}</span>
+                        <span className="d-flex align-items-center justify-content-between flex-grow-1 gap-2">
+                            <span>{item.text}</span>
+                            {item.idpAlerts && (
+                                <span className="d-flex align-items-center gap-1">
+                                    {item.idpAlerts.subordinate_pending_count > 0 && (
+                                        <span className="badge bg-danger rounded-pill" style={{ fontSize: "0.65rem" }}>
+                                            {item.idpAlerts.subordinate_pending_count} Bawahan
+                                        </span>
+                                    )}
+                                    {item.idpAlerts.needs_own_idp && (
+                                        <span className="badge bg-warning text-dark" style={{ fontSize: "0.65rem" }}>
+                                            Belum Ajukan
+                                        </span>
+                                    )}
+                                    {(item.idpAlerts.needs_skp_activation || item.idpAlerts.own_idp_status === 'APPROVED_CLO') && (
+                                        <span className="badge bg-info text-dark" style={{ fontSize: "0.65rem" }} title="IDP sudah disetujui CLO. Tuangkan ke e-Kinerja BKN & klik Tandai Aktif di SKP.">
+                                            Aktivasi SKP
+                                        </span>
+                                    )}
+                                </span>
+                            )}
+                            {item.corpuAlerts?.corpu_verify_pending_count > 0 && (
+                                <span className="badge bg-danger rounded-pill" style={{ fontSize: "0.65rem" }}>
+                                    {item.corpuAlerts.corpu_verify_pending_count} Verifikasi
+                                </span>
+                            )}
+                        </span>
                     </Link>
                 </li>
             );

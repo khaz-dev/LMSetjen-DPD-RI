@@ -1,6 +1,7 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { logout } from "../../../utils/auth";
+import api from "../../../utils/useAxios";
 import Toast, { LogoutConfirmation } from "../../plugin/Toast";
 import UserData from "../../plugin/UserData";
 import { ProfileContext } from "../../plugin/Context";
@@ -21,6 +22,30 @@ function Sidebar() {
         const saved = localStorage.getItem("studentSidebarCollapsed");
         return saved === "true";
     });
+    const [hasCorpuAccess, setHasCorpuAccess] = useState(false);
+    const [idpAlerts, setIdpAlerts] = useState({ needs_own_idp: false, needs_skp_activation: false, own_idp_status: 'NONE', subordinate_pending_count: 0 });
+
+    useEffect(() => {
+        if (!isInternalUser) return;
+        let mounted = true;
+        const fetchAlerts = () => {
+            api.get("corpu/my-roles/")
+                .then((res) => {
+                    if (!mounted) return;
+                    const d = res.data || {};
+                    const hasRole = Boolean(d.is_super_admin || (d.role_codes && d.role_codes.length > 0));
+                    setHasCorpuAccess(hasRole);
+                    if (d.idp_alerts) setIdpAlerts(d.idp_alerts);
+                })
+                .catch(() => {});
+        };
+        fetchAlerts();
+        window.addEventListener("corpu-alerts-updated", fetchAlerts);
+        return () => {
+            mounted = false;
+            window.removeEventListener("corpu-alerts-updated", fetchAlerts);
+        };
+    }, [isInternalUser]);
 
     const toggleSidebarCollapse = () => {
         const newState = !isCollapsed;
@@ -176,20 +201,81 @@ function Sidebar() {
                             </Link>
 
                             {isInternalUser && (
-                                <a
-                                    href="#"
-                                    className="student-nav-link modern-nav-link"
-                                    onClick={handleComingSoon}
-                                    data-tooltip="IDP (Segera)"
+                                <Link
+                                    className={`student-nav-link modern-nav-link ${isActive("/student/idp") || isActive("/student/team-idp") ? "active" : ""}`}
+                                    to="/student/idp/"
+                                    data-tooltip={
+                                        idpAlerts.subordinate_pending_count > 0
+                                            ? `IDP (${idpAlerts.subordinate_pending_count} pengajuan bawahan)`
+                                            : idpAlerts.needs_own_idp
+                                                ? "IDP (Belum diajukan)"
+                                                : (idpAlerts.needs_skp_activation || idpAlerts.own_idp_status === 'APPROVED_CLO')
+                                                    ? "IDP (Perlu Aktivasi SKP)"
+                                                    : "IDP (Individual Development Plan)"
+                                    }
                                 >
-                                    <div className="student-nav-icon nav-icon">
+                                    <div className="student-nav-icon nav-icon position-relative">
                                         <i className="fas fa-chart-line"></i>
+                                        {isCollapsed && (idpAlerts.subordinate_pending_count > 0 || idpAlerts.needs_own_idp || idpAlerts.needs_skp_activation || idpAlerts.own_idp_status === 'APPROVED_CLO') && (
+                                            <span
+                                                className={`position-absolute top-0 start-100 translate-middle p-1 rounded-circle ${idpAlerts.subordinate_pending_count > 0 ? "bg-danger" : idpAlerts.needs_own_idp ? "bg-warning" : "bg-info"}`}
+                                                style={{ width: "8px", height: "8px" }}
+                                            />
+                                        )}
                                     </div>
-                                    <span className="nav-text sidebar-nav-badge-wrap">
+                                    <span className="nav-text d-flex align-items-center justify-content-between flex-grow-1 gap-1">
                                         <span>IDP</span>
-                                        <span className="sidebar-mini-chip">Segera</span>
+                                        {!isCollapsed && (
+                                            <span className="d-flex align-items-center gap-1">
+                                                {idpAlerts.subordinate_pending_count > 0 && (
+                                                    <span className="badge bg-danger rounded-pill" style={{ fontSize: "0.65rem" }} title="Pengajuan IDP Bawahan">
+                                                        {idpAlerts.subordinate_pending_count}
+                                                    </span>
+                                                )}
+                                                {idpAlerts.needs_own_idp && (
+                                                    <span className="badge bg-warning text-dark" style={{ fontSize: "0.62rem" }} title="Anda belum mengajukan IDP">
+                                                        Belum
+                                                    </span>
+                                                )}
+                                                {(idpAlerts.needs_skp_activation || idpAlerts.own_idp_status === 'APPROVED_CLO') && (
+                                                    <span className="badge bg-info text-dark" style={{ fontSize: "0.62rem" }} title="IDP sudah disetujui CLO. Klik Tandai Aktif di SKP pada Langkah 5.">
+                                                        Aktivasi SKP
+                                                    </span>
+                                                )}
+                                            </span>
+                                        )}
                                     </span>
-                                </a>
+                                </Link>
+                            )}
+
+                            {isInternalUser && hasCorpuAccess && (
+                                <Link
+                                    className={`student-nav-link modern-nav-link ${isActive("/student/corpu") ? "active" : ""}`}
+                                    to="/student/corpu/"
+                                    data-tooltip={
+                                        idpAlerts.corpu_verify_pending_count > 0
+                                            ? `HCDP & Corpu (${idpAlerts.corpu_verify_pending_count} menunggu verifikasi)`
+                                            : "HCDP & Verifikasi Corpu"
+                                    }
+                                >
+                                    <div className="student-nav-icon nav-icon position-relative">
+                                        <i className="fas fa-university"></i>
+                                        {isCollapsed && idpAlerts.corpu_verify_pending_count > 0 && (
+                                            <span
+                                                className="position-absolute top-0 start-100 translate-middle p-1 rounded-circle bg-danger"
+                                                style={{ width: "8px", height: "8px" }}
+                                            />
+                                        )}
+                                    </div>
+                                    <span className="nav-text d-flex align-items-center justify-content-between flex-grow-1 gap-1">
+                                        <span>HCDP &amp; Corpu</span>
+                                        {!isCollapsed && idpAlerts.corpu_verify_pending_count > 0 && (
+                                            <span className="badge bg-danger rounded-pill" style={{ fontSize: "0.65rem" }} title="IDP Menunggu Verifikasi KK / CLO">
+                                                {idpAlerts.corpu_verify_pending_count}
+                                            </span>
+                                        )}
+                                    </span>
+                                </Link>
                             )}
 
                             <Link

@@ -63,6 +63,9 @@ const StudentProfile = lazy(() => import("./views/student/Profile"));
 const SertifikatKursus = lazy(() => import("./views/student/SertifikatKursus"));  // ✨ PHASE 4.228: Student certificate page
 const Activities = lazy(() => import("./views/student/Activities"));  // ✨ PHASE 53: Student activities history page
 const ModulePlayerPage = lazy(() => import("./views/student/ModulePlayerPage")); // E-Learning SCORM 1.2 & H5P Player Page
+const StudentIDP = lazy(() => import("./views/student/StudentIDP"));
+const SupervisorIDP = lazy(() => import("./views/student/SupervisorIDP"));
+const StudentCorpu = lazy(() => import("./views/student/StudentCorpu"));
 
 // Instructor Routes
 const Dashboard = lazy(() => import("./views/instructor/Dashboard"));
@@ -103,6 +106,9 @@ const SystemAdmin = lazy(() => import("./views/admin/SystemAdmin"));
 // ✨ PHASE 11.1: Admin Feedback Management
 const AdminFeedback = lazy(() => import("./views/admin/AdminFeedback"));
 const SystemTestAdmin = lazy(() => import("./views/admin/SystemTestAdmin"));
+const CorpuGovernanceAdmin = lazy(() => import("./views/admin/CorpuGovernanceAdmin"));
+const HCDPAdmin = lazy(() => import("./views/admin/HCDPAdmin"));
+const CorpuIDPVerificationAdmin = lazy(() => import("./views/admin/CorpuIDPVerificationAdmin"));
 
 // Loading component for Suspense fallback - Centered spinner
 const LoadingFallback = () => (
@@ -471,6 +477,30 @@ function App() {
                                     </PrivateRoute>
                                 }
                             />
+                            <Route
+                                path="/student/idp/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["student"]}>
+                                            <StudentIDP />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
+                            <Route
+                                path="/student/team-idp/"
+                                element={<Navigate to="/student/idp/?tab=team" replace />}
+                            />
+                            <Route
+                                path="/student/corpu/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["student"]}>
+                                            <StudentCorpu />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
                             
                             {/* Instructor Routes */}
 
@@ -683,6 +713,36 @@ function App() {
                                     <PrivateRoute>
                                         <RoleRoute allowedRoles={["admin"]}>
                                             <UsersAdmin />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
+                            <Route
+                                path="/admin/corpu-governance/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["admin"]}>
+                                            <CorpuGovernanceAdmin />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
+                            <Route
+                                path="/admin/hcdp/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["admin"]}>
+                                            <HCDPAdmin />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
+                            <Route
+                                path="/admin/corpu-idp-rekap/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["admin"]}>
+                                            <CorpuIDPVerificationAdmin />
                                         </RoleRoute>
                                     </PrivateRoute>
                                 }

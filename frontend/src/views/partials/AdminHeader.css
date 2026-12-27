@@ -27,6 +27,16 @@
         display: flex !important;
         visibility: visible !important;
         flex-basis: auto !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+    }
+
+    .admin-header .admin-horizontal-nav {
+        margin: 0 0.75rem 0 auto !important;
+    }
+
+    .admin-header .navbar-nav {
+        margin-left: 0 !important;
     }
 }
 
@@ -75,12 +85,17 @@
 }
 
 /* Horizontal navigation for desktop */
+.admin-header .navbar-brand {
+    flex-shrink: 0;
+}
+
 .admin-header .navbar-nav {
     display: flex;
     flex-direction: row;
     align-items: center;
     gap: 0.5rem;
     margin-left: auto;
+    flex-shrink: 0;
 }
 
 /* Each nav-item inline */
@@ -145,7 +160,8 @@
     transition: all 0.3s ease;
     user-select: none;
     cursor: pointer;
-    padding: 0.5rem 1rem;
+    padding: 0.35rem 0.5rem 0.35rem 0 !important;
+    margin-right: 0.25rem !important;
 }
 
 .admin-brand:hover {
@@ -167,32 +183,37 @@
     background-clip: text;
 }
 
-.brand-text {
+.admin-header .brand-text {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
     line-height: 1.2;
 }
 
-.brand-title {
+.admin-header .brand-title {
     font-size: 1.4rem;
     font-weight: 700;
     color: #ffffff;
     margin: 0;
+    text-align: left;
 }
 
-.brand-subtitle {
+.admin-header .brand-subtitle {
     font-size: 0.85rem;
     color: #f39c12;
     font-weight: 500;
     margin: 0;
     opacity: 0.9;
+    text-align: left;
+    align-self: flex-start;
 }
 
 /* Quick Stats */
 .admin-quick-stats {
     display: flex;
     align-items: center;
-    margin-right: 1rem;
+    margin-right: 0.25rem;
 }
 
 .quick-stat-item {
@@ -438,7 +459,17 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.5rem;
+    margin-right: 0 !important;
+}
+
+.admin-header .navbar-nav > .nav-item:last-child {
+    margin-right: 0 !important;
+}
+
+.admin-header .admin-profile-display .profile-dropdown-btn {
+    padding-right: 0 !important;
+    padding-left: 0.25rem !important;
 }
 
 /* Profile Role Status Separator - Between Notifications and Profile */
@@ -470,8 +501,8 @@
     background-color: rgba(255, 255, 255, 0.15) !important;
     color: #ffffff !important;
     border: 1px solid rgba(255, 255, 255, 0.2) !important;
-    padding: 0.4rem 0.8rem !important;
-    font-size: 0.8rem !important;
+    padding: 0.3rem 0.55rem !important;
+    font-size: 0.75rem !important;
     font-weight: 600 !important;
     border-radius: 6px !important;
     transition: all 0.2s ease !important;
@@ -1089,11 +1120,11 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
         padding-top: var(--navbar-height, 60px) !important;
     }
     
-    .brand-title {
+    .admin-header .brand-title {
         font-size: 1.2rem;
     }
     
-    .brand-subtitle {
+    .admin-header .brand-subtitle {
         font-size: 0.75rem;
     }
     
@@ -1271,25 +1302,72 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
     display: flex;
     align-items: center;
     list-style: none;
-    margin: 0 0.5rem 0 0.75rem;
+    margin: 0 0.25rem 0 0.4rem;
     padding: 0;
-    gap: 0.15rem;
+    gap: 0.05rem;
     flex-wrap: nowrap;
     flex-shrink: 0;
+}
+
+.admin-header .admin-corpu-dropdown {
+    position: relative;
 }
 
 .admin-header .admin-horizontal-nav-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.32rem 0.48rem;
+    gap: 0.24rem;
+    padding: 0.28rem 0.36rem;
     border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
     color: rgba(255, 255, 255, 0.86);
     font-size: 0.76rem;
     font-weight: 500;
     text-decoration: none;
     white-space: nowrap;
+    cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-header .admin-corpu-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 265px;
+    background: #16213e;
+    border: 1px solid rgba(243, 156, 18, 0.35);
+    border-radius: 10px;
+    padding: 0.4rem;
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.admin-header .admin-corpu-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 7px;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.8rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-header .admin-corpu-dropdown-item:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.admin-header .admin-corpu-dropdown-item.active {
+    background: rgba(243, 156, 18, 0.22);
+    color: #fbbf24;
+    font-weight: 600;
 }
 
 .admin-header .admin-horizontal-nav-link .nav-label-full {
@@ -1313,20 +1391,29 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
     font-weight: 600;
 }
 
-@media (min-width: 1200px) and (max-width: 1359.98px) {
+@media (min-width: 1200px) and (max-width: 1399.98px) {
+    .admin-header .navbar-nav {
+        gap: 0.2rem;
+    }
+
     .admin-header .nav-item {
-        margin: 0 0.1rem;
+        margin: 0 0.08rem;
     }
 
     .admin-header .admin-horizontal-nav {
-        margin: 0 0.25rem 0 0.5rem;
-        gap: 0.1rem;
+        margin: 0 0.25rem 0 0.45rem;
+        gap: 0.08rem;
     }
 
     .admin-header .admin-horizontal-nav-link {
-        padding: 0.3rem 0.42rem;
+        padding: 0.28rem 0.38rem;
+        font-size: 0.73rem;
+        gap: 0.22rem;
+    }
+
+    .admin-header .quick-stat-item {
+        padding: 0.25rem 0.45rem;
         font-size: 0.74rem;
-        gap: 0.25rem;
     }
 }
 
@@ -1349,6 +1436,14 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
 
     .admin-header .admin-horizontal-nav-link .nav-label-full {
         display: inline;
+    }
+
+    .admin-header .admin-corpu-dropdown-menu {
+        position: static;
+        margin-top: 0.25rem;
+        margin-left: 1rem;
+        min-width: 0;
+        background: rgba(15, 23, 42, 0.55);
     }
 }
 

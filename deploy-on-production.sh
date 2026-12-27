@@ -66,6 +66,16 @@ BACKUP_DIR="${PROJECT_PATH}/backups"
 DEPLOY_STATE_DIR="${PROJECT_PATH}/.deploy_state"
 RANKING_RULES_VERSION="instructor-v2-20261219"
 RANKING_MARKER_FILE="${DEPLOY_STATE_DIR}/ranking_rules_version"
+HCDP_SEED_VERSION="persesjen-2025-2029-v3"
+HCDP_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/hcdp_seed_version"
+SKJ_SEED_VERSION="persesjen-5-2023-v2"
+SKJ_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/skj_seed_version"
+RUMPUN_SEED_VERSION="rumpun-7-v3"
+RUMPUN_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/rumpun_seed_version"
+UNOR_INDUK_VERSION="unor-induk-v1"
+UNOR_INDUK_MARKER_FILE="${DEPLOY_STATE_DIR}/unor_induk_version"
+HCDP_FORUM_SEED_VERSION="hcdp-forum-v2"
+HCDP_FORUM_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/hcdp_forum_seed_version"
 
 # Backup paths
 BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -429,6 +439,11 @@ setup_public_stats_cache_and_cron() {
         "0 17 * * * ${docker_bin} exec lms_backend python manage.py sync_external_users >> /var/log/lms_external_user_sync.log 2>&1" \
         "External user sync (00:00 WIB / 17:00 UTC daily)"
 
+    ensure_cron_job \
+        "send_idp_reminders" \
+        "0 1 * * 1 ${docker_bin} exec lms_backend python manage.py send_idp_reminders >> /var/log/lms_idp_reminders.log 2>&1" \
+        "IDP & Quarterly Evaluation Reminders (Monday 08:00 WIB / 01:00 UTC)"
+
     # Configure logrotate for /var/log/lms_external_user_sync.log
     if [ -d /etc/logrotate.d ]; then
         local logrotate_file="/etc/logrotate.d/lms-external-user-sync"
@@ -711,7 +726,7 @@ deploy_full_clean_build() {
     
     print_verbose "Stopping containers..."
     run_compose down -v 2>/dev/null || true
-    rm -f "$RANKING_MARKER_FILE"
+    rm -rf "$DEPLOY_STATE_DIR"/*
     
     print_verbose "Pulling latest code..."
     pull_latest_code
@@ -805,6 +820,61 @@ deploy_update_with_data_refresh() {
     
     print_verbose "Running migrations..."
     run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
+    if [ -f "$HCDP_SEED_MARKER_FILE" ] && [ "$(cat "$HCDP_SEED_MARKER_FILE" 2>/dev/null || true)" = "$HCDP_SEED_VERSION" ]; then
+        print_success "Official HCDP & Renstra seed (${HCDP_SEED_VERSION}) already applied; skipping"
+    else
+        print_verbose "Seeding official Persesjen HCDP 2025-2029 & Renstra 2025-2029 data..."
+        if run_compose exec -T backend python manage.py seed_official_hcdp_renstra 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$HCDP_SEED_VERSION" > "$HCDP_SEED_MARKER_FILE"
+        else
+            print_warning "Official HCDP/Renstra seeding encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$SKJ_SEED_MARKER_FILE" ] && [ "$(cat "$SKJ_SEED_MARKER_FILE" 2>/dev/null || true)" = "$SKJ_SEED_VERSION" ]; then
+        print_success "Official SKJ Persesjen 5/2023 seed (${SKJ_SEED_VERSION}) already applied; skipping"
+    else
+        print_verbose "Seeding official Persesjen 5/2023 SKJ (Kamus Kompetensi & Standar Jabatan)..."
+        if run_compose exec -T backend python manage.py seed_official_skj --skip-if-seeded 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$SKJ_SEED_VERSION" > "$SKJ_SEED_MARKER_FILE"
+        else
+            print_warning "Official SKJ seeding encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$RUMPUN_SEED_MARKER_FILE" ] && [ "$(cat "$RUMPUN_SEED_MARKER_FILE" 2>/dev/null || true)" = "$RUMPUN_SEED_VERSION" ]; then
+        print_success "Official 7 Rumpun & SKJ Position mapping (${RUMPUN_SEED_VERSION}) already applied; skipping"
+    else
+        print_verbose "Reorganizing 7 Rumpun Jabatan & syncing active Setjen DPD RI positions..."
+        if run_compose exec -T backend python manage.py reorganize_skj_rumpun --skip-if-seeded 2>&1 | tail -15; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$RUMPUN_SEED_VERSION" > "$RUMPUN_SEED_MARKER_FILE"
+        else
+            print_warning "Rumpun reorganization encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$UNOR_INDUK_MARKER_FILE" ] && [ "$(cat "$UNOR_INDUK_MARKER_FILE" 2>/dev/null || true)" = "$UNOR_INDUK_VERSION" ]; then
+        print_success "Internal Unor Induk backfill (${UNOR_INDUK_VERSION}) already applied; skipping"
+    else
+        print_verbose "Backfilling Unit Organisasi Induk (unor_induk_nama) for internal DPD RI users..."
+        if run_compose exec -T backend python manage.py backfill_unor_induk 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$UNOR_INDUK_VERSION" > "$UNOR_INDUK_MARKER_FILE"
+        else
+            print_warning "Internal Unor Induk backfill encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$HCDP_FORUM_SEED_MARKER_FILE" ] && [ "$(cat "$HCDP_FORUM_SEED_MARKER_FILE" 2>/dev/null || true)" = "$HCDP_FORUM_SEED_VERSION" ]; then
+        print_success "HCDP Forum Topics auto-generation (${HCDP_FORUM_SEED_VERSION}) already applied; skipping"
+    else
+        print_verbose "Generating & linking Forum Topics for HCDP programs..."
+        if run_compose exec -T backend python manage.py generate_hcdp_forum_topics --skip-if-seeded 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$HCDP_FORUM_SEED_VERSION" > "$HCDP_FORUM_SEED_MARKER_FILE"
+        else
+            print_warning "HCDP Forum Topics generation encountered a warning (continuing deployment)"
+        fi
+    fi
     print_verbose "Indexing Manta AI RAG content..."
     run_compose exec -T backend python manage.py index_course_rag 2>&1 | tail -10 || true
     

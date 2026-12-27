@@ -33,6 +33,10 @@ function AdminHeader() {
 
     const notiRef = useRef(null);
     const profileRef = useRef(null);
+    const corpuRef = useRef(null);
+    const moreRef = useRef(null);
+    const [corpuMenuOpen, setCorpuMenuOpen] = useState(false);
+    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -40,7 +44,7 @@ function AdminHeader() {
     const [profile] = useContext(ProfileContext) || [null];
     const userData = UserData();
     const isAdmin = userData?.role === 'admin' || user?.role === 'admin' || user?.is_admin || userData?.email?.toLowerCase() === 'khairilazmiashari@gmail.com';
-    
+
     const [isSuperAdminLive, setIsSuperAdminLive] = useState(() => {
         return Boolean(
             userData?.is_super_admin ||
@@ -86,6 +90,22 @@ function AdminHeader() {
         const interval = setInterval(fetchHeaderStats, 45000);
         return () => clearInterval(interval);
     }, [fetchHeaderStats]);
+
+    // Close Corpu / More dropdowns when clicking outside
+    useEffect(() => {
+        const handleClickOutsideMenus = (event) => {
+            if (corpuRef.current && !corpuRef.current.contains(event.target)) {
+                setCorpuMenuOpen(false);
+            }
+            if (moreRef.current && !moreRef.current.contains(event.target)) {
+                setMoreMenuOpen(false);
+            }
+        };
+        if (corpuMenuOpen || moreMenuOpen) {
+            document.addEventListener('mousedown', handleClickOutsideMenus);
+        }
+        return () => document.removeEventListener('mousedown', handleClickOutsideMenus);
+    }, [corpuMenuOpen, moreMenuOpen]);
 
     // Cleanup hover timeout
     useEffect(() => {
@@ -251,18 +271,31 @@ function AdminHeader() {
         return safeAdminNotifications;
     }, [safeAdminNotifications, notiFilterStatus, getAdminNotiMeta]);
 
-    // Admin menu items (6 Menu Utama berbasis Domain Tugas)
+    // Admin menu items (6 Menu Utama + 1 Dropdown ASN Corpu agar tetap sejajar di dalam 1400px)
+    const corpuSubItems = [
+        { to: "/admin/corpu-governance/", icon: "fas fa-user-shield", text: "Corpu Governance & Master Data" },
+        { to: "/admin/hcdp/", icon: "fas fa-sitemap", text: "HCDP Tingkat Instansi" },
+        { to: "/admin/corpu-idp-rekap/", icon: "fas fa-clipboard-check", text: "Verifikasi IDP (Kel. Keahlian & CLO)" },
+    ];
+    const isCorpuActive = corpuSubItems.some((sub) => isActive(sub.to));
+
+    const moreSubItems = [
+        { to: "/admin/reports/", icon: "fas fa-shield-alt", text: "Moderasi & Masukan", requiresSuperAdmin: false },
+        { to: "/admin/system/", icon: "fas fa-server", text: "Diagnostik & Sistem", requiresSuperAdmin: true },
+    ].filter((sub) => !sub.requiresSuperAdmin || isSuperAdmin);
+    const isMoreActive = moreSubItems.some((sub) => isActive(sub.to));
+
     const adminMenuItems = [
         { to: "/admin/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard", shortText: "Dashboard", requiresSuperAdmin: false },
         { to: "/admin/users/", icon: "fas fa-users", text: "Kelola Pengguna", shortText: "Pengguna", requiresSuperAdmin: false },
+        { to: "#asn-corpu", icon: "fas fa-university", text: "ASN Corpu (IDP/HCDP)", shortText: "ASN Corpu", requiresSuperAdmin: false, children: corpuSubItems, menuKey: "corpu" },
         { to: "/admin/content-management/", icon: "fas fa-cogs", text: "Manajemen Konten", shortText: "Konten", requiresSuperAdmin: false },
         { to: "/admin/evaluation/", icon: "fas fa-chart-line", text: "Evaluasi & Audit JP", shortText: "Evaluasi & JP", requiresSuperAdmin: false },
-        { to: "/admin/reports/", icon: "fas fa-shield-alt", text: "Moderasi & Masukan", shortText: "Moderasi", requiresSuperAdmin: false },
-        { to: "/admin/system/", icon: "fas fa-server", text: "Diagnostik & Sistem", shortText: "Sistem", requiresSuperAdmin: true },
+        { to: "#lainnya", icon: "fas fa-sliders-h", text: "Moderasi & Sistem", shortText: "Lainnya", requiresSuperAdmin: false, children: moreSubItems, menuKey: "more" },
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar", shortText: "Keluar", requiresSuperAdmin: false }
     ];
 
-    const filteredMenuItems = adminMenuItems.filter(item => 
+    const filteredMenuItems = adminMenuItems.filter(item =>
         !item.requiresSuperAdmin || isSuperAdmin
     );
 
@@ -286,7 +319,31 @@ function AdminHeader() {
                     </li>
                 );
             }
-            
+
+            if (item.children) {
+                return (
+                    <React.Fragment key={index}>
+                        <li className="admin-profile-li px-3 pt-2 pb-1 text-uppercase text-muted" style={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.04em' }}>
+                            {item.text}
+                        </li>
+                        {item.children.map((sub) => (
+                            <li key={sub.to} className="admin-profile-li">
+                                <Link
+                                    to={sub.to}
+                                    className={`dropdown-item admin-profile-item ${isActive(sub.to) ? 'active-item active' : ''}`}
+                                    onClick={() => setDropdownOpen(false)}
+                                >
+                                    <span className="admin-profile-icon">
+                                        <i className={sub.icon}></i>
+                                    </span>
+                                    <span className="admin-profile-text">{sub.text}</span>
+                                </Link>
+                            </li>
+                        ))}
+                    </React.Fragment>
+                );
+            }
+
             return (
                 <li key={index} className="admin-profile-li">
                     <Link
@@ -333,23 +390,74 @@ function AdminHeader() {
 
                 {/* Responsive Admin Navigation */}
                 <div className="collapse navbar-collapse" id="adminNavbar">
-                    {/* Horizontal 6-Menu Primary Navigation */}
+                    {/* Horizontal Primary Navigation */}
                     <ul className="admin-horizontal-nav">
                         {filteredMenuItems
                             .filter((item) => item.to !== "/logout/")
-                            .map((item) => (
-                                <li key={item.to} className="admin-horizontal-nav-item">
-                                    <Link
-                                        to={item.to}
-                                        title={item.text}
-                                        className={`admin-horizontal-nav-link ${isActive(item.to) ? "active" : ""}`}
-                                    >
-                                        <i className={item.icon}></i>
-                                        <span className="nav-label-short">{item.shortText || item.text}</span>
-                                        <span className="nav-label-full">{item.text}</span>
-                                    </Link>
-                                </li>
-                            ))}
+                            .map((item) => {
+                                if (item.children) {
+                                    const isCorpu = item.menuKey === "corpu";
+                                    const isOpen = isCorpu ? corpuMenuOpen : moreMenuOpen;
+                                    const isGroupActive = isCorpu ? isCorpuActive : isMoreActive;
+                                    const refObj = isCorpu ? corpuRef : moreRef;
+                                    return (
+                                        <li key={item.to} className="admin-horizontal-nav-item admin-corpu-dropdown" ref={refObj}>
+                                            <button
+                                                type="button"
+                                                title={item.text}
+                                                className={`admin-horizontal-nav-link ${isGroupActive ? "active" : ""}`}
+                                                onClick={() => {
+                                                    if (isCorpu) {
+                                                        setCorpuMenuOpen(!corpuMenuOpen);
+                                                        setMoreMenuOpen(false);
+                                                    } else {
+                                                        setMoreMenuOpen(!moreMenuOpen);
+                                                        setCorpuMenuOpen(false);
+                                                    }
+                                                    setNotiOpen(false);
+                                                    setDropdownOpen(false);
+                                                }}
+                                            >
+                                                <i className={item.icon}></i>
+                                                <span className="nav-label-short">{item.shortText || item.text}</span>
+                                                <span className="nav-label-full">{item.text}</span>
+                                                <i className="fas fa-chevron-down ms-1" style={{ fontSize: '0.62rem' }}></i>
+                                            </button>
+                                            {isOpen && (
+                                                <div className="admin-corpu-dropdown-menu shadow-lg">
+                                                    {item.children.map((sub) => (
+                                                        <Link
+                                                            key={sub.to}
+                                                            to={sub.to}
+                                                            className={`admin-corpu-dropdown-item ${isActive(sub.to) ? "active" : ""}`}
+                                                            onClick={() => {
+                                                                setCorpuMenuOpen(false);
+                                                                setMoreMenuOpen(false);
+                                                            }}
+                                                        >
+                                                            <i className={sub.icon}></i>
+                                                            <span>{sub.text}</span>
+                                                        </Link>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </li>
+                                    );
+                                }
+                                return (
+                                    <li key={item.to} className="admin-horizontal-nav-item">
+                                        <Link
+                                            to={item.to}
+                                            title={item.text}
+                                            className={`admin-horizontal-nav-link ${isActive(item.to) ? "active" : ""}`}
+                                        >
+                                            <i className={item.icon}></i>
+                                            <span className="nav-label-short">{item.shortText || item.text}</span>
+                                            <span className="nav-label-full">{item.text}</span>
+                                        </Link>
+                                    </li>
+                                );
+                            })}
                     </ul>
 
                     <div className="navbar-nav ms-auto align-items-center">
@@ -359,14 +467,16 @@ function AdminHeader() {
                                 <span className="stat-pulse-dot"></span>
                                 <i className="fas fa-users text-primary me-1"></i>
                                 <span className="stat-label">
-                                    <span className="d-none d-xxl-inline">Pengguna </span>Online: <strong>{headerStats.online_users || 1}</strong>
+                                    <span className="d-none d-xxl-inline">Online: </span>
+                                    <span className="d-inline d-xxl-none"></span>
+                                    <strong>{headerStats.online_users || 1}</strong>
                                 </span>
                             </span>
                         </div>
 
                         {/* Live Notifications Dropdown */}
                         <div className="nav-item dropdown admin-notifications" ref={notiRef}>
-                            <button 
+                            <button
                                 className={`nav-link notification-btn ${notiOpen ? 'active' : ''}`}
                                 type="button"
                                 onClick={() => {
@@ -460,7 +570,7 @@ function AdminHeader() {
                                             displayedAdminNotifs.slice(0, 15).map((item, idx) => {
                                                 const meta = getAdminNotiMeta(item);
                                                 return (
-                                                    <div 
+                                                    <div
                                                         key={item.id || idx}
                                                         className={`in-app-noti-item ${meta.isActionable ? 'unread' : 'read'}`}
                                                         onClick={() => handleNotificationClick(item)}
@@ -502,8 +612,8 @@ function AdminHeader() {
                                         <span className="in-app-noti-footer-tip">
                                             Tata kelola & moderasi platform
                                         </span>
-                                        <Link 
-                                            to="/admin/reports/" 
+                                        <Link
+                                            to="/admin/reports/"
                                             className="in-app-noti-view-activities-btn"
                                             onClick={() => setNotiOpen(false)}
                                         >
@@ -514,16 +624,16 @@ function AdminHeader() {
                             )}
                         </div>
 
-                        {/* Role Status Indicator */}
+                        {/* Role Status Indicator (hanya tampil di >=1400px agar navbar tidak meluber di 1200-1399px) */}
                         {isLoggedIn() && isAdmin && (
-                            <span className="nav-item profile-role-status-separator">
+                            <span className="nav-item profile-role-status-separator d-none d-xxl-inline-flex">
                                 <RoleIndicator compact={true} isAdmin={true} />
                             </span>
                         )}
 
                         {/* Admin Profile Display with Dropdown */}
                         {isLoggedIn() && isAdmin && (
-                            <div 
+                            <div
                                 className="nav-item dropdown admin-profile-display"
                                 ref={profileRef}
                                 onMouseEnter={handleMouseEnter}
@@ -549,7 +659,7 @@ function AdminHeader() {
                                         />
                                     </div>
                                 </button>
-                                
+
                                 <ul className={`dropdown-menu admin-profile-dropdown ${dropdownOpen ? 'show' : ''}`}>
                                     <li className="admin-profile-header">
                                         <div className="admin-profile-header-user">
@@ -582,9 +692,9 @@ function AdminHeader() {
                                     {renderDropdownItems(filteredMenuItems)}
                                     <li><hr className="admin-profile-divider" /></li>
                                     <li className="admin-profile-li">
-                                        <Link 
-                                            to="/" 
-                                            className="dropdown-item admin-profile-item admin-profile-portal-link" 
+                                        <Link
+                                            to="/"
+                                            className="dropdown-item admin-profile-item admin-profile-portal-link"
                                             onClick={() => setDropdownOpen(false)}
                                             target="_blank"
                                             rel="noopener noreferrer"

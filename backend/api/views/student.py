@@ -5742,6 +5742,66 @@ class StudentNotificationListAPIView(generics.ListAPIView):
             teacher__isnull=True
         ).exclude(type__in=admin_only_types).order_by('-date')
 
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        data = response.data
+        is_paginated = isinstance(data, dict) and 'results' in data
+        items = data['results'] if is_paginated else (data if isinstance(data, list) else None)
+        if items is not None and str(self.request.user.id) == str(self.kwargs.get('user_id')):
+            try:
+                from datetime import date
+                from django.db.models import Q
+                from django.utils import timezone
+                from corpu.models import IDPPeriod, EmployeeIDP
+                user = self.request.user
+                is_internal = bool(getattr(user, 'is_internal', False) or getattr(user, 'user_type', '') == 'INTERNAL')
+                if is_internal:
+                    cur_yr = date.today().year
+                    period = (
+                        IDPPeriod.objects.filter(is_active=True, year__gte=cur_yr).order_by('year').first()
+                        or IDPPeriod.objects.filter(is_active=True).order_by('-year').first()
+                    )
+                    if period:
+                        # 1. Prioritaskan pengajuan IDP bawahan yang menunggu tindak lanjut atasan
+                        sub_q = EmployeeIDP.objects.filter(
+                            period=period,
+                            status__in=('SUBMITTED_TO_SUPERVISOR', 'PERFORMANCE_DIALOG'),
+                        ).select_related('user')
+                        if getattr(user, 'nip', None):
+                            sub_q = sub_q.filter(Q(supervisor=user) | Q(user__profile__atasan_nip=user.nip))
+                        else:
+                            sub_q = sub_q.filter(supervisor=user)
+                        pending_subs = list(sub_q.order_by('-updated_at')[:5])
+                        if pending_subs:
+                            names = ', '.join((idp.user.full_name or idp.user.username) for idp in pending_subs[:3])
+                            if len(pending_subs) > 3:
+                                names += f', +{len(pending_subs) - 3} lainnya'
+                            items.insert(0, {
+                                'id': 'pinned-subordinate-idp-review',
+                                'type': 'Pengajuan IDP Bawahan',
+                                'message': f'{len(pending_subs)} pengajuan IDP bawahan ({period.year}) menunggu Dialog Kinerja & persetujuan Anda: {names}.',
+                                'seen': False,
+                                'is_pinned': True,
+                                'link': '/student/idp/?tab=team',
+                                'date': timezone.now().isoformat(),
+                            })
+
+                        # 2. Prioritaskan pengingat IDP pribadi jika belum diajukan
+                        own_idp = EmployeeIDP.objects.filter(period=period, user=user).first()
+                        if not own_idp or own_idp.status in ('DRAFT', 'REVISION_REQUESTED'):
+                            items.insert(0, {
+                                'id': 'pinned-idp-reminder',
+                                'type': 'Pengingat Wajib IDP',
+                                'message': f'Anda belum mengajukan IDP Tahun {period.year}. Selesaikan pengisian & klik Ajukan ke Atasan Langsung.',
+                                'seen': False,
+                                'is_pinned': True,
+                                'link': '/student/idp/',
+                                'date': timezone.now().isoformat(),
+                            })
+            except Exception:
+                pass
+        return response
+
 
 class StudentNotificationDetailAPIView(generics.RetrieveUpdateAPIView):
     """Detail dan update status seen notifikasi siswa"""

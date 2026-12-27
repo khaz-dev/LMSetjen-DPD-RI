@@ -81,7 +81,7 @@
     pointer-events: none;
 }
 
-.brand-text {
+.base-header .brand-text {
     position: relative;
     user-select: none;
     cursor: pointer;
@@ -1771,7 +1771,7 @@
         margin-right: 0.5rem;
     }
 
-    .brand-text .typing-text {
+    .base-header .brand-text .typing-text {
         font-size: 1.05rem;
     }
 

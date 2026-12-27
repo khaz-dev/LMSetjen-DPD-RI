@@ -3,7 +3,7 @@ import {
     FaPlus, FaSearch, FaEdit, FaTrash, FaEye, FaUserGraduate, FaUserTie, 
     FaUsers, FaChartLine, FaUserCheck, FaUserTimes, FaFilter, FaLandmark, FaIdBadge, FaGlobe,
     FaCog, FaUserCog, FaChevronDown, FaBell, FaSpinner, FaArrowRight, FaTimes, FaCheck,
-    FaPhone, FaBriefcase, FaBuilding, FaMapMarkerAlt, FaCalendarAlt, FaHistory, FaAward, FaBook, FaKey, FaShieldAlt, FaCheckCircle, FaUser, FaEnvelope
+    FaPhone, FaBriefcase, FaBuilding, FaMapMarkerAlt, FaCalendarAlt, FaHistory, FaAward, FaBook, FaKey, FaShieldAlt, FaCheckCircle, FaUser, FaEnvelope, FaFileExcel
 } from "react-icons/fa";
 import { 
     MdFilterList, MdCheckBox, MdCheckBoxOutlineBlank,
@@ -26,6 +26,97 @@ import UserAvatar from "../../components/Common/UserAvatar";
 import SupervisorSearchSelect from "../../components/Profile/SupervisorSearchSelect";
 import "./UsersAdmin.css";
 import "../../styles/PasswordInput.css";
+
+const EXPORT_COLUMN_GROUPS = [
+    {
+        group: "Identitas & Biodata",
+        columns: [
+            { key: "nip", label: "NIP" },
+            { key: "nama_gelar", label: "Nama Lengkap (Dengan Gelar)" },
+            { key: "nama_tanpa_gelar", label: "Nama Lengkap (Tanpa Gelar / Kapital)" },
+            { key: "nik", label: "NIK" },
+            { key: "jenis_kelamin", label: "Jenis Kelamin" },
+            { key: "agama", label: "Agama" },
+            { key: "tgl_lahir", label: "Tanggal Lahir" },
+            { key: "alamat", label: "Alamat" },
+            { key: "pendidikan_terakhir", label: "Pendidikan Terakhir" },
+        ],
+    },
+    {
+        group: "Kontak & Akun LMS",
+        columns: [
+            { key: "username", label: "Username LMS" },
+            { key: "email_pribadi", label: "Email Pribadi" },
+            { key: "email_resmi", label: "Email Resmi / Instansi" },
+            { key: "no_hp", label: "No. HP / WhatsApp" },
+            { key: "user_type", label: "Tipe Peserta" },
+            { key: "peran_lms", label: "Peran di LMS" },
+            { key: "status_akun", label: "Status Akun LMS" },
+            { key: "date_joined", label: "Tanggal Bergabung LMS" },
+            { key: "last_login", label: "Login Terakhir" },
+            { key: "enrollment_count", label: "Jumlah Kursus Diikuti" },
+            { key: "course_count", label: "Jumlah Kursus Dikelola" },
+        ],
+    },
+    {
+        group: "Kepegawaian & Riwayat",
+        columns: [
+            { key: "pangkat_golongan", label: "Pangkat / Golongan Ruang" },
+            { key: "status_pegawai", label: "Status Pegawai" },
+            { key: "kedudukan_pns", label: "Kedudukan PNS" },
+            { key: "tmt_gol_akhir", label: "TMT Golongan Akhir" },
+            { key: "tmt_cpns", label: "TMT CPNS" },
+            { key: "tmt_pns", label: "TMT PNS" },
+            { key: "masa_kerja", label: "Masa Kerja" },
+            { key: "bup_pensiun", label: "BUP Pensiun" },
+            { key: "tmt_pensiun", label: "TMT Pensiun" },
+        ],
+    },
+    {
+        group: "Jabatan & Unit Organisasi",
+        columns: [
+            { key: "jabatan", label: "Jabatan Saat Ini" },
+            { key: "jenis_jabatan", label: "Jenis Jabatan" },
+            { key: "jenjang_jabatan", label: "Jenjang Jabatan ASN" },
+            { key: "kelas_jabatan", label: "Kelas Jabatan" },
+            { key: "eselon", label: "Eselon" },
+            { key: "tmt_jabatan", label: "TMT Jabatan" },
+            { key: "unor_nama", label: "Unit Organisasi (Penempatan Aktual)" },
+            { key: "st_unor_hierarki", label: "Hierarki Unit Organisasi Lengkap" },
+            { key: "unor_induk_nama", label: "Unit Organisasi Induk" },
+        ],
+    },
+    {
+        group: "Atasan Langsung",
+        columns: [
+            { key: "atasan_nip", label: "NIP Atasan Langsung" },
+            { key: "atasan_nama", label: "Nama Atasan Langsung" },
+            { key: "atasan_jabatan", label: "Jabatan Atasan Langsung" },
+            { key: "atasan_unit", label: "Unit Kerja Atasan Langsung" },
+        ],
+    },
+    {
+        group: "Data Tambahan (Non-Internal / SIMANTAP)",
+        columns: [
+            { key: "lokasi_kerja_simantap", label: "Lokasi Kerja (SIMANTAP)" },
+            { key: "instansi_asal", label: "Instansi Asal" },
+            { key: "provinsi", label: "Provinsi" },
+            { key: "kota_kabupaten", label: "Kabupaten / Kota" },
+        ],
+    },
+];
+
+const DEFAULT_EXPORT_COLUMNS = [
+    "nip",
+    "nama_gelar",
+    "email_pribadi",
+    "email_resmi",
+    "no_hp",
+    "pangkat_golongan",
+    "jabatan",
+    "unor_nama",
+    "unor_induk_nama",
+];
 
 // Helper to resolve user avatar safely from multiple potential image fields
 // Priority: uploaded LMS image -> default CMB external_avatar -> null (initials fallback)
@@ -55,7 +146,9 @@ function UsersAdmin() {
     const [users, setUsers] = useState([]);
     const [filteredUsers, setFilteredUsers] = useState([]);
     const [totalUsersCount, setTotalUsersCount] = useState(0);
-    const [loading, setLoading] = useState(true);
+    const [filteredBaseCount, setFilteredBaseCount] = useState(0);
+    const [initialLoading, setInitialLoading] = useState(true);
+    const [isFetching, setIsFetching] = useState(false);
     const [syncing, setSyncing] = useState(false);
     const [syncProgress, setSyncProgress] = useState({
         show: false,
@@ -82,6 +175,15 @@ function UsersAdmin() {
     const [userTypeFilter, setUserTypeFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all");
     const [phoneStatusFilter, setPhoneStatusFilter] = useState("all");
+    const [internalFilterCategory, setInternalFilterCategory] = useState("");
+    const [internalFilterValue, setInternalFilterValue] = useState("");
+    const [internalFilterOptions, setInternalFilterOptions] = useState({
+        pangkat_golongan: [],
+        unor_nama: [],
+        unor_induk_nama: [],
+        jabatan: [],
+        jenjang_jabatan: [],
+    });
     const [currentPage, setCurrentPage] = useState(1);
 
     useEffect(() => {
@@ -99,8 +201,14 @@ function UsersAdmin() {
     const [showModal, setShowModal] = useState(false);
     const [modalType, setModalType] = useState("create"); // create, edit, view
     const [selectedUser, setSelectedUser] = useState(null);
+    const [adminSimantapSummary, setAdminSimantapSummary] = useState(null);
+    const [adminSimantapLoading, setAdminSimantapLoading] = useState(false);
     const [selectedUsers, setSelectedUsers] = useState([]);
     const [showBulkActions, setShowBulkActions] = useState(false);
+    const [showExportModal, setShowExportModal] = useState(false);
+    const [exportScope, setExportScope] = useState("filtered");
+    const [exportSelectedColumns, setExportSelectedColumns] = useState(DEFAULT_EXPORT_COLUMNS);
+    const [exportingXlsx, setExportingXlsx] = useState(false);
     
     // ✨ PHASE 67: Simplified backend stats (no pagination refs needed)
     const [backendStats, setBackendStats] = useState({
@@ -241,7 +349,7 @@ function UsersAdmin() {
     // Server-side paginated & filtered fetch (/admin/user-management/)
     const fetchUsers = useCallback(async (silent = false) => {
         try {
-            if (!silent) setLoading(true);
+            if (!silent) setIsFetching(true);
             const params = new URLSearchParams({
                 page: String(currentPage),
                 page_size: String(itemsPerPage),
@@ -251,15 +359,22 @@ function UsersAdmin() {
             if (userTypeFilter !== "all") params.set("user_type", userTypeFilter);
             if (statusFilter !== "all") params.set("status", statusFilter);
             if (phoneStatusFilter !== "all") params.set("phone_status", phoneStatusFilter);
+            if (userTypeFilter === "INTERNAL" && internalFilterCategory && internalFilterValue) {
+                params.set(internalFilterCategory, internalFilterValue);
+            }
 
             const response = await api.get(`/admin/user-management/?${params.toString()}`);
             const usersData = response.data;
             const pageUsers = Array.isArray(usersData) ? usersData : (usersData?.results || []);
             const count = Array.isArray(usersData) ? usersData.length : (usersData?.count ?? pageUsers.length);
+            const baseCount = Array.isArray(usersData)
+                ? usersData.length
+                : (typeof usersData?.filtered_base_count === "number" ? usersData.filtered_base_count : count);
 
             setUsers(pageUsers);
             setFilteredUsers(pageUsers);
             setTotalUsersCount(count);
+            setFilteredBaseCount(baseCount);
         } catch (error) {
             if (!silent) {
                 console.error("Error fetching users:", error);
@@ -269,13 +384,50 @@ function UsersAdmin() {
                 });
             }
         } finally {
-            if (!silent) setLoading(false);
+            setInitialLoading(false);
+            if (!silent) setIsFetching(false);
         }
-    }, [api, currentPage, itemsPerPage, debouncedSearchTerm, roleFilter, userTypeFilter, statusFilter, phoneStatusFilter]);
+    }, [
+        api,
+        currentPage,
+        itemsPerPage,
+        debouncedSearchTerm,
+        roleFilter,
+        userTypeFilter,
+        statusFilter,
+        phoneStatusFilter,
+        internalFilterCategory,
+        internalFilterValue,
+    ]);
 
     useEffect(() => {
         fetchUsers(false);
     }, [fetchUsers]);
+
+    useEffect(() => {
+        if (userTypeFilter !== "INTERNAL") {
+            setInternalFilterCategory("");
+            setInternalFilterValue("");
+            return;
+        }
+        let cancelled = false;
+        api.get("/admin/user-management/internal-filter-options/")
+            .then((res) => {
+                if (!cancelled && res?.data) {
+                    setInternalFilterOptions({
+                        pangkat_golongan: res.data.pangkat_golongan || [],
+                        unor_nama: res.data.unor_nama || [],
+                        unor_induk_nama: res.data.unor_induk_nama || [],
+                        jabatan: res.data.jabatan || [],
+                        jenjang_jabatan: res.data.jenjang_jabatan || [],
+                    });
+                }
+            })
+            .catch((err) => {
+                console.error("Error fetching internal filter options:", err);
+            });
+        return () => { cancelled = true; };
+    }, [api, userTypeFilter]);
 
     // Helper: Cek apakah user sedang online (prioritaskan timestamp agar akurat secara real-time)
     const [onlineNowTick, setOnlineNowTick] = useState(() => Date.now());
@@ -380,6 +532,82 @@ function UsersAdmin() {
     }, [users, searchTerm, roleFilter, userTypeFilter, statusFilter, phoneStatusFilter]);
 
     const applyFilters = useCallback(() => {}, []);
+
+    const handleExportXlsx = async () => {
+        if (exportSelectedColumns.length === 0) {
+            Toast().fire({
+                icon: "warning",
+                title: "Pilih minimal 1 kolom untuk di-export",
+            });
+            return;
+        }
+        try {
+            setExportingXlsx(true);
+            const activeFilters = {};
+            if (debouncedSearchTerm) activeFilters.search = debouncedSearchTerm;
+            if (roleFilter !== "all") activeFilters.role = roleFilter;
+            if (userTypeFilter !== "all") activeFilters.user_type = userTypeFilter;
+            if (statusFilter !== "all") activeFilters.status = statusFilter;
+            if (phoneStatusFilter !== "all") activeFilters.phone_status = phoneStatusFilter;
+            if (userTypeFilter === "INTERNAL" && internalFilterCategory && internalFilterValue) {
+                activeFilters[internalFilterCategory] = internalFilterValue;
+            }
+
+            const response = await api.post(
+                "/admin/user-management/export-xlsx/",
+                {
+                    columns: exportSelectedColumns,
+                    scope: exportScope,
+                    filters: activeFilters,
+                },
+                { responseType: "blob" }
+            );
+
+            const blob = new Blob([response.data], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            const disposition = response.headers?.["content-disposition"] || "";
+            const match = disposition.match(/filename="?([^"]+)"?/i);
+            link.href = url;
+            link.setAttribute("download", match?.[1] || `Data_Pengguna_LMSetjen_${dayjs().format("YYYYMMDD_HHmm")}.xlsx`);
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+
+            Toast().fire({
+                icon: "success",
+                title: "File Excel (.xlsx) berhasil diunduh",
+            });
+            setShowExportModal(false);
+        } catch (error) {
+            console.error("Error exporting XLSX:", error);
+            Toast().fire({
+                icon: "error",
+                title: "Gagal meng-export data ke Excel",
+            });
+        } finally {
+            setExportingXlsx(false);
+        }
+    };
+
+    const toggleExportColumn = (key) => {
+        setExportSelectedColumns((prev) =>
+            prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+        );
+    };
+
+    const toggleExportGroup = (groupCols) => {
+        const keys = groupCols.map((c) => c.key);
+        const allSelected = keys.every((k) => exportSelectedColumns.includes(k));
+        if (allSelected) {
+            setExportSelectedColumns((prev) => prev.filter((k) => !keys.includes(k)));
+        } else {
+            setExportSelectedColumns((prev) => Array.from(new Set([...prev, ...keys])));
+        }
+    };
 
     const handlePageChange = useCallback((newPage) => {
         setCurrentPage(newPage);
@@ -870,6 +1098,35 @@ function UsersAdmin() {
 
 
 
+    useEffect(() => {
+        const userId = selectedUser?.id || selectedUser?.user_info?.id;
+        const isInternal = Boolean(
+            selectedUser?.is_internal ||
+            selectedUser?.user_info?.is_internal ||
+            selectedUser?.user_info?.user_type === 'INTERNAL'
+        );
+        const nip = selectedUser?.nip || selectedUser?.user_info?.nip;
+        if (!showModal || modalType !== 'view' || !userId || !isInternal || !nip) {
+            setAdminSimantapSummary(null);
+            setAdminSimantapLoading(false);
+            return;
+        }
+        let active = true;
+        setAdminSimantapLoading(true);
+        api.get(`user/competency-gap/${userId}/`)
+            .then((res) => {
+                if (!active) return;
+                setAdminSimantapSummary(res.data?.available ? res.data : null);
+            })
+            .catch(() => {
+                if (active) setAdminSimantapSummary(null);
+            })
+            .finally(() => {
+                if (active) setAdminSimantapLoading(false);
+            });
+        return () => { active = false; };
+    }, [api, showModal, modalType, selectedUser]);
+
     // Modal handlers - optimized with useCallback
     const openCreateModal = useCallback(() => {
         setShowModal(true);
@@ -898,7 +1155,7 @@ function UsersAdmin() {
             asn_jenjang_jabatan: user.asn_jenjang_jabatan || "",
             golongan: user.golongan || "",
             pangkat_golongan: user.pangkat_golongan || user.golongan || "",
-            unor_nama: user.unor_nama || "",
+            unor_nama: user.unit_organisasi_name || user.unor_nama || "",
             unor_induk_nama: user.unor_induk_nama || "",
             atasan_nip: user.atasan_nip || "",
             atasan_nama: user.atasan_nama || "",
@@ -1079,7 +1336,7 @@ function UsersAdmin() {
         setShowBulkActions(selectedUsers.length > 0);
     }, [selectedUsers]);
 
-    if (loading) {
+    if (initialLoading) {
         return (
             <div className="admin-page-wrapper users-admin-page">
                 <AdminHeader />
@@ -1155,6 +1412,17 @@ function UsersAdmin() {
                                             <span>Sinkronisasi Data</span>
                                         </>
                                     )}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="btn btn-success btn-sm d-inline-flex align-items-center gap-2 fw-semibold px-3"
+                                    style={{ borderRadius: "8px", height: "38px" }}
+                                    onClick={() => setShowExportModal(true)}
+                                    title="Export data pengguna ke Excel (.xlsx)"
+                                >
+                                    <FaFileExcel />
+                                    <span>Export Excel</span>
                                 </button>
 
                                 <button className="admin-btn-add-user" onClick={openCreateModal}>
@@ -1369,9 +1637,14 @@ function UsersAdmin() {
                                 </div>
 
                                 <div className="filter-count-badge">
+                                    {isFetching && (
+                                        <span className="spinner-border spinner-border-sm text-primary me-1" role="status" aria-hidden="true" />
+                                    )}
                                     <span className="badge-count-num">{totalUsersCount}</span>
                                     <span className="badge-count-text">
-                                        {totalUsersCount === (backendStats?.total_users || totalUsersCount) ? "Pengguna" : `dari ${backendStats?.total_users || totalUsersCount} pengguna`}
+                                        {debouncedSearchTerm || totalUsersCount !== filteredBaseCount
+                                            ? `dari ${filteredBaseCount} pengguna`
+                                            : "Pengguna"}
                                     </span>
                                 </div>
                             </div>
@@ -1435,7 +1708,7 @@ function UsersAdmin() {
                                     </select>
                                 </div>
 
-                                {(searchTerm || roleFilter !== "all" || userTypeFilter !== "all" || statusFilter !== "all" || phoneStatusFilter !== "all") && (
+                                {(searchTerm || roleFilter !== "all" || userTypeFilter !== "all" || statusFilter !== "all" || phoneStatusFilter !== "all" || internalFilterCategory || internalFilterValue) && (
                                     <button 
                                         className="btn-filter-reset" 
                                         onClick={() => {
@@ -1445,6 +1718,8 @@ function UsersAdmin() {
                                             setUserTypeFilter("all");
                                             setStatusFilter("all");
                                             setPhoneStatusFilter("all");
+                                            setInternalFilterCategory("");
+                                            setInternalFilterValue("");
                                             setCurrentPage(1);
                                         }}
                                         title="Reset semua filter"
@@ -1454,6 +1729,69 @@ function UsersAdmin() {
                                 )}
                             </div>
                         </div>
+
+                        {userTypeFilter === "INTERNAL" && (
+                            <div
+                                className="d-flex flex-wrap align-items-center"
+                                style={{
+                                    padding: "10px 14px",
+                                    gap: "10px",
+                                    background: "#f8fafc",
+                                    borderBottom: "1px solid #f1f5f9",
+                                }}
+                            >
+                                <span className="small fw-semibold text-muted me-1">
+                                    Filter Internal DPD RI:
+                                </span>
+
+                                <div className="filter-select-wrap">
+                                    <select
+                                        className="filter-select-compact"
+                                        value={internalFilterCategory}
+                                        onChange={(e) => {
+                                            setInternalFilterCategory(e.target.value);
+                                            setInternalFilterValue("");
+                                            setCurrentPage(1);
+                                        }}
+                                        title="Pilih Kategori Filter Internal DPD RI (Level 1)"
+                                    >
+                                        <option value="">Pilih Kategori Filter...</option>
+                                        <option value="pangkat_golongan">Kelompok Pangkat / Golongan Ruang</option>
+                                        <option value="unor_nama">Unit Organisasi</option>
+                                        <option value="unor_induk_nama">Unit Organisasi Induk</option>
+                                        <option value="jabatan">Jabatan Saat Ini</option>
+                                        <option value="jenjang_jabatan">Jenjang Jabatan</option>
+                                    </select>
+                                </div>
+
+                                {internalFilterCategory && (
+                                    <div className="filter-select-wrap">
+                                        <select
+                                            className="filter-select-compact"
+                                            value={internalFilterValue}
+                                            onChange={(e) => {
+                                                setInternalFilterValue(e.target.value);
+                                                setCurrentPage(1);
+                                            }}
+                                            title="Pilih Nilai Spesifik (Level 2)"
+                                        >
+                                            <option value="">
+                                                {{
+                                                    pangkat_golongan: "Semua Pangkat / Golongan Ruang",
+                                                    unor_nama: "Semua Unit Organisasi",
+                                                    unor_induk_nama: "Semua Unit Organisasi Induk",
+                                                    jabatan: "Semua Jabatan Saat Ini",
+                                                    jenjang_jabatan: "Semua Jenjang Jabatan",
+                                                }[internalFilterCategory] || "Semua"}
+                                            </option>
+                                            {(internalFilterOptions[internalFilterCategory] || []).map((opt) => (
+                                                <option key={opt} value={opt}>{opt}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* Bulk Actions Banner */}
                         {showBulkActions && (
@@ -1956,17 +2294,17 @@ function UsersAdmin() {
                                                                 </span>
                                                             </div>
                                                         )}
-                                                        {(selectedUser?.user_info?.unor_nama || selectedUser?.user_info?.unit_organisasi_name || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
+                                                        {(selectedUser?.user_info?.unit_organisasi_name || selectedUser?.user_info?.unor_nama || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
                                                             <div className="view-table-row">
-                                                                <span className="v-label">Unit Langsung</span>
+                                                                <span className="v-label">Unit Organisasi</span>
                                                                 <span className="v-value">
-                                                                    {selectedUser?.user_info?.unor_nama || selectedUser?.user_info?.unit_organisasi_name || <em className="text-muted">Belum disinkronkan</em>}
+                                                                    {selectedUser?.user_info?.unit_organisasi_name || selectedUser?.user_info?.unor_nama || <em className="text-muted">Belum disinkronkan</em>}
                                                                 </span>
                                                             </div>
                                                         )}
                                                         {(selectedUser?.user_info?.unor_induk_nama || selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
                                                             <div className="view-table-row">
-                                                                <span className="v-label">Unit Organisasi</span>
+                                                                <span className="v-label">Unit Organisasi Induk</span>
                                                                 <span className="v-value">
                                                                     {selectedUser?.user_info?.unor_induk_nama || <em className="text-muted">Belum disinkronkan</em>}
                                                                 </span>
@@ -2002,6 +2340,36 @@ function UsersAdmin() {
                                                                         <span className="v-value">{selectedUser?.user_info?.atasan_unit}</span>
                                                                     </div>
                                                                 )}
+                                                                <div className="view-table-row">
+                                                                    <span className="v-label">SIMANTAP (SKP &amp; Talenta)</span>
+                                                                    <span className="v-value">
+                                                                        {adminSimantapLoading ? (
+                                                                            <em className="text-muted">Memuat data SIMANTAP...</em>
+                                                                        ) : adminSimantapSummary?.kinerja_talenta ? (
+                                                                            <div className="d-flex flex-wrap gap-1 align-items-center">
+                                                                                <span className="badge bg-info text-dark">
+                                                                                    SKP: {adminSimantapSummary.kinerja_talenta.skp?.predikat || "Belum Dinilai"}
+                                                                                    {adminSimantapSummary.kinerja_talenta.skp?.nilai !== null && adminSimantapSummary.kinerja_talenta.skp?.nilai !== undefined
+                                                                                        ? ` (${adminSimantapSummary.kinerja_talenta.skp.nilai})`
+                                                                                        : ""}
+                                                                                </span>
+                                                                                <span className={`badge ${adminSimantapSummary.kinerja_talenta.is_mapped ? "bg-success" : "bg-warning text-dark"}`}>
+                                                                                    {adminSimantapSummary.kinerja_talenta.is_mapped ? "Sudah Pemetaan" : "Belum Pemetaan"}
+                                                                                </span>
+                                                                                <span className="badge bg-primary">
+                                                                                    {adminSimantapSummary.kinerja_talenta.kotak_talenta
+                                                                                        ? `Kotak ${adminSimantapSummary.kinerja_talenta.kotak_talenta}`
+                                                                                        : "Belum Dipetakan"}
+                                                                                </span>
+                                                                                <span className="text-muted small">
+                                                                                    (Kin: {adminSimantapSummary.kinerja_talenta.nilai_kinerja ?? "-"} | Pot: {adminSimantapSummary.kinerja_talenta.nilai_potensial ?? "-"})
+                                                                                </span>
+                                                                            </div>
+                                                                        ) : (
+                                                                            <em className="text-muted">Belum tersedia / tidak ditemukan di SIMANTAP</em>
+                                                                        )}
+                                                                    </span>
+                                                                </div>
                                                                 <div className="view-table-row">
                                                                     <span className="v-label">
                                                                         Bawahan Langsung
@@ -2414,7 +2782,7 @@ function UsersAdmin() {
 
                                                         <div className="form-group-compact">
                                                             <label className="form-label-compact" htmlFor="f_unor_nama">
-                                                                Unit Langsung
+                                                                Unit Organisasi
                                                             </label>
                                                             <select
                                                                 id="f_unor_nama"
@@ -2422,7 +2790,7 @@ function UsersAdmin() {
                                                                 value={formData.unor_nama}
                                                                 onChange={(e) => setFormData({...formData, unor_nama: e.target.value})}
                                                             >
-                                                                <option value="">-- Pilih Unit Langsung --</option>
+                                                                <option value="">-- Pilih Unit Organisasi --</option>
                                                                 {formData.unor_nama &&
                                                                     !employeeOptions.unit_langsung.some((u) => u.name === formData.unor_nama) && (
                                                                         <option value={formData.unor_nama}>{formData.unor_nama}</option>
@@ -2435,7 +2803,7 @@ function UsersAdmin() {
 
                                                         <div className="form-group-compact full-width">
                                                             <label className="form-label-compact" htmlFor="f_unor_induk_nama">
-                                                                Unit Organisasi
+                                                                Unit Organisasi Induk
                                                             </label>
                                                             <select
                                                                 id="f_unor_induk_nama"
@@ -3064,6 +3432,196 @@ function UsersAdmin() {
                                         </button>
                                     </>
                                 )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showExportModal && (
+                <div
+                    className="modal fade show d-block"
+                    tabIndex="-1"
+                    style={{ backgroundColor: "rgba(15, 23, 42, 0.55)", zIndex: 1060 }}
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget && !exportingXlsx) setShowExportModal(false);
+                    }}
+                >
+                    <div className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                        <div className="modal-content border-0 shadow-lg" style={{ borderRadius: "12px" }}>
+                            <div className="modal-header bg-dark text-white" style={{ borderTopLeftRadius: "12px", borderTopRightRadius: "12px" }}>
+                                <h5 className="modal-title d-flex align-items-center gap-2 fs-6 fw-bold mb-0">
+                                    <FaFileExcel className="text-success" />
+                                    Export Data Pengguna ke Excel (.xlsx)
+                                </h5>
+                                <button
+                                    type="button"
+                                    className="btn-close btn-close-white"
+                                    disabled={exportingXlsx}
+                                    onClick={() => setShowExportModal(false)}
+                                />
+                            </div>
+                            <div className="modal-body p-3 p-md-4">
+                                {/* Cakupan Data */}
+                                <div className="mb-3">
+                                    <label className="form-label fw-bold small text-uppercase text-muted mb-2">
+                                        1. Cakupan Data yang Di-export
+                                    </label>
+                                    <div className="row g-2">
+                                        <div className="col-md-6">
+                                            <label
+                                                className={`d-flex align-items-start gap-2 p-2 rounded border cursor-pointer ${exportScope === "filtered" ? "border-primary bg-primary bg-opacity-10" : "bg-light"}`}
+                                                style={{ cursor: "pointer" }}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="exportScope"
+                                                    className="form-check-input mt-1"
+                                                    checked={exportScope === "filtered"}
+                                                    onChange={() => setExportScope("filtered")}
+                                                />
+                                                <div>
+                                                    <div className="fw-semibold small text-dark">
+                                                        Export sesuai filter aktif saat ini
+                                                    </div>
+                                                    <div className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                                        {totalUsersCount} pengguna sesuai pencarian &amp; filter aktif
+                                                    </div>
+                                                </div>
+                                            </label>
+                                        </div>
+                                        <div className="col-md-6">
+                                            <label
+                                                className={`d-flex align-items-start gap-2 p-2 rounded border cursor-pointer ${exportScope === "all" ? "border-primary bg-primary bg-opacity-10" : "bg-light"}`}
+                                                style={{ cursor: "pointer" }}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="exportScope"
+                                                    className="form-check-input mt-1"
+                                                    checked={exportScope === "all"}
+                                                    onChange={() => setExportScope("all")}
+                                                />
+                                                <div>
+                                                    <div className="fw-semibold small text-dark">
+                                                        Semua pengguna
+                                                    </div>
+                                                    <div className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                                        Seluruh {backendStats?.total_users ?? totalUsersCount} pengguna di sistem
+                                                    </div>
+                                                </div>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Pilihan Kolom */}
+                                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                    <label className="form-label fw-bold small text-uppercase text-muted mb-0">
+                                        2. Pilih Kolom Export ({exportSelectedColumns.length} dipilih)
+                                    </label>
+                                    <div className="d-flex flex-wrap gap-1">
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-primary btn-sm py-0 px-2"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() =>
+                                                setExportSelectedColumns(
+                                                    EXPORT_COLUMN_GROUPS.flatMap((g) => g.columns.map((c) => c.key))
+                                                )
+                                            }
+                                        >
+                                            Pilih Semua
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => setExportSelectedColumns(DEFAULT_EXPORT_COLUMNS)}
+                                        >
+                                            Default Inti
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-danger btn-sm py-0 px-2"
+                                            style={{ fontSize: "0.75rem" }}
+                                            onClick={() => setExportSelectedColumns([])}
+                                        >
+                                            Hapus Pilihan
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="d-flex flex-column gap-2" style={{ maxHeight: "48vh", overflowY: "auto" }}>
+                                    {EXPORT_COLUMN_GROUPS.map((grp) => {
+                                        const allGrpChecked = grp.columns.every((c) =>
+                                            exportSelectedColumns.includes(c.key)
+                                        );
+                                        return (
+                                            <div key={grp.group} className="border rounded p-2 bg-light bg-opacity-50">
+                                                <div className="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom">
+                                                    <span className="fw-bold small text-dark">{grp.group}</span>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-link btn-sm p-0 text-decoration-none"
+                                                        style={{ fontSize: "0.75rem" }}
+                                                        onClick={() => toggleExportGroup(grp.columns)}
+                                                    >
+                                                        {allGrpChecked ? "Batal Pilih Grup" : "Pilih Semua Grup"}
+                                                    </button>
+                                                </div>
+                                                <div className="row g-1">
+                                                    {grp.columns.map((col) => (
+                                                        <div key={col.key} className="col-sm-6 col-md-4">
+                                                            <label
+                                                                className="d-flex align-items-center gap-2 small mb-0 py-1 px-1 rounded"
+                                                                style={{ cursor: "pointer" }}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="form-check-input mt-0"
+                                                                    checked={exportSelectedColumns.includes(col.key)}
+                                                                    onChange={() => toggleExportColumn(col.key)}
+                                                                />
+                                                                <span className="text-dark" style={{ fontSize: "0.8rem" }}>
+                                                                    {col.label}
+                                                                </span>
+                                                            </label>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                            <div className="modal-footer bg-light" style={{ borderBottomLeftRadius: "12px", borderBottomRightRadius: "12px" }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-secondary btn-sm px-3"
+                                    disabled={exportingXlsx}
+                                    onClick={() => setShowExportModal(false)}
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-success btn-sm px-3 d-inline-flex align-items-center gap-2 fw-semibold"
+                                    disabled={exportingXlsx || exportSelectedColumns.length === 0}
+                                    onClick={handleExportXlsx}
+                                >
+                                    {exportingXlsx ? (
+                                        <>
+                                            <FaSpinner className="fa-spin" />
+                                            <span>Menyiapkan Excel...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <FaFileExcel />
+                                            <span>Download .xlsx ({exportSelectedColumns.length} Kolom)</span>
+                                        </>
+                                    )}
+                                </button>
                             </div>
                         </div>
                     </div>

@@ -1408,7 +1408,7 @@ function CourseEvaluationReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                         <div className="snapshot-modal-footer">
                             <span className="text-muted small d-none d-sm-inline">
                                 <i className="fas fa-shield-alt text-teal me-1"></i>
-                                Rekapitulasi Sah Monev Pusdiklat / Biro SDM Setjen DPD RI
+                                Rekapitulasi Sah Monev Pusdiklat / Biro OKK Setjen DPD RI
                             </span>
                             <div className="d-flex align-items-center gap-2 ms-auto">
                                 <button

@@ -224,11 +224,12 @@
 }
 
 /* Tables */
-.table-responsive {
+.analytics-widget .table-responsive {
   margin: 10px 0;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .gaps-table,
@@ -663,7 +664,7 @@
     grid-template-columns: 1fr;
   }
 
-  .table-responsive {
+  .analytics-widget .table-responsive {
     overflow-x: auto;
   }
 

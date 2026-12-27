@@ -74,6 +74,29 @@ JENJANG_STANDARDS = {
 DEFAULT_TALENTA_MAX = 5.0
 DEFAULT_NO_STANDARD_MIN = 2.5
 
+SKP_SUBINDICATOR_ID = "f489cc00-8463-4a84-af00-2c81f799f2ca"
+
+SKP_PREDIKAT_MAP = {
+    100: "Sangat Baik",
+    80: "Baik",
+    60: "Butuh Perbaikan",
+    40: "Kurang",
+    20: "Sangat Kurang",
+    0: "Belum Dinilai",
+}
+
+TALENT_NINE_BOX_MAP = {
+    ("Tinggi", "Tinggi"): (9, "Kotak 9 — Kinerja Tinggi & Potensial Tinggi (Talent Pool / Rencana Suksesi)"),
+    ("Tinggi", "Sedang"): (8, "Kotak 8 — Kinerja Sedang & Potensial Tinggi"),
+    ("Sedang", "Tinggi"): (7, "Kotak 7 — Kinerja Tinggi & Potensial Sedang (Kinerja Optimal)"),
+    ("Tinggi", "Rendah"): (6, "Kotak 6 — Kinerja Rendah & Potensial Tinggi"),
+    ("Sedang", "Sedang"): (5, "Kotak 5 — Kinerja Sedang & Potensial Sedang"),
+    ("Rendah", "Tinggi"): (4, "Kotak 4 — Kinerja Tinggi & Potensial Rendah"),
+    ("Sedang", "Rendah"): (3, "Kotak 3 — Kinerja Rendah & Potensial Sedang"),
+    ("Rendah", "Sedang"): (2, "Kotak 2 — Kinerja Sedang & Potensial Rendah"),
+    ("Rendah", "Rendah"): (1, "Kotak 1 — Kinerja Rendah & Potensial Rendah"),
+}
+
 
 def resolve_jenjang_tier(jenjang_text):
     """Map free-text Jenjang Jabatan / Jenis Jabatan to a PermenpanRB 38/2017 tier key."""
@@ -128,7 +151,7 @@ def _resolve_ssl_verify():
 
 def _fetch_simantap_json(path, params=None):
     base_url = (getattr(settings, "SIMANTAP_API_BASE_URL", "https://simantap-be.dpd.go.id/api") or "").rstrip("/")
-    timeout = getattr(settings, "SIMANTAP_API_TIMEOUT", 30)
+    timeout = getattr(settings, "SIMANTAP_API_TIMEOUT", 60)
     verify_ssl = _resolve_ssl_verify()
     token = getattr(settings, "SIMANTAP_API_TOKEN", "")
     if not token:
@@ -235,6 +258,113 @@ def _compute_aspect_item(sub, penilaian_map, standar_minimal, max_nilai=DEFAULT_
     }
 
 
+def _classify_axis_level(score):
+    if score is None:
+        return None
+    if score >= 80:
+        return "Tinggi"
+    if score >= 60:
+        return "Sedang"
+    return "Rendah"
+
+
+def _resolve_skp_info(penilaian_map):
+    raw_entry = penilaian_map.get(SKP_SUBINDICATOR_ID) if isinstance(penilaian_map, dict) else None
+    nilai = None
+    hasil = None
+    if isinstance(raw_entry, dict):
+        try:
+            if raw_entry.get("nilai") is not None:
+                nilai = round(float(raw_entry.get("nilai")), 2)
+        except (TypeError, ValueError):
+            nilai = None
+        try:
+            if raw_entry.get("hasil") is not None:
+                hasil = round(float(raw_entry.get("hasil")), 2)
+        except (TypeError, ValueError):
+            hasil = None
+
+    if nilai is None:
+        predikat = "Belum Dinilai"
+    else:
+        predikat = SKP_PREDIKAT_MAP.get(int(round(nilai)))
+        if not predikat:
+            if nilai >= 90:
+                predikat = "Sangat Baik"
+            elif nilai >= 70:
+                predikat = "Baik"
+            elif nilai >= 50:
+                predikat = "Butuh Perbaikan"
+            elif nilai >= 30:
+                predikat = "Kurang"
+            elif nilai > 0:
+                predikat = "Sangat Kurang"
+            else:
+                predikat = "Belum Dinilai"
+
+    return {
+        "nilai": nilai,
+        "hasil": hasil,
+        "predikat": predikat,
+    }
+
+
+def _build_talent_performance_summary(pegawai, assessed_count, total_count):
+    if not pegawai:
+        return {
+            "is_mapped": False,
+            "status_pemetaan": "Belum Terhubung / Belum Dinilai di SIMANTAP",
+            "nilai_kinerja": None,
+            "nilai_potensial": None,
+            "skp": {"nilai": None, "hasil": None, "predikat": "Belum Dinilai"},
+            "kotak_talenta": None,
+            "kotak_label": "Belum dilakukan pemetaan kotak talenta",
+            "potensial_level": None,
+            "kinerja_level": None,
+        }
+
+    penilaian_map = pegawai.get("penilaian") or {}
+    skp = _resolve_skp_info(penilaian_map)
+
+    try:
+        nilai_kinerja = round(float(pegawai.get("nilai_kinerja")), 2) if pegawai.get("nilai_kinerja") is not None else None
+    except (TypeError, ValueError):
+        nilai_kinerja = None
+
+    try:
+        nilai_potensial = round(float(pegawai.get("nilai_potensial")), 2) if pegawai.get("nilai_potensial") is not None else None
+    except (TypeError, ValueError):
+        nilai_potensial = None
+
+    is_mapped = bool(assessed_count > 0 or (nilai_potensial is not None and nilai_potensial > 0))
+    status_pemetaan = (
+        f"Sudah Pemetaan ({assessed_count}/{total_count} aspek kompetensi dinilai)"
+        if is_mapped
+        else "Belum Dilakukan Pemetaan Kompetensi"
+    )
+
+    pot_level = _classify_axis_level(nilai_potensial) if is_mapped else None
+    kin_level = _classify_axis_level(nilai_kinerja) if (nilai_kinerja is not None and nilai_kinerja > 0) else None
+
+    if is_mapped and pot_level and kin_level:
+        kotak_num, kotak_label = TALENT_NINE_BOX_MAP[(pot_level, kin_level)]
+    else:
+        kotak_num = None
+        kotak_label = "Belum dilakukan pemetaan kotak talenta"
+
+    return {
+        "is_mapped": is_mapped,
+        "status_pemetaan": status_pemetaan,
+        "nilai_kinerja": nilai_kinerja,
+        "nilai_potensial": nilai_potensial,
+        "skp": skp,
+        "kotak_talenta": kotak_num,
+        "kotak_label": kotak_label,
+        "potensial_level": pot_level,
+        "kinerja_level": kin_level,
+    }
+
+
 def get_jenjang_options():
     """Return ordered list of PermenpanRB 38/2017 Jenjang Jabatan tiers."""
     return [
@@ -313,4 +443,5 @@ def build_competency_gap_report(
         },
         "manajerial_soskul": manajerial_items,
         "potensi_talenta": talenta_items,
+        "kinerja_talenta": _build_talent_performance_summary(pegawai, len(assessed), len(all_items)),
     }

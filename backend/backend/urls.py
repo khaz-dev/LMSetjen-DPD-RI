@@ -69,6 +69,7 @@ urlpatterns = [
     path('verify-certificate/', api_views.ReactSPACatchAllView.as_view(), name='verify-certificate-spa'),
     path('cek-sertifikat/', api_views.ReactSPACatchAllView.as_view(), name='cek-sertifikat-spa'),
 
+    path("api/v1/corpu/", include("corpu.urls")),
     path("api/v1/", include("api.urls")),
     # Fallback to handle accidental double slashes (e.g., api/v1//admin/...) gracefully
     re_path(r"^api/v1/+", include("api.urls")),

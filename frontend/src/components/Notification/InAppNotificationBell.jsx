@@ -233,9 +233,16 @@ function InAppNotificationBell() {
         if (isAdminMode) {
             if (noti.link) {
                 navigate(noti.link);
+            } else if (noti.type === 'IDP_CORPU') {
+                navigate('/admin/corpu-idp-rekap/');
             } else {
                 navigate('/admin/dashboard/');
             }
+            return;
+        }
+
+        if (noti.is_pinned) {
+            navigate(noti.link || '/student/idp/');
             return;
         }
 
@@ -253,6 +260,22 @@ function InAppNotificationBell() {
             } catch (err) {
                 console.debug('Error updating notification read status:', err);
             }
+        }
+
+        if (noti.type === 'IDP_CORPU') {
+            const txt = `${noti.title || ''} ${noti.message || ''}`.toLowerCase();
+            if (txt.includes('dialog kinerja') || txt.includes('l3–l4') || txt.includes('l3-l4') || txt.includes('idp bawahan')) {
+                navigate('/student/idp/?tab=team');
+            } else if (
+                txt.includes('bukti rpl baru diunggah') ||
+                txt.includes('menunggu verifikasi kelompok keahlian') ||
+                txt.includes('menunggu pengesahan clo')
+            ) {
+                navigate('/student/corpu/');
+            } else {
+                navigate('/student/idp/');
+            }
+            return;
         }
 
         const courseId = noti.course_data?.course_id || noti.course_data?.id || noti.course;
@@ -294,6 +317,11 @@ function InAppNotificationBell() {
 
     // Buka Manta AI dan mulai obrolan otomatis sesuai topik notifikasi
     const handleOpenMantaChat = async (noti) => {
+        if (noti.is_pinned) {
+            navigate(noti.link || '/student/idp/');
+            return;
+        }
+
         if (!noti.seen) {
             try {
                 if (isInstructorMode && teacherId) {

@@ -257,6 +257,8 @@ urlpatterns = [
     path("admin/header-stats/", api_views.AdminHeaderStatsAPIView.as_view()),
     path("admin/dashboard-summary/", api_views.AdminSummaryAPIView.as_view()),
     path("admin/user-management/", api_views.AdminUserManagementAPIView.as_view()),
+    path("admin/user-management/internal-filter-options/", api_views.AdminInternalUserFilterOptionsAPIView.as_view()),
+    path("admin/user-management/export-xlsx/", api_views.AdminUserExportXlsxAPIView.as_view()),
     path("admin/user-management/all/", api_views.AdminUserManagementAllAPIView.as_view()),  # ✨ PHASE 67: Load all users at once
     # ✨ PHASE X: Admin user stats endpoint for aggregated stats across all pages
     path("admin/user-stats/", api_views.AdminUserStatsAPIView.as_view()),

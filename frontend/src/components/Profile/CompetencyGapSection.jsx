@@ -282,7 +282,7 @@ function CompetencyGapSection({ userId }) {
                 </div>
             )}
 
-            <div className="row g-2 mb-4">
+            <div className="row g-2 mb-3">
                 <div className="col-md-4 col-12">
                     <div className="p-3 rounded-3 border bg-light h-100">
                         <div className="text-muted small">Acuan Jenjang Jabatan</div>
@@ -313,6 +313,55 @@ function CompetencyGapSection({ userId }) {
                     </div>
                 </div>
             </div>
+
+            {data.kinerja_talenta && (
+                <div className="row g-2 mb-4">
+                    <div className="col-md-4 col-12">
+                        <div className="p-3 rounded-3 border bg-info-subtle h-100">
+                            <div className="text-info-emphasis small">Predikat SKP &amp; Nilai Kinerja (SIMANTAP)</div>
+                            <div className="fw-bold text-dark mt-1">
+                                {data.kinerja_talenta.skp?.predikat || "Belum Dinilai"}
+                                {data.kinerja_talenta.skp?.nilai !== null && data.kinerja_talenta.skp?.nilai !== undefined
+                                    ? ` (${data.kinerja_talenta.skp.nilai})`
+                                    : ""}
+                            </div>
+                            <div className="text-info-emphasis" style={{ fontSize: "0.75rem" }}>
+                                Nilai Kinerja Total: <strong>{data.kinerja_talenta.nilai_kinerja ?? "-"}</strong>
+                                {data.kinerja_talenta.kinerja_level ? ` (${data.kinerja_talenta.kinerja_level})` : ""}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="col-md-4 col-6">
+                        <div className={`p-3 rounded-3 border h-100 ${data.kinerja_talenta.is_mapped ? "bg-success-subtle" : "bg-warning-subtle"}`}>
+                            <div className={`small ${data.kinerja_talenta.is_mapped ? "text-success" : "text-warning-emphasis"}`}>
+                                Status Pemetaan SIMANTAP
+                            </div>
+                            <div className="fw-bold text-dark mt-1">
+                                {data.kinerja_talenta.is_mapped ? "Sudah Pemetaan" : "Belum Pemetaan"}
+                            </div>
+                            <div className="text-muted" style={{ fontSize: "0.75rem" }}>
+                                {data.kinerja_talenta.status_pemetaan}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="col-md-4 col-6">
+                        <div className="p-3 rounded-3 border bg-primary-subtle h-100">
+                            <div className="text-primary small">Kotak Talenta (9-Box SIMANTAP)</div>
+                            <div className="fw-bold text-primary mt-1">
+                                {data.kinerja_talenta.kotak_talenta
+                                    ? `Kotak ${data.kinerja_talenta.kotak_talenta}`
+                                    : "Belum Dipetakan"}
+                            </div>
+                            <div className="text-dark" style={{ fontSize: "0.75rem" }}>
+                                {data.kinerja_talenta.kotak_label}
+                                {data.kinerja_talenta.nilai_potensial !== null && data.kinerja_talenta.nilai_potensial !== undefined
+                                    ? ` • Pot: ${data.kinerja_talenta.nilai_potensial} / Kin: ${data.kinerja_talenta.nilai_kinerja ?? "-"}`
+                                    : ""}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <CompetencyTable
                 title="Kompetensi Manajerial dan Sosial Kultural"

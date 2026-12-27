@@ -4,6 +4,7 @@ import AdminHeader from "../partials/AdminHeader";
 import Footer from "../partials/Footer";
 import CourseEvaluationReportsTab from "./AdminReportsTabs/CourseEvaluationReportsTab";
 import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
+import CorpuExecutiveDashboard from "../../components/Corpu/CorpuExecutiveDashboard";
 import apiInstance from "../../utils/axios";
 import { moment } from "../../utils/dayjs";
 import "./ReportsAdmin.css";
@@ -21,6 +22,15 @@ const resolveEvaluationTab = (tabParam) => {
         t === "20jp"
     ) {
         return "asn-audit";
+    }
+    if (
+        t === "corpu-analytics" ||
+        t === "corpu-audit" ||
+        t === "executive" ||
+        t === "audit-trail" ||
+        t === "corpu"
+    ) {
+        return "corpu-analytics";
     }
     return "course-evaluations";
 };
@@ -123,6 +133,26 @@ function EvaluationAuditAdmin() {
             description:
                 "Audit kepatuhan pengembangan kompetensi tahunan pegawai internal Setjen DPD RI (minimal 20 JP per tahun sesuai UU No. 20/2023 Pasal 49 & Peraturan LAN RI)",
             component: <ASNCompetencyAuditTab refreshTrigger={refreshTrigger} />,
+        },
+        {
+            id: "corpu-analytics",
+            label: "Analitik Eksekutif & Audit Trail",
+            icon: "fas fa-chart-pie",
+            badge: (
+                <span
+                    className="tab-badge"
+                    style={{
+                        backgroundColor: "rgba(59, 130, 246, 0.12)",
+                        color: "#1d4ed8",
+                        border: "1px solid rgba(59, 130, 246, 0.28)",
+                    }}
+                >
+                    Corpu
+                </span>
+            ),
+            description:
+                "Dashboard eksekutif kepatuhan 20 JP, IKK, Kirkpatrick L1–L4, serapan anggaran HCDP, serta Audit Trail tata kelola ASN Corpu",
+            component: <CorpuExecutiveDashboard refreshTrigger={refreshTrigger} />,
         },
     ];
 

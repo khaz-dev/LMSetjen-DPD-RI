@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext, useRef, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { switchRoleAndNavigate } from "../../utils/roleUtils";
 import BaseHeader from "../partials/BaseHeader";
 import Footer from "../partials/Footer";
@@ -179,8 +179,15 @@ function Profile() {
     const { availableRoles, currentRole } = useRoles();
     const currentUser = UserData();
 
+    const [searchParams] = useSearchParams();
     // Active Tab State: 'general', 'employee', 'roles', 'social'
-    const [activeTab, setActiveTab] = useState("general");
+    const [activeTab, setActiveTab] = useState(() => {
+        const tabParam = searchParams.get("tab");
+        if (["general", "employee", "competency", "roles", "social", "achievements"].includes(tabParam)) {
+            return tabParam;
+        }
+        return "general";
+    });
 
     // Profile form state
     const [profileData, setProfileData] = useState({
@@ -346,7 +353,7 @@ function Profile() {
                 jenis_jabatan: pData.jenis_jabatan || "",
                 organization_unit_name: pData.organization_unit_name || "",
                 position_name: pData.position_name || "",
-                unor_nama: pData.unor_nama || pData.organization_unit_name || "",
+                unor_nama: pData.organization_unit_name || pData.unor_nama || "",
                 unor_induk_nama: pData.unor_induk_nama || "",
                 asn_jenjang_jabatan: pData.asn_jenjang_jabatan || "",
                 atasan_nip: pData.atasan_nip || "",
@@ -1408,9 +1415,9 @@ function Profile() {
                                                                 options={employeeOptions.unit_langsung}
                                                                 name="unor_nama"
                                                                 id="unor_nama"
-                                                                label="Unit Langsung"
+                                                                label="Unit Organisasi"
                                                                 icon="fas fa-sitemap"
-                                                                placeholder="Pilih unit langsung tempat Anda bertugas..."
+                                                                placeholder="Pilih unit organisasi tempat Anda bertugas..."
                                                                 required={false}
                                                                 disabled={uiState.loading}
                                                                 displayKey="name"
@@ -1434,9 +1441,9 @@ function Profile() {
                                                                 options={employeeOptions.unit_organisasi}
                                                                 name="unor_induk_nama"
                                                                 id="unor_induk_nama"
-                                                                label="Unit Organisasi"
+                                                                label="Unit Organisasi Induk"
                                                                 icon="fas fa-building"
-                                                                placeholder="Pilih unit organisasi (Biro / Deputi / Pusat)..."
+                                                                placeholder="Pilih unit organisasi induk (Biro / Deputi / Pusat)..."
                                                                 required={false}
                                                                 disabled={uiState.loading}
                                                                 displayKey="name"

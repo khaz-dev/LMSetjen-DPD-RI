@@ -95,6 +95,7 @@ INSTALLED_APPS = [
     'core',
     'userauths',
     'api',
+    'corpu',
 
     # Third Party Apps
     'rest_framework',
@@ -846,6 +847,10 @@ EXTERNAL_API_ORIGIN = env('EXTERNAL_API_ORIGIN', default='')
 # Peta Jabatan API Configuration (Supervisor / Atasan data for Internal Setjen DPD RI)
 PETA_API_URL = env('PETA_API_URL', default='https://okk.dpd.go.id/apps-peta/api-peta/penempatan')
 PETA_API_FALLBACK_URL = env('PETA_API_FALLBACK_URL', default='https://bintanglima.dpd.go.id/apps-peta/api-peta/penempatan')
+PETA_MASTER_PEGAWAI_API_URL = env(
+    'PETA_MASTER_PEGAWAI_API_URL',
+    default='https://okk.dpd.go.id/apps-peta/api-peta/v1/master/pegawai?limit=all'
+)
 PETA_API_TOKEN = env('PETA_API_TOKEN', default='')
 PETA_API_TOKEN_HEADER = env('PETA_API_TOKEN_HEADER', default='x-api-token')
 PETA_API_TIMEOUT = env.int('PETA_API_TIMEOUT', default=30)
