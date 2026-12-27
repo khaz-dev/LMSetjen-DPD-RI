@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+ mainimport React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -271,7 +271,7 @@ function Forum() {
         if (!userData?.user_id) return;
         useAxios.get(`user/profile/${userData.user_id}/`)
             .then((res) => setCurrentUserProfile(res.data))
-            .catch(() => {});
+            .catch(() => { });
     }, [userData?.user_id]);
 
     const isInternalSetjen = useMemo(() => {
@@ -543,8 +543,8 @@ function Forum() {
             activeTab === "learning-forum"
                 ? topicsPage
                 : activeTab === "course-discussions"
-                ? coursePage
-                : myTopicsPage;
+                    ? coursePage
+                    : myTopicsPage;
         if (activePage > 1) nextParams.page = String(activePage);
         if (pageSize !== 10) nextParams.page_size = String(pageSize);
         if (selectedCategory !== "all") nextParams.category = selectedCategory;
@@ -1052,13 +1052,13 @@ function Forum() {
                 setViewingTopic((prev) =>
                     prev
                         ? {
-                              ...prev,
-                              replies: (prev.replies || []).map((r) =>
-                                  r.id === reportTarget.messageId || r.message_id === reportTarget.messageId
-                                      ? { ...r, user_report: updatedReport }
-                                      : r
-                              ),
-                          }
+                            ...prev,
+                            replies: (prev.replies || []).map((r) =>
+                                r.id === reportTarget.messageId || r.message_id === reportTarget.messageId
+                                    ? { ...r, user_report: updatedReport }
+                                    : r
+                            ),
+                        }
                         : prev
                 );
             }
@@ -1107,13 +1107,13 @@ function Forum() {
                 setViewingTopic((prev) =>
                     prev
                         ? {
-                              ...prev,
-                              replies: (prev.replies || []).map((r) =>
-                                  r.id === activeReportStatus.replyId || r.message_id === activeReportStatus.replyId
-                                      ? { ...r, user_report: null }
-                                      : r
-                              ),
-                          }
+                            ...prev,
+                            replies: (prev.replies || []).map((r) =>
+                                r.id === activeReportStatus.replyId || r.message_id === activeReportStatus.replyId
+                                    ? { ...r, user_report: null }
+                                    : r
+                            ),
+                        }
                         : prev
                 );
             }
@@ -2035,10 +2035,10 @@ function Forum() {
                     prev.map((t) =>
                         t.topic_id === viewingTopic.topic_id
                             ? {
-                                  ...t,
-                                  replies_count: Math.max(0, (t.replies_count || 1) - 1),
-                                  is_solved: stillHasSolution,
-                              }
+                                ...t,
+                                replies_count: Math.max(0, (t.replies_count || 1) - 1),
+                                is_solved: stillHasSolution,
+                            }
                             : t
                     )
                 );
@@ -2093,7 +2093,7 @@ function Forum() {
             });
             const updatedLikes = res.data?.likes_count ?? ((qa.likes_count || 0) + (res.data?.liked ? 1 : -1));
             const updatedLiked = res.data?.liked ?? !qa.user_liked;
-            
+
             setCourseDiscussions(prev => prev.map(item => {
                 if ((item.qa_id || item.id) === qaId) {
                     return { ...item, likes_count: updatedLikes, user_liked: updatedLiked };
@@ -2849,7 +2849,7 @@ function Forum() {
                                         <h1 className="thread-inplace-title">{viewingTopic.title}</h1>
 
                                         <div className="thread-inplace-body">
-                                             {renderFormattedContent(viewingTopic.content)}
+                                            {renderFormattedContent(viewingTopic.content)}
                                         </div>
 
                                         {viewingTopic.file && (
@@ -3432,8 +3432,8 @@ function Forum() {
                                                 <div>
                                                     <div className="card-author-name-compact fw-bold d-flex align-items-center gap-1 flex-wrap">
                                                         <span>{viewingCourseQA.profile?.full_name || "Penanya Kursus"}</span>
-                                                        <DPDRIRoleBadges 
-                                                            profile={viewingCourseQA.profile} 
+                                                        <DPDRIRoleBadges
+                                                            profile={viewingCourseQA.profile}
                                                             isAsker={true}
                                                             isCurrentUser={viewingCourseQA.user_id === userData?.user_id || viewingCourseQA.user?.id === userData?.user_id}
                                                         />
@@ -3528,8 +3528,8 @@ function Forum() {
                                                                         <span className="card-author-name-compact fw-bold">
                                                                             {msg.profile?.full_name || "Pengguna"}
                                                                         </span>
-                                                                        <DPDRIRoleBadges 
-                                                                            profile={msg.profile} 
+                                                                        <DPDRIRoleBadges
+                                                                            profile={msg.profile}
                                                                             isInstructor={msg.is_instructor || msg.profile?.is_instructor}
                                                                             isCurrentUser={msg.user_id === userData?.user_id}
                                                                         />
@@ -4008,8 +4008,8 @@ function Forum() {
                                                                     />
                                                                     <span className="card-author-name-compact d-inline-flex align-items-center flex-wrap gap-1">
                                                                         <span>{qa.profile?.full_name || "Peserta"}</span>
-                                                                        <DPDRIRoleBadges 
-                                                                            profile={qa.profile} 
+                                                                        <DPDRIRoleBadges
+                                                                            profile={qa.profile}
                                                                             isAsker={true}
                                                                             isCurrentUser={qa.user_id === userData?.user_id || qa.user?.id === userData?.user_id}
                                                                         />
@@ -4064,90 +4064,90 @@ function Forum() {
                                                 <p className="mb-0 small text-muted">Memuat diskusi Anda...</p>
                                             </div>
                                         ) : (
-                                        <div className="forum-cards-list-compact">
-                                            <div className="d-flex align-items-center justify-content-between mb-2">
-                                                <span className="small fw-bold text-secondary">
-                                                    <i className="fas fa-user-pen me-1 text-teal"></i>
-                                                    Topik Pembelajaran yang Saya Ikuti ({myTopicsTotalCount})
-                                                </span>
-                                            </div>
-
-                                            {myTopics.length === 0 ? (
-                                                <div className="forum-empty-card-compact mb-3">
-                                                    <p className="mb-0 small text-muted">Anda belum memiliki topik di Forum Pembelajaran.</p>
+                                            <div className="forum-cards-list-compact">
+                                                <div className="d-flex align-items-center justify-content-between mb-2">
+                                                    <span className="small fw-bold text-secondary">
+                                                        <i className="fas fa-user-pen me-1 text-teal"></i>
+                                                        Topik Pembelajaran yang Saya Ikuti ({myTopicsTotalCount})
+                                                    </span>
                                                 </div>
-                                            ) : (
-                                                <>
-                                                    {myTopics.map((topic) => (
-                                                        <div
-                                                            key={topic.topic_id}
-                                                            className="forum-topic-card-compact"
-                                                            onClick={() => handleOpenTopic(topic)}
-                                                        >
-                                                            <div className="card-top-meta">
-                                                                <span
-                                                                    className="micro-badge-cat"
-                                                                    style={{ backgroundColor: topic.category_detail?.badge_color || "#0d9488" }}
-                                                                >
-                                                                    {topic.category_detail?.name}
-                                                                </span>
-                                                                <span className="card-time">{dayjs(topic.created_at).fromNow()}</span>
+
+                                                {myTopics.length === 0 ? (
+                                                    <div className="forum-empty-card-compact mb-3">
+                                                        <p className="mb-0 small text-muted">Anda belum memiliki topik di Forum Pembelajaran.</p>
+                                                    </div>
+                                                ) : (
+                                                    <>
+                                                        {myTopics.map((topic) => (
+                                                            <div
+                                                                key={topic.topic_id}
+                                                                className="forum-topic-card-compact"
+                                                                onClick={() => handleOpenTopic(topic)}
+                                                            >
+                                                                <div className="card-top-meta">
+                                                                    <span
+                                                                        className="micro-badge-cat"
+                                                                        style={{ backgroundColor: topic.category_detail?.badge_color || "#0d9488" }}
+                                                                    >
+                                                                        {topic.category_detail?.name}
+                                                                    </span>
+                                                                    <span className="card-time">{dayjs(topic.created_at).fromNow()}</span>
+                                                                </div>
+                                                                <h4 className="card-title-compact">
+                                                                    {renderHighlightedText(topic.title, searchQuery)}
+                                                                </h4>
+                                                                <p className="card-snippet-compact">
+                                                                    {renderHighlightedText(stripMarkdown(topic.content, 160), searchQuery)}
+                                                                </p>
                                                             </div>
-                                                            <h4 className="card-title-compact">
-                                                                {renderHighlightedText(topic.title, searchQuery)}
-                                                            </h4>
-                                                            <p className="card-snippet-compact">
-                                                                {renderHighlightedText(stripMarkdown(topic.content, 160), searchQuery)}
-                                                            </p>
-                                                        </div>
-                                                    ))}
-                                                    {renderPaginationBar({
-                                                        currentPage: myTopicsPage,
-                                                        totalCount: myTopicsTotalCount,
-                                                        onPageChange: setMyTopicsPage,
-                                                        itemLabel: "topik saya",
-                                                    })}
-                                                </>
-                                            )}
+                                                        ))}
+                                                        {renderPaginationBar({
+                                                            currentPage: myTopicsPage,
+                                                            totalCount: myTopicsTotalCount,
+                                                            onPageChange: setMyTopicsPage,
+                                                            itemLabel: "topik saya",
+                                                        })}
+                                                    </>
+                                                )}
 
-                                            <div className="d-flex align-items-center justify-content-between mt-3 mb-2">
-                                                <span className="small fw-bold text-secondary">
-                                                    <i className="fas fa-book-bookmark me-1 text-primary"></i>
-                                                    Diskusi Kursus yang Saya Ikuti ({myCourseTotalCount})
-                                                </span>
-                                            </div>
-
-                                            {myCourseDiscussions.length === 0 ? (
-                                                <div className="forum-empty-card-compact">
-                                                    <p className="mb-0 small text-muted">Anda belum pernah bertanya pada materi kursus.</p>
+                                                <div className="d-flex align-items-center justify-content-between mt-3 mb-2">
+                                                    <span className="small fw-bold text-secondary">
+                                                        <i className="fas fa-book-bookmark me-1 text-primary"></i>
+                                                        Diskusi Kursus yang Saya Ikuti ({myCourseTotalCount})
+                                                    </span>
                                                 </div>
-                                            ) : (
-                                                <>
-                                                    {myCourseDiscussions.map((qa) => (
-                                                        <div
-                                                            key={qa.qa_id || qa.id}
-                                                            className="forum-topic-card-compact"
-                                                            onClick={() => handleOpenCourseQA(qa)}
-                                                        >
-                                                            <div className="card-top-meta">
-                                                                 <span className="micro-badge-course">{qa.course_title}</span>
-                                                                 <span className="card-time">{dayjs(qa.date).fromNow()}</span>
+
+                                                {myCourseDiscussions.length === 0 ? (
+                                                    <div className="forum-empty-card-compact">
+                                                        <p className="mb-0 small text-muted">Anda belum pernah bertanya pada materi kursus.</p>
+                                                    </div>
+                                                ) : (
+                                                    <>
+                                                        {myCourseDiscussions.map((qa) => (
+                                                            <div
+                                                                key={qa.qa_id || qa.id}
+                                                                className="forum-topic-card-compact"
+                                                                onClick={() => handleOpenCourseQA(qa)}
+                                                            >
+                                                                <div className="card-top-meta">
+                                                                    <span className="micro-badge-course">{qa.course_title}</span>
+                                                                    <span className="card-time">{dayjs(qa.date).fromNow()}</span>
+                                                                </div>
+                                                                <h4 className="card-title-compact">{qa.title}</h4>
+                                                                {qa.messages?.[0]?.message && (
+                                                                    <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
+                                                                )}
                                                             </div>
-                                                            <h4 className="card-title-compact">{qa.title}</h4>
-                                                            {qa.messages?.[0]?.message && (
-                                                                <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
-                                                            )}
-                                                        </div>
-                                                    ))}
-                                                    {renderPaginationBar({
-                                                        currentPage: myCoursePage,
-                                                        totalCount: myCourseTotalCount,
-                                                        onPageChange: setMyCoursePage,
-                                                        itemLabel: "diskusi kursus saya",
-                                                    })}
-                                                </>
-                                            )}
-                                        </div>
+                                                        ))}
+                                                        {renderPaginationBar({
+                                                            currentPage: myCoursePage,
+                                                            totalCount: myCourseTotalCount,
+                                                            onPageChange: setMyCoursePage,
+                                                            itemLabel: "diskusi kursus saya",
+                                                        })}
+                                                    </>
+                                                )}
+                                            </div>
                                         )
                                     )}
                                 </>
@@ -4740,7 +4740,7 @@ function Forum() {
                                     <div>
                                         <span className="text-muted d-block">Target yang Dilaporkan:</span>
                                         <strong className="text-dark">
-                                            {activeReportStatus.isTopic 
+                                            {activeReportStatus.isTopic
                                                 ? `Topik: "${activeReportStatus.topicTitle || 'Topik Forum'}"`
                                                 : `Balasan dari: "${activeReportStatus.replyAuthor || 'Peserta'}"`
                                             }
