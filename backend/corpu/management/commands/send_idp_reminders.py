@@ -15,7 +15,7 @@ class Command(BaseCommand):
             "--mode",
             type=str,
             default="all",
-            choices=["all", "submission", "supervisor", "quarterly"],
+            choices=["all", "submission", "supervisor", "quarterly", "corpu_verify", "hcdp_eval"],
             help="Jenis pengingat yang dikirim",
         )
         parser.add_argument("--dry-run", action="store_true", help="Simulasi tanpa mengirim notifikasi")
@@ -39,6 +39,10 @@ class Command(BaseCommand):
                 f"Dialog Atasan={summary['supervisor_reminded']}, "
                 f"Triwulan Pegawai={summary['quarterly_employee_reminded']}, "
                 f"Triwulan Atasan={summary['quarterly_supervisor_reminded']}, "
+                f"KK={summary.get('kk_reminded', 0)}, "
+                f"CLO={summary.get('clo_reminded', 0)}, "
+                f"BuktiRPL={summary.get('evidence_reminded', 0)}, "
+                f"HCDPForm7_9={summary.get('hcdp_eval_reminded', 0)}, "
                 f"Dilewati (baru dikirim)={summary['skipped_recent']}"
             )
         )

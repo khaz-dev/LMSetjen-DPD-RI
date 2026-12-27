@@ -778,6 +778,7 @@ deploy_update_only() {
     
     print_verbose "Running migrations..."
     run_compose exec -T backend python manage.py migrate --noinput
+    run_corpu_and_data_seeds
     print_verbose "Indexing Manta AI RAG content..."
     run_compose exec -T backend python manage.py index_course_rag || true
     
@@ -788,40 +789,7 @@ deploy_update_only() {
     return 0
 }
 
-deploy_update_with_data_refresh() {
-    print_header "DEPLOYMENT MODE: Update with Data Refresh"
-    print_info "This will:"
-    print_info "  - Backup current database"
-    print_info "  - Pull latest code from git"
-    print_info "  - Rebuild Docker images"
-    print_info "  - Restart containers"
-    print_info "  - Run database migrations"
-    print_info ""
-    
-    # Backup first (allow full-clean-build to continue on a fresh server with no DB yet)
-    backup_database || print_warning "Database backup failed or skipped (continuing full clean build)"
-    backup_application
-    
-    # Execute deployment
-    print_step "Executing update with data refresh"
-    
-    cd "$PROJECT_PATH"
-    
-    print_verbose "Pulling latest code..."
-    pull_latest_code
-    
-    print_verbose "Building images..."
-    run_compose build 2>&1 | tail -20
-    
-    print_verbose "Restarting containers..."
-    run_compose down
-    run_compose up -d
-    
-    print_verbose "Waiting for database (15 seconds)..."
-    sleep 15
-    
-    print_verbose "Running migrations..."
-    run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
+run_corpu_and_data_seeds() {
     if [ -f "$HCDP_SEED_MARKER_FILE" ] && [ "$(cat "$HCDP_SEED_MARKER_FILE" 2>/dev/null || true)" = "$HCDP_SEED_VERSION" ]; then
         print_success "Official HCDP & Renstra seed (${HCDP_SEED_VERSION}) already applied; skipping"
     else
@@ -888,6 +856,43 @@ deploy_update_with_data_refresh() {
             print_warning "MantaType Corpu vocabulary seed encountered a warning (continuing deployment)"
         fi
     fi
+}
+
+deploy_update_with_data_refresh() {
+    print_header "DEPLOYMENT MODE: Update with Data Refresh"
+    print_info "This will:"
+    print_info "  - Backup current database"
+    print_info "  - Pull latest code from git"
+    print_info "  - Rebuild Docker images"
+    print_info "  - Restart containers"
+    print_info "  - Run database migrations"
+    print_info ""
+    
+    # Backup first (allow full-clean-build to continue on a fresh server with no DB yet)
+    backup_database || print_warning "Database backup failed or skipped (continuing full clean build)"
+    backup_application
+    
+    # Execute deployment
+    print_step "Executing update with data refresh"
+    
+    cd "$PROJECT_PATH"
+    
+    print_verbose "Pulling latest code..."
+    pull_latest_code
+    
+    print_verbose "Building images..."
+    run_compose build 2>&1 | tail -20
+    
+    print_verbose "Restarting containers..."
+    run_compose down
+    run_compose up -d
+    
+    print_verbose "Waiting for database (15 seconds)..."
+    sleep 15
+    
+    print_verbose "Running migrations..."
+    run_compose exec -T backend python manage.py migrate --noinput 2>&1 | tail -10
+    run_corpu_and_data_seeds
     print_verbose "Indexing Manta AI RAG content..."
     run_compose exec -T backend python manage.py index_course_rag 2>&1 | tail -10 || true
     
