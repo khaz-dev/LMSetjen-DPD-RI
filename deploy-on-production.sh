@@ -78,6 +78,8 @@ HCDP_FORUM_SEED_VERSION="hcdp-forum-v2"
 HCDP_FORUM_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/hcdp_forum_seed_version"
 MANTATYPE_CORPU_VERSION="mantatype-corpu-v1"
 MANTATYPE_CORPU_MARKER_FILE="${DEPLOY_STATE_DIR}/mantatype_corpu_version"
+SEARCH_CLEANUP_VERSION="search-cleanup-corpu-v1"
+SEARCH_CLEANUP_MARKER_FILE="${DEPLOY_STATE_DIR}/search_cleanup_version"
 
 # Backup paths
 BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -860,6 +862,17 @@ run_corpu_and_data_seeds() {
             printf '%s\n' "$MANTATYPE_CORPU_VERSION" > "$MANTATYPE_CORPU_MARKER_FILE"
         else
             print_warning "MantaType Corpu vocabulary seed encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$SEARCH_CLEANUP_MARKER_FILE" ] && [ "$(cat "$SEARCH_CLEANUP_MARKER_FILE" 2>/dev/null || true)" = "$SEARCH_CLEANUP_VERSION" ]; then
+        print_success "Search analytics cleanup & ContentGap promotion (${SEARCH_CLEANUP_VERSION}) already applied; skipping"
+    else
+        print_verbose "Promoting valid 0-result searches to ContentGap & cleaning SearchAnalytics..."
+        if run_compose exec -T backend python manage.py cleanup_search_analytics 2>&1 | tail -15; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$SEARCH_CLEANUP_VERSION" > "$SEARCH_CLEANUP_MARKER_FILE"
+        else
+            print_warning "Search analytics cleanup encountered a warning (continuing deployment)"
         fi
     fi
 }
