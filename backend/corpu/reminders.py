@@ -215,24 +215,26 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
         'skipped_recent': skipped_recent,
     }
 
-    # 4. Pengingat Evaluasi HCDP (Tahap 4 Form 7-9) untuk Pengelola HCDP & CLO
+    # 4. Pengingat Evaluasi HCDP (Tahap 4 Form 7-9) untuk Pengelola HCDP & CLO (tahun evaluasi berjalan)
     if mode in ('all', 'hcdp_eval'):
+        from datetime import date as _eval_date
         from .models import CorpuRoleAssignment, HCDPPeriod, HCDPLearningProgram, HCDPEvaluation
 
+        hcdp_eval_yr = _eval_date.today().year
         hcdp_period = (
-            HCDPPeriod.objects.filter(start_year__lte=period.year, end_year__gte=period.year).first()
+            HCDPPeriod.objects.filter(start_year__lte=hcdp_eval_yr, end_year__gte=hcdp_eval_yr).first()
             or HCDPPeriod.objects.order_by('-start_year').first()
         )
         if hcdp_period:
             eval_done_ids = set(
-                HCDPEvaluation.objects.filter(evaluation_year=period.year)
+                HCDPEvaluation.objects.filter(evaluation_year=hcdp_eval_yr)
                 .values_list('hcdp_program_id', flat=True)
             )
             pending_progs = [
                 p for p in HCDPLearningProgram.objects.filter(
                     competency_need__mandate__hcdp_period=hcdp_period
                 ).select_related('competency_need')
-                if int((p.yearly_targets or {}).get(str(period.year), 0) or 0) > 0 and p.id not in eval_done_ids
+                if int((p.yearly_targets or {}).get(str(hcdp_eval_yr), 0) or 0) > 0 and p.id not in eval_done_ids
             ]
             summary['hcdp_eval_pending_count'] = len(pending_progs)
             if pending_progs:
@@ -247,9 +249,9 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
                 sample_names = ', '.join(p.competency_need.competency_name for p in pending_progs[:3])
                 if len(pending_progs) > 3:
                     sample_names += f" (+{len(pending_progs) - 3} lainnya)"
-                hcdp_title = f"Pengingat Evaluasi HCDP Form 7–9 ({period.year})"
+                hcdp_title = f"Pengingat Evaluasi HCDP Form 7–9 ({hcdp_eval_yr})"
                 hcdp_msg = (
-                    f"Terdapat {len(pending_progs)} Program Pembelajaran HCDP bertarget tahun {period.year} "
+                    f"Terdapat {len(pending_progs)} Program Pembelajaran HCDP bertarget tahun {hcdp_eval_yr} "
                     f"yang belum dievaluasi pada Tahap 4 (Form 7–9): {sample_names}. "
                     f"Notifikasi ini tetap aktif hingga seluruh evaluasi selesai."
                 )

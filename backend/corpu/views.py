@@ -234,8 +234,9 @@ class CorpuMyRolesAPIView(APIView):
 
         corpu_verify_pending_count = kk_pending_count + clo_pending_count + evidence_pending_count
 
-        # Hitung Program HCDP bertarget tahun berjalan yang belum dievaluasi pada Tahap 4 (Form 7-9)
+        # Hitung Program HCDP bertarget tahun evaluasi berjalan (current_year = 2026) yang belum dievaluasi pada Tahap 4 (Form 7-9)
         target_yr = active_period.year if active_period else current_year
+        hcdp_eval_year = current_year
         role_codes_list = list(assignments.values_list('role_type', flat=True).distinct())
         is_hcdp_mgr = bool(
             is_super_admin_user(user)
@@ -244,25 +245,33 @@ class CorpuMyRolesAPIView(APIView):
         hcdp_eval_pending_count = 0
         if is_hcdp_mgr:
             hcdp_p = (
-                HCDPPeriod.objects.filter(start_year__lte=target_yr, end_year__gte=target_yr).first()
+                HCDPPeriod.objects.filter(start_year__lte=hcdp_eval_year, end_year__gte=hcdp_eval_year).first()
                 or HCDPPeriod.objects.order_by('-start_year').first()
             )
             if hcdp_p:
                 eval_done_ids = set(
-                    HCDPEvaluation.objects.filter(evaluation_year=target_yr)
+                    HCDPEvaluation.objects.filter(evaluation_year=hcdp_eval_year)
                     .values_list('hcdp_program_id', flat=True)
                 )
                 pending_hcdp_progs = [
                     p for p in HCDPLearningProgram.objects.filter(
                         competency_need__mandate__hcdp_period=hcdp_p
                     )
-                    if int((p.yearly_targets or {}).get(str(target_yr), 0) or 0) > 0 and p.id not in eval_done_ids
+                    if int((p.yearly_targets or {}).get(str(hcdp_eval_year), 0) or 0) > 0 and p.id not in eval_done_ids
                 ]
                 hcdp_eval_pending_count = len(pending_hcdp_progs)
 
-            # Notifikasi persisten Form 7-9 (tidak hilang sampai seluruh evaluasi selesai)
+            # Notifikasi persisten Form 7-9 (tidak hilang sampai seluruh evaluasi tahun berjalan selesai)
             if any(r in ('PENGELOLA_HCDP', 'CLO') for r in role_codes_list) or is_super_admin_user(user):
-                notif_prefix = f"Pengingat Evaluasi HCDP Form 7–9 ({target_yr})"
+                notif_prefix = f"Pengingat Evaluasi HCDP Form 7–9 ({hcdp_eval_year})"
+                # Bersihkan notifikasi Form 7-9 tahun lain (mis. siklus IDP 2027) jika masih unread
+                Notification.objects.filter(
+                    user=user,
+                    type='IDP_CORPU',
+                    seen=False,
+                    title__startswith="Pengingat Evaluasi HCDP Form 7–9 (",
+                ).exclude(title__startswith=notif_prefix).update(seen=True)
+
                 if hcdp_eval_pending_count > 0:
                     existing_unread = Notification.objects.filter(
                         user=user,
@@ -271,7 +280,7 @@ class CorpuMyRolesAPIView(APIView):
                         title__startswith=notif_prefix,
                     ).first()
                     desired_msg = (
-                        f"Masih ada {hcdp_eval_pending_count} Program HCDP tahun {target_yr} yang belum dievaluasi "
+                        f"Masih ada {hcdp_eval_pending_count} Program HCDP tahun {hcdp_eval_year} yang belum dievaluasi "
                         f"di Tahap 4 (Form 7–9). Lengkapi pada menu HCDP & Corpu → Tab HCDP Instansi."
                     )
                     if not existing_unread:

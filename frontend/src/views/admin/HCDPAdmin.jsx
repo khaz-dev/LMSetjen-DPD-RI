@@ -2125,21 +2125,20 @@ export function HCDPWorkspacePanel() {
                                                         </span>
                                                         <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{tab.label}</span>
                                                     </span>
-                                                    {tab.count !== null && (
+                                                    {(tab.pendingAlert || 0) > 0 ? (
+                                                        <span
+                                                            className="badge bg-danger text-white rounded-pill flex-shrink-0 ms-1"
+                                                            style={{ fontSize: '0.65rem' }}
+                                                            title={`${tab.pendingAlert} program bertarget ${evalYr} belum dievaluasi (${tab.count} sudah dievaluasi)`}
+                                                        >
+                                                            {tab.pendingAlert}
+                                                        </span>
+                                                    ) : tab.count !== null && (
                                                         <span
                                                             className={`badge rounded-pill flex-shrink-0 ${isActive ? 'bg-white bg-opacity-25 text-white' : 'bg-secondary-subtle text-dark'}`}
                                                             style={{ fontSize: '0.66rem' }}
                                                         >
                                                             {tab.count}
-                                                        </span>
-                                                    )}
-                                                    {(tab.pendingAlert || 0) > 0 && (
-                                                        <span
-                                                            className="badge bg-danger text-white rounded-pill flex-shrink-0"
-                                                            style={{ fontSize: '0.64rem' }}
-                                                            title={`${tab.pendingAlert} program bertarget ${evalYr} belum dievaluasi`}
-                                                        >
-                                                            {tab.pendingAlert} belum
                                                         </span>
                                                     )}
                                                 </button>
