@@ -3197,6 +3197,13 @@ class AIAssistantChatAPIView(APIView):
                 "url": f"/course-detail/{first_c['slug']}/",
                 "type": "route"
             })
+        else:
+            actions.append({
+                "label": "🎓 Usulkan Pembuatan Kursus Ini",
+                "action": "open_course_request",
+                "topic": (cluster.get("title") or "Kompetensi ASN")[:100],
+                "type": "event"
+            })
         actions.append({
             "label": "🔍 Katalog Semua Kursus",
             "url": "/search/",
@@ -5011,12 +5018,14 @@ class AIAssistantChatAPIView(APIView):
             qs = api_models.Course.objects.filter(platform_status="Published", is_published_version=True)
             
             matched_courses = None
+            no_exact_match = False
             if tokens:
                 q_filters = Q()
                 for token in tokens:
                     q_filters |= Q(title__icontains=token) | Q(description__icontains=token)
                 matched_courses = qs.filter(q_filters)[:4]
                 if not matched_courses.exists():
+                    no_exact_match = True
                     try:
                         uid = user_ctx.get("user_id")
                         u_obj = api_models.User.objects.filter(id=uid).first() if uid else None
@@ -5057,7 +5066,14 @@ class AIAssistantChatAPIView(APIView):
                     "level": getattr(c, "level", "Semua Tingkat")
                 })
 
-            if tokens and course_list:
+            topic_text = " ".join(tokens)
+            if no_exact_match and topic_text:
+                reply = (
+                    f"Kursus dengan topik ***{topic_text}*** belum tersedia di katalog **LMS Setjen DPD RI** saat ini.\n\n"
+                    f"Anda dapat langsung **mengusulkan pembuatan kursus tersebut** kepada Tim Pengembang LMS / BPSDM melalui tombol di bawah, "
+                    f"atau melihat beberapa pelatihan aktif berikut sebagai alternatif:\n\n"
+                )
+            elif tokens and course_list:
                 reply = (
                     f"Berikut adalah beberapa kursus di **LMS Setjen DPD RI** yang sesuai dengan pencarian Anda "
                     f"(*{', '.join(tokens)}*):\n\n"
@@ -5072,9 +5088,15 @@ class AIAssistantChatAPIView(APIView):
 
             reply += "\nAnda dapat langsung mengklik kartu kursus di bawah ini untuk melihat silabus lengkapnya!"
 
-            actions = [
-                {"label": "🔍 Semua Kursus di Katalog", "url": "/search/", "type": "route"}
-            ]
+            actions = []
+            if no_exact_match and topic_text:
+                actions.append({
+                    "label": "🎓 Usulkan Pembuatan Kursus Ini",
+                    "action": "open_course_request",
+                    "topic": topic_text[:100],
+                    "type": "event"
+                })
+            actions.append({"label": "🔍 Semua Kursus di Katalog", "url": "/search/", "type": "route"})
             if user_ctx["is_authenticated"]:
                 actions.append({
                     "label": "📚 Kursus Saya",
