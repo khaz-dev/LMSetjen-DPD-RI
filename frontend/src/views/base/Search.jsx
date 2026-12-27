@@ -11,6 +11,7 @@ import { getImageUrl } from "../../utils/courseUtils";
 import { parseDurationToSeconds } from "../../utils/durationUtils";
 import Toast from "../plugin/Toast";
 import InstructorRequestModal from "../../components/InstructorRequestModal";
+import FeedbackModal from "../../components/Feedback/FeedbackModal";
 import apiInstance from "../../utils/axios";
 
 import "./Search.css";
@@ -34,6 +35,17 @@ function Search() {
     // Instructor Request System state
     const [showInstructorModal, setShowInstructorModal] = useState(false);
     const [existingInstructorRequest, setExistingInstructorRequest] = useState(null);
+    const [showCourseRequestModal, setShowCourseRequestModal] = useState(false);
+    const [courseRequestPrefill, setCourseRequestPrefill] = useState(null);
+
+    const corpuExplorationTopics = [
+        "BerAKHLAK",
+        "Design Thinking",
+        "Legislasi",
+        "Data Analytics",
+        "e-Parliament",
+        "Inovasi",
+    ];
 
     const userData = UserData();
     const userId = userData?.user_id;
@@ -650,26 +662,40 @@ function Search() {
                                     </div>
                                 </div>
 
-                                {/* Popular Quick Category Tags */}
-                                {categories.length > 0 && (
-                                    <div className="search-quick-tags">
-                                        <span className="quick-tags-title">
-                                            <i className="fas fa-fire me-1 text-teal"></i> Topik Populer:
-                                        </span>
-                                        <div className="quick-tags-container">
-                                            {categories.slice(0, 5).map((cat, idx) => (
-                                                <button
-                                                    key={idx}
-                                                    type="button"
-                                                    className={`quick-tag-chip ${selectedCategory === cat ? 'active' : ''}`}
-                                                    onClick={() => handleCategoryChange(selectedCategory === cat ? 'all' : cat)}
-                                                >
-                                                    {cat}
-                                                </button>
-                                            ))}
-                                        </div>
+                                {/* Popular Quick Category & Corpu Exploration Tags */}
+                                <div className="search-quick-tags">
+                                    <span className="quick-tags-title">
+                                        <i className="fas fa-fire me-1 text-teal"></i> Eksplorasi Topik &amp; SKJ:
+                                    </span>
+                                    <div className="quick-tags-container">
+                                        {categories.slice(0, 4).map((cat, idx) => (
+                                            <button
+                                                key={`cat-${idx}`}
+                                                type="button"
+                                                className={`quick-tag-chip ${selectedCategory === cat ? 'active' : ''}`}
+                                                onClick={() => handleCategoryChange(selectedCategory === cat ? 'all' : cat)}
+                                            >
+                                                {cat}
+                                            </button>
+                                        ))}
+                                        {corpuExplorationTopics.map((topic, idx) => (
+                                            <button
+                                                key={`topic-${idx}`}
+                                                type="button"
+                                                className={`quick-tag-chip ${searchQuery.toLowerCase() === topic.toLowerCase() ? 'active' : ''}`}
+                                                onClick={() => {
+                                                    const nextQuery = searchQuery.toLowerCase() === topic.toLowerCase() ? "" : topic;
+                                                    setSearchQuery(nextQuery);
+                                                    setCurrentPage(1);
+                                                    applyFilters(nextQuery, selectedCategory, selectedLevel, sortBy, allCourses);
+                                                }}
+                                            >
+                                                <i className="fas fa-hashtag me-1 opacity-75" style={{ fontSize: "0.68rem" }}></i>
+                                                {topic}
+                                            </button>
+                                        ))}
                                     </div>
-                                )}
+                                </div>
                             </div>
                         </div>
                     </section>
@@ -798,7 +824,7 @@ function Search() {
                                         : "Belum ada kursus yang tersedia untuk kriteria filter yang dipilih."
                                     }
                                 </p>
-                                <div className="empty-state-actions">
+                                <div className="empty-state-actions d-flex flex-wrap justify-content-center gap-2">
                                     <button
                                         type="button"
                                         className="btn-empty-reset"
@@ -806,6 +832,29 @@ function Search() {
                                     >
                                         <i className="fas fa-redo-alt me-2"></i>
                                         Tampilkan Semua Kursus
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-sm px-3 py-2 text-white fw-semibold"
+                                        style={{
+                                            background: "linear-gradient(135deg, #0d9488 0%, #0f766e 100%)",
+                                            borderRadius: "10px",
+                                            border: "none",
+                                            boxShadow: "0 4px 12px rgba(13, 148, 136, 0.25)",
+                                        }}
+                                        onClick={() => {
+                                            setCourseRequestPrefill({
+                                                feedback_type: "course_request",
+                                                title: searchQuery ? `Pelatihan ${searchQuery}` : "",
+                                                description: searchQuery
+                                                    ? `Saya mencari kursus dengan topik "${searchQuery}" di katalog LMS Setjen DPD RI Corpu namun belum tersedia. Mohon dipertimbangkan untuk dibuat.`
+                                                    : "",
+                                            });
+                                            setShowCourseRequestModal(true);
+                                        }}
+                                    >
+                                        <i className="fas fa-graduation-cap me-2"></i>
+                                        {searchQuery ? `Usulkan Kursus "${searchQuery}"` : "Usulkan Pembuatan Kursus Baru"}
                                     </button>
                                 </div>
                             </div>
@@ -1153,6 +1202,13 @@ function Search() {
                 onSuccess={handleInstructorRequestSuccess}
                 user={userData}
                 existingRequest={existingInstructorRequest}
+            />
+
+            <FeedbackModal
+                isOpen={showCourseRequestModal}
+                onClose={() => setShowCourseRequestModal(false)}
+                prefillData={courseRequestPrefill}
+                initialTab="feedback"
             />
 
             <Footer />

@@ -170,8 +170,16 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
         }
 
         // ✨ PHASE 11.3: Build feedback data to send to verification modal
+        const isCourseRequest = formData.feedback_type === 'course_request';
+        const isFeatureRequest = formData.feedback_type === 'feature';
         const submitData = {};
         Object.keys(formData).forEach(key => {
+            if (isCourseRequest && ['related_course', 'related_url', 'affected_area', 'attachments'].includes(key)) {
+                return;
+            }
+            if (isFeatureRequest && ['related_course', 'attachments'].includes(key)) {
+                return;
+            }
             if (formData[key]) {
                 // ✨ PHASE 11.2: Convert related_course to integer (if provided)
                 // related_course is a ForeignKey, must be sent as integer
@@ -277,24 +285,47 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                 {activeModalTab === 'feedback' && (
                     <form onSubmit={handleSubmit}>
 
-                        {/* Header with DPD RI Identity */}
-                        <div className="feedback-form-header">
-                            <div className="feedback-header-badge">
-                                <span className="badge-dot-pulsing" aria-hidden="true"></span>
-                                <span>Aspirasi & Masukan LMSetjen DPD RI</span>
-                            </div>
-                            <div className="feedback-header-title-row">
-                                <div className="feedback-header-icon" aria-hidden="true">
-                                    <i className="bi bi-chat-heart-fill"></i>
+                        {/* Contextual Header according to selected feedback_type */}
+                        {(() => {
+                            const headerMeta =
+                                formData.feedback_type === 'course_request'
+                                    ? {
+                                        badge: 'Usulan Kurikulum & Pelatihan • Setjen DPD RI Corpu',
+                                        icon: 'bi-mortarboard-fill',
+                                        title: 'Usulkan Pembuatan Kursus Baru',
+                                        subtitle: 'Ajukan topik pelatihan yang belum tersedia di katalog agar masuk ke daftar prioritas penyusunan kursus BPSDM.',
+                                    }
+                                    : formData.feedback_type === 'feature'
+                                    ? {
+                                        badge: 'Usulan Pengembangan • Setjen DPD RI Corpu',
+                                        icon: 'bi-stars',
+                                        title: 'Ajukan Usulan Fitur Baru',
+                                        subtitle: 'Bagikan ide peningkatan atau fitur baru untuk mendukung pengalaman belajar ASN yang lebih optimal.',
+                                    }
+                                    : {
+                                        badge: 'Laporan Kendala Teknis • Setjen DPD RI Corpu',
+                                        icon: 'bi-bug-fill',
+                                        title: 'Laporkan Kendala / Bug',
+                                        subtitle: 'Sampaikan kendala teknis yang Anda alami agar tim pengembang dapat segera menindaklanjuti.',
+                                    };
+                            return (
+                                <div className="feedback-form-header">
+                                    <div className="feedback-header-badge">
+                                        <span className="badge-dot-pulsing" aria-hidden="true"></span>
+                                        <span>{headerMeta.badge}</span>
+                                    </div>
+                                    <div className="feedback-header-title-row">
+                                        <div className="feedback-header-icon" aria-hidden="true">
+                                            <i className={`bi ${headerMeta.icon}`}></i>
+                                        </div>
+                                        <div>
+                                            <h2 className="feedback-title">{headerMeta.title}</h2>
+                                            <p className="feedback-subtitle">{headerMeta.subtitle}</p>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h2 className="feedback-title">Bantu Kami Berkembang</h2>
-                                    <p className="feedback-subtitle">
-                                        Masukan Anda sangat berharga untuk membangun platform pembelajaran aparatur yang lebih andal, modern, dan nyaman.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
+                            );
+                        })()}
 
                         {/* Feedback Type Selection (Compact segmented cards) */}
                         <div className="feedback-form-group">
@@ -387,75 +418,84 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                             {errors.description && <span className="error-message">{errors.description}</span>}
                         </div>
 
-                        {/* Affected Area & Related Course (2 Columns) */}
-                        <div className="feedback-form-row">
-                            <div className="feedback-form-group">
-                                <label htmlFor="affected_area" className="feedback-group-label">
-                                    <strong>Area yang Terdampak</strong>
-                                </label>
-                                <select
-                                    id="affected_area"
-                                    name="affected_area"
-                                    value={formData.affected_area}
-                                    onChange={handleChange}
-                                    className="feedback-select"
-                                >
-                                    <option value="">-- Pilih area modul / sistem --</option>
-                                    {affectedAreas.map(area => (
-                                        <option key={area.value + '-' + area.label} value={area.value}>{area.label}</option>
-                                    ))}
-                                </select>
-                            </div>
+                        {/* Contextual extra fields: hidden when proposing a brand-new course */}
+                        {formData.feedback_type !== 'course_request' && (
+                            <>
+                                {/* Affected Area & Related Course */}
+                                <div className={formData.feedback_type === 'bug' ? 'feedback-form-row' : ''}>
+                                    <div className="feedback-form-group">
+                                        <label htmlFor="affected_area" className="feedback-group-label">
+                                            <strong>Area yang Terdampak / Relevan</strong>
+                                        </label>
+                                        <select
+                                            id="affected_area"
+                                            name="affected_area"
+                                            value={formData.affected_area}
+                                            onChange={handleChange}
+                                            className="feedback-select"
+                                        >
+                                            <option value="">-- Pilih area modul / sistem --</option>
+                                            {affectedAreas.map(area => (
+                                                <option key={area.value + '-' + area.label} value={area.value}>{area.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
 
-                            <div className="feedback-form-group">
-                                <label htmlFor="related_course" className="feedback-group-label">
-                                    <strong>ID / Judul Kursus (Opsional)</strong>
-                                </label>
-                                <input
-                                    type="text"
-                                    id="related_course"
-                                    name="related_course"
-                                    placeholder="Contoh: Tata Naskah Dinas, ID: 12"
-                                    value={formData.related_course}
-                                    onChange={handleChange}
-                                    className="feedback-input"
-                                />
-                            </div>
-                        </div>
+                                    {formData.feedback_type === 'bug' && (
+                                        <div className="feedback-form-group">
+                                            <label htmlFor="related_course" className="feedback-group-label">
+                                                <strong>ID / Judul Kursus (Opsional)</strong>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                id="related_course"
+                                                name="related_course"
+                                                placeholder="Contoh: Tata Naskah Dinas, ID: 12"
+                                                value={formData.related_course}
+                                                onChange={handleChange}
+                                                className="feedback-input"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
 
-                        {/* URL and Attachments (2 Columns) */}
-                        <div className="feedback-form-row">
-                            <div className="feedback-form-group">
-                                <label htmlFor="related_url" className="feedback-group-label">
-                                    <strong>Tautan Halaman / URL (Opsional)</strong>
-                                </label>
-                                <input
-                                    type="url"
-                                    id="related_url"
-                                    name="related_url"
-                                    placeholder="https://lms.dpd.go.id/course/..."
-                                    value={formData.related_url}
-                                    onChange={handleChange}
-                                    className={`feedback-input ${errors.related_url ? 'error' : ''}`}
-                                />
-                                {errors.related_url && <span className="error-message">{errors.related_url}</span>}
-                            </div>
+                                {/* URL and Attachments */}
+                                <div className={formData.feedback_type === 'bug' ? 'feedback-form-row' : ''}>
+                                    <div className="feedback-form-group">
+                                        <label htmlFor="related_url" className="feedback-group-label">
+                                            <strong>Tautan Halaman / URL (Opsional)</strong>
+                                        </label>
+                                        <input
+                                            type="url"
+                                            id="related_url"
+                                            name="related_url"
+                                            placeholder="https://lms.dpd.go.id/course/..."
+                                            value={formData.related_url}
+                                            onChange={handleChange}
+                                            className={`feedback-input ${errors.related_url ? 'error' : ''}`}
+                                        />
+                                        {errors.related_url && <span className="error-message">{errors.related_url}</span>}
+                                    </div>
 
-                            <div className="feedback-form-group">
-                                <label htmlFor="attachments" className="feedback-group-label">
-                                    <strong>Tautan Tangkapan Layar (Opsional)</strong>
-                                </label>
-                                <input
-                                    type="url"
-                                    id="attachments"
-                                    name="attachments"
-                                    placeholder="Tautan Google Drive / Screenshot"
-                                    value={formData.attachments}
-                                    onChange={handleChange}
-                                    className="feedback-input"
-                                />
-                            </div>
-                        </div>
+                                    {formData.feedback_type === 'bug' && (
+                                        <div className="feedback-form-group">
+                                            <label htmlFor="attachments" className="feedback-group-label">
+                                                <strong>Tautan Tangkapan Layar (Opsional)</strong>
+                                            </label>
+                                            <input
+                                                type="url"
+                                                id="attachments"
+                                                name="attachments"
+                                                placeholder="Tautan Google Drive / Screenshot"
+                                                value={formData.attachments}
+                                                onChange={handleChange}
+                                                className="feedback-input"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
 
                         {/* Info Callout */}
                         <div className="feedback-form-info">
@@ -490,7 +530,11 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                                 ) : (
                                     <>
                                         <i className="bi bi-send-fill me-2" aria-hidden="true"></i>
-                                        Kirim Masukan
+                                        {formData.feedback_type === 'course_request'
+                                            ? 'Kirim Usulan Kursus'
+                                            : formData.feedback_type === 'feature'
+                                            ? 'Kirim Usulan Fitur'
+                                            : 'Kirim Laporan Kendala'}
                                     </>
                                 )}
                             </button>

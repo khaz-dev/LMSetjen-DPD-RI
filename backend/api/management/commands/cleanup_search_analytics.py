@@ -7,7 +7,7 @@ potongan ketikan (keystroke fragments), dan pencarian dengan 0 hasil kursus di L
 import re
 from django.core.management.base import BaseCommand
 from django.db.models import Q
-from api.models import SearchAnalytics, SearchLog, Course, Category
+from api.models import SearchAnalytics, SearchLog, ContentGap, Course, Category
 from api.cache_utils import TrendingCacheManager
 
 
@@ -95,10 +95,50 @@ class Command(BaseCommand):
                 deleted_count, _ = SearchAnalytics.objects.filter(id__in=delete_ids).delete()
                 self.stdout.write(self.style.SUCCESS(f"\nBerhasil menghapus {deleted_count} entri tidak valid."))
 
-            # Bersihkan SearchLog yang memiliki 0 hasil
-            log_deleted, _ = SearchLog.objects.filter(results_count=0).delete()
+            # Promosikan pencarian 0-hasil yang valid ke ContentGap sebelum membersihkan SearchLog
+            zero_logs = SearchLog.objects.filter(results_count=0)
+            promoted_gaps = 0
+            grouped_zero = {}
+            for log in zero_logs.iterator():
+                q_raw = (log.query or '').strip()
+                if not q_raw or len(q_raw) < 3:
+                    continue
+                if not SearchAnalytics.is_valid_query(q_raw):
+                    continue
+                q_key = q_raw.lower()
+                bucket = grouped_zero.setdefault(q_key, {'display': q_raw, 'count': 0, 'users': set()})
+                bucket['count'] += 1
+                if log.user_id:
+                    bucket['users'].add(log.user_id)
+
+            for q_key, info in grouped_zero.items():
+                display_q = info['display'][:255]
+                uniq_cnt = max(1, len(info['users']))
+                cg, created = ContentGap.objects.get_or_create(
+                    search_query=display_q,
+                    defaults={
+                        'attempt_count': info['count'],
+                        'unique_users': uniq_cnt,
+                        'priority_score': ContentGap.calculate_priority_score(info['count'], uniq_cnt),
+                        'suggested_course_title': display_q,
+                    },
+                )
+                if not created:
+                    cg.attempt_count = max(cg.attempt_count, info['count'])
+                    cg.unique_users = max(cg.unique_users, uniq_cnt)
+                    cg.priority_score = ContentGap.calculate_priority_score(cg.attempt_count, cg.unique_users)
+                    if not cg.suggested_course_title:
+                        cg.suggested_course_title = display_q
+                    cg.save(update_fields=['attempt_count', 'unique_users', 'priority_score', 'suggested_course_title', 'last_searched'])
+                promoted_gaps += 1
+
+            if promoted_gaps:
+                self.stdout.write(self.style.SUCCESS(f"Berhasil mempromosikan {promoted_gaps} kata kunci 0-hasil yang valid ke ContentGap (Gap Kursus)."))
+
+            # Bersihkan SearchLog yang memiliki 0 hasil setelah sinyal valid diamankan ke ContentGap
+            log_deleted, _ = zero_logs.delete()
             if log_deleted:
-                self.stdout.write(self.style.SUCCESS(f"Berhasil menghapus {log_deleted} SearchLog dengan nol hasil."))
+                self.stdout.write(self.style.SUCCESS(f"Berhasil menghapus {log_deleted} SearchLog mentah ber-hasil 0."))
 
             # Seed data trending resmi jika entri kurang dari 4
             remaining = SearchAnalytics.objects.count()
@@ -111,6 +151,10 @@ class Command(BaseCommand):
                     ("Integritas & Antikorupsi", 7),
                     ("ASN Berintegritas", 6),
                     ("Etika Publik", 5),
+                    ("Legislasi", 5),
+                    ("Data Analytics", 5),
+                    ("e-Parliament", 4),
+                    ("Manajemen Talenta", 4),
                 ]
                 for kw, default_count in curated_keywords:
                     analytics, created = SearchAnalytics.objects.get_or_create(
