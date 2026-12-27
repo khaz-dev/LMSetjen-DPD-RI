@@ -6847,6 +6847,7 @@ class ActivityAggregate(models.Model):
 FEEDBACK_TYPE_CHOICES = (
     ('bug', 'Bug Report'),
     ('feature', 'Feature Request'),
+    ('course_request', 'Usulan Pembuatan Kursus'),
 )
 
 FEEDBACK_STATUS_CHOICES = (

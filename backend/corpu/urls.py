@@ -27,6 +27,7 @@ from .views import (
     CorpuKMBridgeAPIView,
     CorpuLearningCalendarAPIView,
     CorpuMandatoryCurriculumViewSet,
+    CorpuCourseGapBacklogAPIView,
 )
 
 router = DefaultRouter()
@@ -58,5 +59,6 @@ urlpatterns = [
     path('maturity-assessment/', CorpuMaturityAssessmentAPIView.as_view(), name='corpu-maturity-assessment'),
     path('km-bridge/knowledge-assets/', CorpuKMBridgeAPIView.as_view(), name='corpu-km-bridge'),
     path('learning-calendar/', CorpuLearningCalendarAPIView.as_view(), name='corpu-learning-calendar'),
+    path('course-gaps/', CorpuCourseGapBacklogAPIView.as_view(), name='corpu-course-gaps'),
     path('', include(router.urls)),
 ]

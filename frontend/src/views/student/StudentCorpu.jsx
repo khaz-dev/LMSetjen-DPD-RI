@@ -108,6 +108,15 @@ function StudentCorpu() {
                                             >
                                                 <i className="fas fa-sitemap me-1"></i>
                                                 HCDP Instansi (604/2025)
+                                                {(roleInfo?.idp_alerts?.hcdp_eval_pending_count || 0) > 0 && (
+                                                    <span
+                                                        className="badge bg-danger rounded-pill ms-1"
+                                                        style={{ fontSize: '0.68rem' }}
+                                                        title="Program HCDP tahun berjalan belum dievaluasi (Form 7–9)"
+                                                    >
+                                                        {roleInfo.idp_alerts.hcdp_eval_pending_count}
+                                                    </span>
+                                                )}
                                             </button>
                                         )}
                                         {canVerify && (

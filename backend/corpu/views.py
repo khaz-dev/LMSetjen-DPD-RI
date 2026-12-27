@@ -234,13 +234,72 @@ class CorpuMyRolesAPIView(APIView):
 
         corpu_verify_pending_count = kk_pending_count + clo_pending_count + evidence_pending_count
 
+        # Hitung Program HCDP bertarget tahun berjalan yang belum dievaluasi pada Tahap 4 (Form 7-9)
+        target_yr = active_period.year if active_period else current_year
+        role_codes_list = list(assignments.values_list('role_type', flat=True).distinct())
+        is_hcdp_mgr = bool(
+            is_super_admin_user(user)
+            or any(r in ('PENGELOLA_HCDP', 'CLO', 'DEWAN_PENGARAH', 'PPK') for r in role_codes_list)
+        )
+        hcdp_eval_pending_count = 0
+        if is_hcdp_mgr:
+            hcdp_p = (
+                HCDPPeriod.objects.filter(start_year__lte=target_yr, end_year__gte=target_yr).first()
+                or HCDPPeriod.objects.order_by('-start_year').first()
+            )
+            if hcdp_p:
+                eval_done_ids = set(
+                    HCDPEvaluation.objects.filter(evaluation_year=target_yr)
+                    .values_list('hcdp_program_id', flat=True)
+                )
+                pending_hcdp_progs = [
+                    p for p in HCDPLearningProgram.objects.filter(
+                        competency_need__mandate__hcdp_period=hcdp_p
+                    )
+                    if int((p.yearly_targets or {}).get(str(target_yr), 0) or 0) > 0 and p.id not in eval_done_ids
+                ]
+                hcdp_eval_pending_count = len(pending_hcdp_progs)
+
+            # Notifikasi persisten Form 7-9 (tidak hilang sampai seluruh evaluasi selesai)
+            if any(r in ('PENGELOLA_HCDP', 'CLO') for r in role_codes_list) or is_super_admin_user(user):
+                notif_prefix = f"Pengingat Evaluasi HCDP Form 7–9 ({target_yr})"
+                if hcdp_eval_pending_count > 0:
+                    existing_unread = Notification.objects.filter(
+                        user=user,
+                        type='IDP_CORPU',
+                        seen=False,
+                        title__startswith=notif_prefix,
+                    ).first()
+                    desired_msg = (
+                        f"Masih ada {hcdp_eval_pending_count} Program HCDP tahun {target_yr} yang belum dievaluasi "
+                        f"di Tahap 4 (Form 7–9). Lengkapi pada menu HCDP & Corpu → Tab HCDP Instansi."
+                    )
+                    if not existing_unread:
+                        Notification.objects.create(
+                            user=user,
+                            type='IDP_CORPU',
+                            title=notif_prefix,
+                            message=desired_msg,
+                            seen=False,
+                        )
+                    elif existing_unread.message != desired_msg:
+                        existing_unread.message = desired_msg
+                        existing_unread.save(update_fields=['message'])
+                else:
+                    Notification.objects.filter(
+                        user=user,
+                        type='IDP_CORPU',
+                        seen=False,
+                        title__startswith=notif_prefix,
+                    ).update(seen=True)
+
         return Response({
             'is_super_admin': is_super_admin_user(user),
             'is_supervisor': has_subordinates,
             'roles': CorpuRoleAssignmentSerializer(assignments, many=True).data,
-            'role_codes': list(assignments.values_list('role_type', flat=True).distinct()),
+            'role_codes': role_codes_list,
             'idp_alerts': {
-                'active_year': active_period.year if active_period else current_year,
+                'active_year': target_yr,
                 'needs_own_idp': needs_own_idp,
                 'needs_skp_activation': needs_skp_activation,
                 'own_idp_status': own_status,
@@ -251,6 +310,7 @@ class CorpuMyRolesAPIView(APIView):
                 'clo_pending_count': clo_pending_count,
                 'evidence_pending_count': evidence_pending_count,
                 'corpu_verify_pending_count': corpu_verify_pending_count,
+                'hcdp_eval_pending_count': hcdp_eval_pending_count,
             },
         })
 
@@ -5477,6 +5537,194 @@ class CorpuMandatoryCurriculumViewSet(viewsets.ModelViewSet):
     permission_classes = [IsHCDPManager]
     serializer_class = CorpuMandatoryCurriculumSerializer
     queryset = CorpuMandatoryCurriculum.objects.prefetch_related('courses').all()
+
+
+class CorpuCourseGapBacklogAPIView(APIView):
+    """
+    Pusat Backlog & Prioritas Pembuatan Kursus Baru (Gap Kursus):
+    Mengagregasi 4 sumber kebutuhan kursus:
+      1. HCDP Form 4-6 (method='FORMAL', linked_course kosong)
+      2. IDP Pegawai (method='FORMAL', linked_course kosong)
+      3. Usulan Peserta Langsung via Feedback (feedback_type='course_request')
+      4. Pencarian Katalog 0 Hasil & Pertanyaan Manta AI (ContentGap)
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsCorpuMember]
+
+    def get(self, request):
+        from api.models import ContentGap, Feedback
+        from datetime import date as _date
+
+        cur_yr = _date.today().year
+        items = []
+
+        # 1. Gap Kursus HCDP (Form 4-6 Formal belum tertaut Course LMS)
+        hcdp_gaps = (
+            HCDPLearningProgram.objects.filter(method='FORMAL', linked_course__isnull=True)
+            .select_related('competency_need__competency', 'competency_need__mandate')
+        )
+        for p in hcdp_gaps:
+            yr_t = int((p.yearly_targets or {}).get(str(cur_yr), 0) or (p.yearly_targets or {}).get(str(cur_yr + 1), 0) or 0)
+            strat_bonus = 12 if p.execution_level == 'STRATEGIS' else 5
+            score = min(100, 62 + min(26, yr_t // 2) + strat_bonus)
+            comp_name = p.competency_need.competency_name
+            items.append({
+                'gap_id': f'HCDP-{p.id}',
+                'source': 'HCDP',
+                'source_label': 'Gap HCDP (Form 4–6)',
+                'title': comp_name,
+                'category': p.competency_need.competency_type or 'TEKNIS',
+                'detail': f"{p.get_pathway_display()} • Sasaran: {p.target_participants}",
+                'demand_metric': f"{yr_t} peserta target" if yr_t > 0 else p.execution_level,
+                'priority_score': score,
+                'priority_level': 'KRITIS' if score >= 85 else 'TINGGI' if score >= 70 else 'SEDANG',
+                'status': 'OPEN',
+                'status_label': 'Belum Ada Kursus LMS',
+                'action_url': '/admin/hcdp/',
+            })
+
+        # 2. Kebutuhan Belajar IDP Pegawai (Formal tanpa kursus LMS tertaut)
+        idp_formal_no_course = (
+            IDPPlanItem.objects.filter(method='FORMAL', linked_course__isnull=True)
+            .values('competency_description', 'pathway')
+            .annotate(user_count=Count('idp__user_id', distinct=True), total_jp=Sum('target_jp'))
+        )
+        for row in idp_formal_no_course:
+            title = (row['competency_description'] or '').strip()
+            if not title:
+                continue
+            u_cnt = int(row['user_count'] or 1)
+            t_jp = int(row['total_jp'] or 0)
+            score = min(100, 52 + (u_cnt * 12) + min(20, t_jp // 4))
+            items.append({
+                'gap_id': f"IDP-{abs(hash(title)) % 100000}",
+                'source': 'IDP',
+                'source_label': 'IDP Pegawai',
+                'title': title,
+                'category': 'IDP Formal',
+                'detail': f"Jalur: {row['pathway']} • Total rencana {t_jp} JP",
+                'demand_metric': f"{u_cnt} pegawai",
+                'priority_score': score,
+                'priority_level': 'KRITIS' if score >= 85 else 'TINGGI' if score >= 70 else 'SEDANG' if score >= 55 else 'RENDAH',
+                'status': 'OPEN',
+                'status_label': 'Dibutuhkan di IDP',
+                'action_url': '/admin/hcdp/',
+            })
+
+        # 3. Usulan Peserta Langsung via Feedback (course_request)
+        fb_requests = (
+            Feedback.objects.filter(feedback_type='course_request')
+            .select_related('user')
+            .order_by('-created_at')
+        )
+        for fb in fb_requests:
+            prio_boost = 15 if fb.priority in ('high', 'critical') else 8 if fb.priority == 'medium' else 0
+            base = 40 if fb.status in ('resolved', 'closed', 'wont_fix') else 75
+            score = min(100, base + prio_boost)
+            items.append({
+                'gap_id': f'FB-{fb.id}',
+                'feedback_id': fb.id,
+                'source': 'FEEDBACK',
+                'source_label': 'Usulan Peserta',
+                'title': fb.title,
+                'category': fb.get_affected_area_display() or 'Kursus',
+                'detail': (fb.description or '')[:220],
+                'demand_metric': f"Oleh {fb.user.full_name or fb.user.username}",
+                'priority_score': score,
+                'priority_level': 'KRITIS' if score >= 85 else 'TINGGI' if score >= 70 else 'SEDANG' if score >= 55 else 'RENDAH',
+                'status': fb.status,
+                'status_label': fb.get_status_display(),
+                'action_url': '/admin/course-create/',
+            })
+
+        # 4. Pencarian Pembelajaran 0 Hasil & Pertanyaan Manta AI (ContentGap)
+        content_gaps = ContentGap.objects.select_related('suggested_category').all()[:100]
+        for cg in content_gaps:
+            score = min(98, round(35 + min(63, float(cg.priority_score or 0) * 6)))
+            items.append({
+                'gap_id': f'GAP-{cg.id}',
+                'source': 'SEARCH_AI',
+                'source_label': 'Pencarian & Manta AI',
+                'title': cg.suggested_course_title or cg.search_query,
+                'category': cg.suggested_category.title if cg.suggested_category else 'Pencarian / AI',
+                'detail': f'Kata kunci pencarian / Manta AI: "{cg.search_query}"',
+                'demand_metric': f"{cg.attempt_count}x dicari ({cg.unique_users} user)",
+                'priority_score': score,
+                'priority_level': 'KRITIS' if score >= 85 else 'TINGGI' if score >= 70 else 'SEDANG' if score >= 55 else 'RENDAH',
+                'status': 'OPEN',
+                'status_label': 'Permintaan Organik',
+                'action_url': '/admin/course-create/',
+            })
+
+        items.sort(key=lambda x: x['priority_score'], reverse=True)
+
+        if request.query_params.get('export') == 'xlsx':
+            import openpyxl
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.utils import get_column_letter
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = 'Prioritas Gap Kursus'
+            hdr_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+            thin = Side(style='thin', color='CBD5E1')
+            border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+            ws.merge_cells('A1:G1')
+            ws['A1'] = 'DAFTAR PRIORITAS KEBUTUHAN & GAP PEMBUATAN KURSUS LMS SETJEN DPD RI'
+            ws['A1'].font = Font(bold=True, size=12, color='1B365D')
+
+            headers = ['No', 'Prioritas', 'Skor', 'Sumber', 'Topik / Judul Kursus', 'Permintaan / Sasaran', 'Status']
+            widths = [6, 12, 10, 22, 42, 32, 20]
+            for c_i, h in enumerate(headers, start=1):
+                cell = ws.cell(3, c_i, h)
+                cell.font = Font(bold=True, size=10, color='FFFFFF')
+                cell.fill = hdr_fill
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                cell.border = border
+                ws.column_dimensions[get_column_letter(c_i)].width = widths[c_i - 1]
+
+            for idx_r, it in enumerate(items, start=1):
+                vals = [idx_r, it['priority_level'], it['priority_score'], it['source_label'], it['title'], it['demand_metric'], it['status_label']]
+                for c_i, val in enumerate(vals, start=1):
+                    cell = ws.cell(idx_r + 3, c_i, val)
+                    cell.border = border
+                    cell.alignment = Alignment(horizontal='center' if c_i in (1, 2, 3) else 'left', vertical='top', wrap_text=True)
+
+            resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = 'attachment; filename="Prioritas_Gap_Kursus_Corpu.xlsx"'
+            wb.save(resp)
+            return resp
+
+        summary = {
+            'total_gaps': len(items),
+            'critical_or_high': sum(1 for x in items if x['priority_level'] in ('KRITIS', 'TINGGI')),
+            'by_source': {
+                'HCDP': sum(1 for x in items if x['source'] == 'HCDP'),
+                'IDP': sum(1 for x in items if x['source'] == 'IDP'),
+                'FEEDBACK': sum(1 for x in items if x['source'] == 'FEEDBACK'),
+                'SEARCH_AI': sum(1 for x in items if x['source'] == 'SEARCH_AI'),
+            },
+        }
+        return Response({'summary': summary, 'items': items})
+
+    def patch(self, request):
+        from api.models import Feedback
+
+        fb_id = request.data.get('feedback_id')
+        new_status = request.data.get('status')
+        if not fb_id or not new_status:
+            return Response({'error': 'feedback_id dan status wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+        fb = Feedback.objects.filter(id=fb_id, feedback_type='course_request').first()
+        if not fb:
+            return Response({'error': 'Usulan kursus tidak ditemukan.'}, status=status.HTTP_404_NOT_FOUND)
+        valid_statuses = {'open', 'under_review', 'in_progress', 'resolved', 'wont_fix', 'closed'}
+        if new_status not in valid_statuses:
+            return Response({'error': 'Status tidak valid.'}, status=status.HTTP_400_BAD_REQUEST)
+        fb.status = new_status
+        fb.save(update_fields=['status', 'updated_at'])
+        return Response({'id': fb.id, 'status': fb.status, 'status_display': fb.get_status_display()})
+
 
 
 

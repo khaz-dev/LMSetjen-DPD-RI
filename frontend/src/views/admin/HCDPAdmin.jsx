@@ -2084,55 +2084,79 @@ export function HCDPWorkspacePanel() {
                     )}
 
                     {/* Compact Step / Tab Bar */}
-                    <div className="bg-white border rounded-3 p-2 shadow-sm mb-3">
-                        <div className="corpu-stepper-bar mb-0">
-                            {[
-                                { key: 'form1', num: '1', label: 'Form 1: Mandat', count: mandates.length },
-                                { key: 'form23', num: '2', label: 'Form 2–3: Gap', count: allNeeds.length },
-                                { key: 'form46', num: '3', label: 'Form 4–6: Program', count: allPrograms.length },
-                                { key: 'form79', num: '4', label: 'Form 7–9: Evaluasi', count: evaluations.length },
-                                { key: 'rap', num: '5', label: 'RAP Unit Kerja', count: null },
-                                { key: 'reentry', num: '6', label: 'Re-entry S2/S3', count: reentryPlans.length },
-                            ].map((tab, idx, arr) => {
-                                const isActive = activeStep === tab.key;
-                                return (
-                                    <React.Fragment key={tab.key}>
-                                        <button
-                                            type="button"
-                                            className={`idp-step-pill ${isActive ? 'active' : ''}`}
-                                            title={`${tab.num}. ${tab.label}${tab.count !== null ? ` (${tab.count})` : ''}`}
-                                            onClick={() => setActiveStep(tab.key)}
-                                        >
-                                            <span className="d-flex align-items-center gap-1" style={{ minWidth: 0, lineHeight: 1.2 }}>
-                                                <span
-                                                    className={`badge rounded-pill flex-shrink-0 ${isActive ? 'bg-white text-dark' : 'bg-light text-secondary border'}`}
-                                                    style={{ fontSize: '0.66rem', minWidth: '18px' }}
+                    {(() => {
+                        const evalYr = Number(evalForm.evaluation_year || new Date().getFullYear());
+                        const evaluatedIds = new Set(
+                            evaluations
+                                .filter((e) => Number(e.evaluation_year) === evalYr)
+                                .map((e) => Number(e.hcdp_program))
+                        );
+                        const pendingEvalCount = allPrograms.filter((p) => {
+                            const tgt = Number((p.yearly_targets || {})[String(evalYr)] || 0);
+                            return tgt > 0 && !evaluatedIds.has(Number(p.id));
+                        }).length;
+
+                        return (
+                            <div className="bg-white border rounded-3 p-2 shadow-sm mb-3">
+                                <div className="corpu-stepper-bar mb-0">
+                                    {[
+                                        { key: 'form1', num: '1', label: 'Form 1: Mandat', count: mandates.length },
+                                        { key: 'form23', num: '2', label: 'Form 2–3: Gap', count: allNeeds.length },
+                                        { key: 'form46', num: '3', label: 'Form 4–6: Program', count: allPrograms.length },
+                                        { key: 'form79', num: '4', label: 'Form 7–9: Evaluasi', count: evaluations.length, pendingAlert: pendingEvalCount },
+                                        { key: 'rap', num: '5', label: 'RAP Unit Kerja', count: null },
+                                        { key: 'reentry', num: '6', label: 'Re-entry S2/S3', count: reentryPlans.length },
+                                    ].map((tab, idx, arr) => {
+                                        const isActive = activeStep === tab.key;
+                                        return (
+                                            <React.Fragment key={tab.key}>
+                                                <button
+                                                    type="button"
+                                                    className={`idp-step-pill ${isActive ? 'active' : ''}`}
+                                                    title={`${tab.num}. ${tab.label}${tab.count !== null ? ` (${tab.count})` : ''}`}
+                                                    onClick={() => setActiveStep(tab.key)}
                                                 >
-                                                    {tab.num}
-                                                </span>
-                                                <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{tab.label}</span>
-                                            </span>
-                                            {tab.count !== null && (
-                                                <span
-                                                    className={`badge rounded-pill flex-shrink-0 ${isActive ? 'bg-white bg-opacity-25 text-white' : 'bg-secondary-subtle text-dark'}`}
-                                                    style={{ fontSize: '0.66rem' }}
-                                                >
-                                                    {tab.count}
-                                                </span>
-                                            )}
-                                        </button>
-                                        {idx < arr.length - 1 && (
-                                            <i
-                                                className="fas fa-chevron-right text-muted d-none d-xl-inline"
-                                                style={{ fontSize: '0.68rem' }}
-                                                aria-hidden="true"
-                                            ></i>
-                                        )}
-                                    </React.Fragment>
-                                );
-                            })}
-                        </div>
-                    </div>
+                                                    <span className="d-flex align-items-center gap-1" style={{ minWidth: 0, lineHeight: 1.2 }}>
+                                                        <span
+                                                            className={`badge rounded-pill flex-shrink-0 ${isActive ? 'bg-white text-dark' : 'bg-light text-secondary border'}`}
+                                                            style={{ fontSize: '0.66rem', minWidth: '18px' }}
+                                                        >
+                                                            {tab.num}
+                                                        </span>
+                                                        <span style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{tab.label}</span>
+                                                    </span>
+                                                    {tab.count !== null && (
+                                                        <span
+                                                            className={`badge rounded-pill flex-shrink-0 ${isActive ? 'bg-white bg-opacity-25 text-white' : 'bg-secondary-subtle text-dark'}`}
+                                                            style={{ fontSize: '0.66rem' }}
+                                                        >
+                                                            {tab.count}
+                                                        </span>
+                                                    )}
+                                                    {(tab.pendingAlert || 0) > 0 && (
+                                                        <span
+                                                            className="badge bg-danger text-white rounded-pill flex-shrink-0"
+                                                            style={{ fontSize: '0.64rem' }}
+                                                            title={`${tab.pendingAlert} program bertarget ${evalYr} belum dievaluasi`}
+                                                        >
+                                                            {tab.pendingAlert} belum
+                                                        </span>
+                                                    )}
+                                                </button>
+                                                {idx < arr.length - 1 && (
+                                                    <i
+                                                        className="fas fa-chevron-right text-muted d-none d-xl-inline"
+                                                        style={{ fontSize: '0.68rem' }}
+                                                        aria-hidden="true"
+                                                    ></i>
+                                                )}
+                                            </React.Fragment>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* STEP 1: FORMULIR 1 */}
                     {activeStep === 'form1' && (

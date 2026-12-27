@@ -1347,6 +1347,23 @@ const SiMantaAvatar = () => {
                     }
                 }));
                 setIsChatOpen(false);
+            } else if (action.action === 'open_course_request') {
+                const topic = action.topic || '';
+                window.dispatchEvent(new CustomEvent('lms-open-feedback-modal', {
+                    detail: {
+                        initialTab: 'feedback',
+                        prefill: {
+                            feedback_type: 'course_request',
+                            title: topic ? `Usulan Kursus: ${topic}` : 'Usulan Pembuatan Kursus Baru',
+                            description: topic
+                                ? `Diusulkan melalui Manta AI karena belum tersedia di katalog LMS Setjen DPD RI.\n\n• Topik / Kebutuhan Belajar: ${topic}\n• Alasan / Keterkaitan Tugas:`
+                                : '',
+                            affected_area: 'course',
+                            related_url: typeof window !== 'undefined' ? window.location.href : '',
+                        }
+                    }
+                }));
+                setIsChatOpen(false);
             } else if (action.action === 'next_quiz') {
                 handleSendMessage('Beri saya latihan kuis berikutnya');
             } else if (action.action === 'save_to_notes') {

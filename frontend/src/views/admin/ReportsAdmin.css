@@ -431,6 +431,8 @@
 .toolbar-right-controls {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
+    margin-left: auto;
     gap: 0.45rem;
     flex-wrap: wrap;
 }

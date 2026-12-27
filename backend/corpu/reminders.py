@@ -210,8 +210,58 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
         'supervisor_reminded': supervisor_reminded,
         'quarterly_employee_reminded': quarterly_employee_reminded,
         'quarterly_supervisor_reminded': quarterly_supervisor_reminded,
+        'hcdp_eval_reminded': 0,
+        'hcdp_eval_pending_count': 0,
         'skipped_recent': skipped_recent,
     }
+
+    # 4. Pengingat Evaluasi HCDP (Tahap 4 Form 7-9) untuk Pengelola HCDP & CLO
+    if mode in ('all', 'hcdp_eval'):
+        from .models import CorpuRoleAssignment, HCDPPeriod, HCDPLearningProgram, HCDPEvaluation
+
+        hcdp_period = (
+            HCDPPeriod.objects.filter(start_year__lte=period.year, end_year__gte=period.year).first()
+            or HCDPPeriod.objects.order_by('-start_year').first()
+        )
+        if hcdp_period:
+            eval_done_ids = set(
+                HCDPEvaluation.objects.filter(evaluation_year=period.year)
+                .values_list('hcdp_program_id', flat=True)
+            )
+            pending_progs = [
+                p for p in HCDPLearningProgram.objects.filter(
+                    competency_need__mandate__hcdp_period=hcdp_period
+                ).select_related('competency_need')
+                if int((p.yearly_targets or {}).get(str(period.year), 0) or 0) > 0 and p.id not in eval_done_ids
+            ]
+            summary['hcdp_eval_pending_count'] = len(pending_progs)
+            if pending_progs:
+                hcdp_managers = (
+                    CorpuRoleAssignment.objects.filter(
+                        is_active=True,
+                        role_type__in=['PENGELOLA_HCDP', 'CLO'],
+                    )
+                    .select_related('user')
+                )
+                seen_mgr_ids = set()
+                sample_names = ', '.join(p.competency_need.competency_name for p in pending_progs[:3])
+                if len(pending_progs) > 3:
+                    sample_names += f" (+{len(pending_progs) - 3} lainnya)"
+                hcdp_title = f"Pengingat Evaluasi HCDP Form 7–9 ({period.year})"
+                hcdp_msg = (
+                    f"Terdapat {len(pending_progs)} Program Pembelajaran HCDP bertarget tahun {period.year} "
+                    f"yang belum dievaluasi pada Tahap 4 (Form 7–9): {sample_names}. "
+                    f"Notifikasi ini tetap aktif hingga seluruh evaluasi selesai."
+                )
+                for ra in hcdp_managers:
+                    if not ra.user_id or ra.user_id in seen_mgr_ids:
+                        continue
+                    seen_mgr_ids.add(ra.user_id)
+                    res_h = _send_if_not_recent(ra.user, hcdp_title, hcdp_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+                    if res_h == 'sent':
+                        summary['hcdp_eval_reminded'] += 1
+                    elif res_h == 'recent':
+                        summary['skipped_recent'] += 1
 
     if not dry_run and actor:
         try:

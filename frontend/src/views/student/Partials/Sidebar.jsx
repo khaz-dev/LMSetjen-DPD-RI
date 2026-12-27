@@ -259,35 +259,44 @@ function Sidebar() {
                                 </Link>
                             )}
 
-                            {isInternalUser && hasCorpuAccess && (
-                                <Link
-                                    className={`student-nav-link modern-nav-link ${isActive("/student/corpu") ? "active" : ""}`}
-                                    to="/student/corpu/"
-                                    data-tooltip={
-                                        idpAlerts.corpu_verify_pending_count > 0
-                                            ? `HCDP & Corpu (${idpAlerts.corpu_verify_pending_count} menunggu verifikasi)`
-                                            : "HCDP & Verifikasi Corpu"
-                                    }
-                                >
-                                    <div className="student-nav-icon nav-icon position-relative">
-                                        <i className="fas fa-university"></i>
-                                        {isCollapsed && idpAlerts.corpu_verify_pending_count > 0 && (
-                                            <span
-                                                className="position-absolute top-0 start-100 translate-middle p-1 rounded-circle bg-danger"
-                                                style={{ width: "8px", height: "8px" }}
-                                            />
-                                        )}
-                                    </div>
-                                    <span className="nav-text d-flex align-items-center justify-content-between flex-grow-1 gap-1">
-                                        <span>HCDP &amp; Corpu</span>
-                                        {!isCollapsed && idpAlerts.corpu_verify_pending_count > 0 && (
-                                            <span className="badge bg-danger rounded-pill" style={{ fontSize: "0.65rem" }} title="IDP Menunggu Verifikasi KK / CLO">
-                                                {idpAlerts.corpu_verify_pending_count}
-                                            </span>
-                                        )}
-                                    </span>
-                                </Link>
-                            )}
+                            {isInternalUser && hasCorpuAccess && (() => {
+                                const corpuTotalPending =
+                                    (idpAlerts.corpu_verify_pending_count || 0) +
+                                    (idpAlerts.hcdp_eval_pending_count || 0);
+                                return (
+                                    <Link
+                                        className={`student-nav-link modern-nav-link ${isActive("/student/corpu") ? "active" : ""}`}
+                                        to="/student/corpu/"
+                                        data-tooltip={
+                                            corpuTotalPending > 0
+                                                ? `HCDP & Corpu (${idpAlerts.corpu_verify_pending_count || 0} verifikasi, ${idpAlerts.hcdp_eval_pending_count || 0} evaluasi Form 7–9)`
+                                                : "HCDP & Verifikasi Corpu"
+                                        }
+                                    >
+                                        <div className="student-nav-icon nav-icon position-relative">
+                                            <i className="fas fa-university"></i>
+                                            {isCollapsed && corpuTotalPending > 0 && (
+                                                <span
+                                                    className="position-absolute top-0 start-100 translate-middle p-1 rounded-circle bg-danger"
+                                                    style={{ width: "8px", height: "8px" }}
+                                                />
+                                            )}
+                                        </div>
+                                        <span className="nav-text d-flex align-items-center justify-content-between flex-grow-1 gap-1">
+                                            <span>HCDP &amp; Corpu</span>
+                                            {!isCollapsed && corpuTotalPending > 0 && (
+                                                <span
+                                                    className="badge bg-danger rounded-pill"
+                                                    style={{ fontSize: "0.65rem" }}
+                                                    title={`${idpAlerts.corpu_verify_pending_count || 0} verifikasi IDP • ${idpAlerts.hcdp_eval_pending_count || 0} Form 7–9 HCDP belum dievaluasi`}
+                                                >
+                                                    {corpuTotalPending}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </Link>
+                                );
+                            })()}
 
                             <Link
                                 className={`student-nav-link modern-nav-link ${isActive("/student/catatan") ? "active" : ""}`}

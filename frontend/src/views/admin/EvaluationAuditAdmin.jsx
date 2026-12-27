@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import AdminHeader from "../partials/AdminHeader";
 import Footer from "../partials/Footer";
@@ -7,6 +7,7 @@ import ASNCompetencyAuditTab from "./AdminReportsTabs/ASNCompetencyAuditTab";
 import CorpuExecutiveDashboard from "../../components/Corpu/CorpuExecutiveDashboard";
 import CorpuMaturityTab from "../../components/Corpu/CorpuMaturityTab";
 import CorpuLearningCalendarPanel from "../../components/Corpu/CorpuLearningCalendarPanel";
+import CorpuCourseGapsTab from "../../components/Corpu/CorpuCourseGapsTab";
 import apiInstance from "../../utils/axios";
 import { moment } from "../../utils/dayjs";
 import "./ReportsAdmin.css";
@@ -50,6 +51,14 @@ const resolveEvaluationTab = (tabParam) => {
     ) {
         return "learning-calendar";
     }
+    if (
+        t === "course-gaps" ||
+        t === "gaps" ||
+        t === "gap-kursus" ||
+        t === "usulan-kursus"
+    ) {
+        return "course-gaps";
+    }
     return "course-evaluations";
 };
 
@@ -67,6 +76,22 @@ function EvaluationAuditAdmin() {
     const [lastSyncTime, setLastSyncTime] = useState(new Date());
     const [coursesTotal, setCoursesTotal] = useState(0);
     const [statsLoading, setStatsLoading] = useState(true);
+    const tabsNavRef = useRef(null);
+    const [canScrollLeft, setCanScrollLeft] = useState(false);
+    const [canScrollRight, setCanScrollRight] = useState(false);
+
+    const updateTabScrollIndicators = useCallback(() => {
+        const el = tabsNavRef.current;
+        if (!el) return;
+        setCanScrollLeft(el.scrollLeft > 4);
+        setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        updateTabScrollIndicators();
+        window.addEventListener("resize", updateTabScrollIndicators);
+        return () => window.removeEventListener("resize", updateTabScrollIndicators);
+    }, [updateTabScrollIndicators, activeTab]);
 
     useEffect(() => {
         const rawTab = searchParams.get("tab");
@@ -212,6 +237,26 @@ function EvaluationAuditAdmin() {
                 "Pengelolaan Kalender Pembelajaran HCDP (Triwulan I–IV) dan CRUD Paket Kurikulum Wajib & Learning Path Onboarding ASN",
             component: <CorpuLearningCalendarPanel canManage={true} isAdminView={true} />,
         },
+        {
+            id: "course-gaps",
+            label: "Kebutuhan & Gap Kursus",
+            icon: "fas fa-lightbulb",
+            badge: (
+                <span
+                    className="tab-badge"
+                    style={{
+                        backgroundColor: "rgba(245, 158, 11, 0.16)",
+                        color: "#b45309",
+                        border: "1px solid rgba(245, 158, 11, 0.35)",
+                    }}
+                >
+                    Prioritas
+                </span>
+            ),
+            description:
+                "Daftar prioritas kursus LMS yang perlu dibuat dari gabungan Gap HCDP, IDP Pegawai, Usulan Peserta (Feedback), serta Pencarian & Manta AI",
+            component: <CorpuCourseGapsTab refreshTrigger={refreshTrigger} />,
+        },
     ];
 
     const currentTabObj = tabs.find((t) => t.id === activeTab) || tabs[0];
@@ -267,23 +312,58 @@ function EvaluationAuditAdmin() {
 
                         {/* Modern Compact Tab Bar */}
                         <div className="reports-tabs-wrapper">
-                            <div className="reports-tabs-navigation" role="tablist">
-                                {tabs.map((tab) => (
+                            <div className="position-relative d-flex align-items-center bg-light border-bottom">
+                                {canScrollLeft && (
                                     <button
-                                        key={tab.id}
                                         type="button"
-                                        role="tab"
-                                        aria-selected={activeTab === tab.id}
-                                        className={`reports-tab-button ${activeTab === tab.id ? "active" : ""}`}
-                                        onClick={() => handleTabSelect(tab.id)}
+                                        aria-label="Geser tab ke kiri"
+                                        className="btn btn-light btn-sm border shadow-sm position-absolute start-0 z-3 ms-1 d-inline-flex align-items-center justify-content-center"
+                                        style={{ width: "28px", height: "28px", borderRadius: "50%" }}
+                                        onClick={() => tabsNavRef.current?.scrollBy({ left: -220, behavior: "smooth" })}
                                     >
-                                        <span className="reports-tab-icon">
-                                            <i className={tab.icon}></i>
-                                        </span>
-                                        <span className="reports-tab-label">{tab.label}</span>
-                                        {tab.badge}
+                                        <i className="fas fa-chevron-left" style={{ fontSize: "0.75rem" }} />
                                     </button>
-                                ))}
+                                )}
+                                <div
+                                    ref={tabsNavRef}
+                                    onScroll={updateTabScrollIndicators}
+                                    className="reports-tabs-navigation w-100"
+                                    style={{
+                                        paddingLeft: canScrollLeft ? "2.25rem" : undefined,
+                                        paddingRight: canScrollRight ? "2.75rem" : undefined,
+                                    }}
+                                    role="tablist"
+                                >
+                                    {tabs.map((tab) => (
+                                        <button
+                                            key={tab.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={activeTab === tab.id}
+                                            className={`reports-tab-button ${activeTab === tab.id ? "active" : ""}`}
+                                            onClick={() => handleTabSelect(tab.id)}
+                                        >
+                                            <span className="reports-tab-icon">
+                                                <i className={tab.icon}></i>
+                                            </span>
+                                            <span className="reports-tab-label">{tab.label}</span>
+                                            {tab.badge}
+                                        </button>
+                                    ))}
+                                </div>
+                                {canScrollRight && (
+                                    <button
+                                        type="button"
+                                        aria-label="Lihat tab lainnya di kanan"
+                                        title="Masih ada tab lain di sebelah kanan — klik untuk geser"
+                                        className="btn btn-primary btn-sm shadow-sm position-absolute end-0 z-3 me-1 d-inline-flex align-items-center justify-content-center gap-1"
+                                        style={{ height: "28px", borderRadius: "999px", padding: "0 0.55rem", fontSize: "0.72rem" }}
+                                        onClick={() => tabsNavRef.current?.scrollBy({ left: 240, behavior: "smooth" })}
+                                    >
+                                        <span className="d-none d-sm-inline">Tab lain</span>
+                                        <i className="fas fa-chevron-right" style={{ fontSize: "0.72rem" }} />
+                                    </button>
+                                )}
                             </div>
 
                             {/* Active Tab Sub-Bar / Context */}

@@ -652,6 +652,11 @@ function BaseHeader() {
                                     {item.corpuAlerts.corpu_verify_pending_count} Verifikasi
                                 </span>
                             )}
+                            {item.corpuAlerts?.hcdp_eval_pending_count > 0 && (
+                                <span className="badge bg-warning text-dark rounded-pill" style={{ fontSize: "0.65rem" }}>
+                                    {item.corpuAlerts.hcdp_eval_pending_count} Form 7–9
+                                </span>
+                            )}
                         </span>
                     </Link>
                 </li>

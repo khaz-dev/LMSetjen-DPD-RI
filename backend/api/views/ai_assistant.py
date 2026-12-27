@@ -914,6 +914,15 @@ class AIAssistantChatAPIView(APIView):
                 session_id=(session_key or "")[:100],
             )
             api_models.ContentGap.update_from_failed_searches(days=30)
+            if isinstance(response_data, dict):
+                actions = response_data.setdefault("actions", [])
+                if not any(a.get("action") == "open_course_request" for a in actions):
+                    actions.append({
+                        "label": "💡 Usulkan Pembuatan Kursus Ini",
+                        "type": "event",
+                        "action": "open_course_request",
+                        "topic": clean_q[:150],
+                    })
         except Exception as exc:
             logger.warning(f"ContentGap AI logging skipped: {exc}")
 

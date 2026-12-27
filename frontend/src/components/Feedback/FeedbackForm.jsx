@@ -85,6 +85,13 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
             badge: 'Ide Peningkatan',
             description: 'Sarankan ide perbaikan atau modul baru yang Anda butuhkan'
         },
+        {
+            value: 'course_request',
+            label: 'Usulkan Pembuatan Kursus Baru',
+            icon: 'bi-mortarboard-fill',
+            badge: 'Usulan Kursus',
+            description: 'Ajukan topik pelatihan atau kursus LMS baru yang belum tersedia di katalog'
+        },
     ];
 
     /**
@@ -322,7 +329,11 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                         <div className="feedback-form-group">
                             <div className="label-with-counter">
                                 <label htmlFor="title" className="feedback-group-label mb-0">
-                                    <strong>Ringkasan Masukan *</strong>
+                                    <strong>
+                                        {formData.feedback_type === 'course_request'
+                                            ? 'Judul / Topik Kursus yang Diusulkan *'
+                                            : 'Ringkasan Masukan *'}
+                                    </strong>
                                 </label>
                                 <span className="character-count">({formData.title.length}/100)</span>
                             </div>
@@ -334,6 +345,8 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                                 placeholder={
                                     formData.feedback_type === 'bug'
                                         ? 'Contoh: Pemutar video materi macet saat modul 2 dibuka...'
+                                        : formData.feedback_type === 'course_request'
+                                        ? 'Contoh: Pelatihan Analisis Data Pengawasan Legislasi Berbasis Dashboard...'
                                         : 'Contoh: Usulan penambahan fitur unduh transkrip materi...'
                                 }
                                 value={formData.title}
@@ -347,7 +360,11 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                         <div className="feedback-form-group">
                             <div className="label-with-counter">
                                 <label htmlFor="description" className="feedback-group-label mb-0">
-                                    <strong>Detail Penjelasan *</strong>
+                                    <strong>
+                                        {formData.feedback_type === 'course_request'
+                                            ? 'Alasan Kebutuhan, Rumpun Kompetensi & Target JP *'
+                                            : 'Detail Penjelasan *'}
+                                    </strong>
                                 </label>
                                 <span className="character-count">({formData.description.length}/2000)</span>
                             </div>
@@ -359,6 +376,8 @@ const FeedbackForm = ({ onSuccess, onClose, relatedCourse, prefillData, initialT
                                 placeholder={
                                     formData.feedback_type === 'bug'
                                         ? 'Jelaskan langkah terjadinya kendala, perilaku yang diharapkan, dan pesan galat/error yang muncul di layar...'
+                                        : formData.feedback_type === 'course_request'
+                                        ? 'Jelaskan materi yang dibutuhkan, sasaran jabatan/unit kerja, perkiraan JP, dan keterkaitannya dengan tugas/IKU...'
                                         : 'Jelaskan manfaat fitur baru yang Anda usulkan dan bagaimana fitur tersebut membantu proses belajar Anda...'
                                 }
                                 value={formData.description}
