@@ -86,7 +86,7 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
 
             overview: {
                 title: "System Overview",
-                description: "LMSetjen DPD RI (Version 1.1.0) is the official enterprise Learning Management System of the Secretariat General of the Regional Representative Council of the Republic of Indonesia (Setjen DPD RI). The platform provides an integrated ecosystem for civil servant competency development, AI-assisted self-paced learning via Si Manta, interactive study notes, automated evaluations, tamper-evident digital certificate issuance, and real-time governance diagnostics.",
+                description: "Setjen DPD RI Corpu (Integrated with LMSetjen DPD RI, Version 1.2.0) is the official enterprise Learning Management System & ASN Corporate University of the Secretariat General of the Regional Representative Council of the Republic of Indonesia (Setjen DPD RI). The platform integrates LMS self-paced learning, Si Manta AI, Individual Development Plans (IDP), Unit RAP, HCDP 2025–2029, RPL verification, and executive governance analytics.",
                 purpose: "Purpose & Objectives",
                 purposeItems: [
                     "Provide an intuitive, responsive, and secure digital learning hub for all DPD RI personnel",
@@ -247,8 +247,15 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "GET /api/v1/rankings/ - Gamification student leaderboard and point metrics",
                     "GET/PUT /api/v1/admin/abuse-reports/ - Content moderation and abuse reports queue",
                     "GET/POST /api/v1/feedback/list/ - User bug reports and feature request tracker",
-                    "GET /api/v1/system/releases/ - Version history and system release log (v1.1.0)",
-                    "GET /api/v1/admin/system-health/ - Real-time system health and runtime statistics"
+                    "GET /api/v1/system/releases/ - Version history and system release log (v1.2.0)",
+                    "GET /api/v1/admin/system-health/ - Real-time system health and runtime statistics",
+                    "GET /api/v1/corpu/my-roles/ - Active Corpu governance roles & pending IDP alert badges",
+                    "GET/POST /api/v1/corpu/idp/my-workspace/ & /documents/ - Employee IDP (Parts A–E), Carry-Over, & SKP export",
+                    "GET/POST /api/v1/corpu/idp/supervisor/ - Supervisor Performance Dialog, approval, & L3–L4 quarterly scores",
+                    "GET/POST /api/v1/corpu/idp/verification/ - Expert Group (7 Rumpun) & CLO Form 2 verification + RPL review",
+                    "GET/POST /api/v1/corpu/hcdp/ - HCDP 2025–2029 (Form 1–9), Kerangka 1 (.doc), Matrix 5–6 (.xlsx), & Re-entry S2/S3",
+                    "GET /api/v1/corpu/rap/unit-summary/ - Unit Learning Action Plan (RAP) consolidation & Excel export",
+                    "GET /api/v1/corpu/executive-analytics/ - Executive 20 JP compliance, IKK, Kirkpatrick L1–L4, & Audit Trail (.xlsx)"
                 ],
                 docs: "Interactive API Explorers",
                 swaggerUrl: "Swagger UI Interactive Documentation",
@@ -275,7 +282,10 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "Gamification (Badge & Point): Points history, streak counters, and awarded skill badges",
                     "Review & AbuseReport: Course star ratings, moderation queue, and flag audits",
                     "Feedback: System issue tracker, bug classifications, verification tokens, and resolutions",
-                    "SystemRelease & UpdateLog: Semantic version tracking and production changelog logs"
+                    "SystemRelease & UpdateLog: Semantic version tracking and production changelog logs",
+                    "Corpu Governance (CorpuRoleAssignment, CompetencyDictionary, JobCompetencyStandard, UnitIKU): SKJ Persesjen 5/2023, 7 Rumpun, & Renstra IKU master data",
+                    "HCDP 2025–2029 (HCDPPeriod, StrategicMandate, HCDPCompetencyNeed, HCDPLearningProgram, HCDPEvaluation, ReentryDisseminationPlan): Form 1–9 institutional competency planning & evaluation",
+                    "IDP Lifecycle (IDPPeriod, EmployeeIDP, IDPPlanItem, IDPPerformanceDialog, IDPTriwulanEvaluation): Annual 20 JP plans, RPL evidence, supervisor dialogs, & L3–L4 quarterly tracking"
                 ],
                 relationships: "Key Entity Relationships",
                 relationshipsList: [
@@ -386,7 +396,8 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "✓ Design certificate templates with official stamps and signatures",
                     "✓ Moderate reported content, abuse reports, and user feedback",
                     "✓ Broadcast system-wide in-app notifications",
-                    "✓ Run system diagnostics, test suites, and inspect live metrics (v1.1.0)"
+                    "✓ Run system diagnostics, test suites, and inspect live metrics (v1.2.0)",
+                    "✓ Corpu Governance Roles: Dewan Pengarah, PPK (Form 6 approval), CLO (Form 2 & Form 5–6 verification), Kelompok Keahlian (7-Rumpun technical & RPL review), and Direct Supervisors (Dialog & L3–L4)"
                 ]
             },
 
@@ -409,8 +420,9 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                 ],
                 updates: "Continuous Update Protocol",
                 updateList: [
-                    "Git-driven deployment workflows with tagged production releases (v1.1.0)",
-                    "Automated Django schema migrations executing during container bootstrap",
+                    "Git-driven deployment workflows with tagged production releases (v1.2.0)",
+                    "Automated Django schema migrations & versioned idempotent Corpu/HCDP/SKJ seeds via deploy-on-production.sh",
+                    "Scheduled weekly cron job (send_idp_reminders, Monday 08:00 WIB / 01:00 UTC) for IDP, Supervisor Dialog, & Quarterly reminders",
                     "Zero-downtime rolling reload capability with Nginx reverse proxy",
                     "Automated integration test suites executed prior to deployment"
                 ],
@@ -460,7 +472,7 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
 
             overview: {
                 title: "Gambaran Umum Sistem",
-                description: "LMSetjen DPD RI (Versi 1.1.0) adalah Learning Management System modern dan resmi milik Sekretariat Jenderal Dewan Perwakilan Daerah Republik Indonesia. Platform ini menyediakan ekosistem terpadu untuk pembelajaran digital, peningkatan kompetensi aparatur sipil, bimbingan cerdas bertenaga AI (Si Manta), catatan belajar mandiri terintegrasi, evaluasi otomatis, penerbitan sertifikat digital berkeabsahan sah, dan diagnostik tata kelola sistem secara real-time.",
+                description: "Setjen DPD RI Corpu (Terintegrasi dengan LMSetjen DPD RI, Versi 1.2.0) adalah platform resmi Learning Management System dan ASN Corporate University Sekretariat Jenderal Dewan Perwakilan Daerah Republik Indonesia. Platform ini menyatukan pembelajaran mandiri LMS, Si Manta AI, penyusunan IDP pegawai, RAP Unit Kerja, HCDP 2025–2029, verifikasi RPL, serta Analitik Eksekutif & Audit Trail secara real-time.",
                 purpose: "Tujuan & Sasaran Strategis",
                 purposeItems: [
                     "Menyediakan portal pembelajaran digital yang modern, responsif, dan aman bagi seluruh aparatur sipil DPD RI",
@@ -621,8 +633,15 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "GET /api/v1/rankings/ - Papan peringkat gamifikasi & metrik poin keaktifan",
                     "GET/PUT /api/v1/admin/abuse-reports/ - Moderasi ulasan dan laporan penyalahgunaan",
                     "GET/POST /api/v1/feedback/list/ - Pelacak tiket bug dan permintaan fitur pengguna",
-                    "GET /api/v1/system/releases/ - Riwayat versi sistem dan catatan rilis (v1.1.0)",
-                    "GET /api/v1/admin/system-health/ - Metrik kesehatan runtime dan statistik basis data real-time"
+                    "GET /api/v1/system/releases/ - Riwayat versi sistem dan catatan rilis (v1.2.0)",
+                    "GET /api/v1/admin/system-health/ - Metrik kesehatan runtime dan statistik basis data real-time",
+                    "GET /api/v1/corpu/my-roles/ - Peran tata kelola Corpu aktif & lencana pengingat IDP tertunda",
+                    "GET/POST /api/v1/corpu/idp/my-workspace/ & /documents/ - IDP Pegawai (Bagian A–E), Carry-Over, & ekspor SKP",
+                    "GET/POST /api/v1/corpu/idp/supervisor/ - Dialog Kinerja Atasan, persetujuan IDP, & skor triwulanan L3–L4",
+                    "GET/POST /api/v1/corpu/idp/verification/ - Telaah Kelompok Keahlian (7 Rumpun) & CLO Formulir 2 serta bukti RPL",
+                    "GET/POST /api/v1/corpu/hcdp/ - HCDP 2025–2029 (Form 1–9), Kerangka 1 (.doc), Matriks 5–6 (.xlsx), & Re-entry S2/S3",
+                    "GET /api/v1/corpu/rap/unit-summary/ - Konsolidasi RAP Unit Kerja & ekspor Excel resmi",
+                    "GET /api/v1/corpu/executive-analytics/ - Kepatuhan 20 JP, IKK, Kirkpatrick L1–L4, & Audit Trail (.xlsx)"
                 ],
                 docs: "Penjelajah API Interaktif",
                 swaggerUrl: "Dokumentasi Interaktif Swagger UI",
@@ -649,7 +668,10 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "Gamification (Badge & Point): Riwayat poin keaktifan, streak harian, dan lencana keahlian",
                     "Review & AbuseReport: Ulasan rating bintang, laporan penyalahgunaan, dan audit moderasi",
                     "Feedback: Laporan keluhan bug teknis sistem dan usulan peningkatan fitur",
-                    "SystemRelease & UpdateLog: Riwayat versi semantik platform dan catatan pembaruan sistem"
+                    "SystemRelease & UpdateLog: Riwayat versi semantik platform dan catatan pembaruan sistem",
+                    "Tata Kelola Corpu (CorpuRoleAssignment, CompetencyDictionary, JobCompetencyStandard, UnitIKU): Master SKJ Persesjen 5/2023, 7 Rumpun, & IKU Renstra",
+                    "HCDP 2025–2029 (HCDPPeriod, StrategicMandate, HCDPCompetencyNeed, HCDPLearningProgram, HCDPEvaluation, ReentryDisseminationPlan): Perencanaan & evaluasi Form 1–9 tingkat instansi",
+                    "Siklus IDP (IDPPeriod, EmployeeIDP, IDPPlanItem, IDPPerformanceDialog, IDPTriwulanEvaluation): Rencana belajar 20 JP, bukti RPL, dialog atasan, & evaluasi triwulanan L3–L4"
                 ],
                 relationships: "Relasi Kunci Antar Entitas",
                 relationshipsList: [
@@ -760,7 +782,8 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                     "✓ Mendesain template sertifikat resmi dengan stempel dan tanda tangan dinas",
                     "✓ Memoderasi laporan penyalahgunaan ulasan, Q&A, dan keluhan tiket",
                     "✓ Menyiarkan notifikasi in-app sistem ke seluruh pengguna",
-                    "✓ Menjalankan pengujian diagnostik, inspeksi log, dan metrik kesehatan server (v1.1.0)"
+                    "✓ Menjalankan pengujian diagnostik, inspeksi log, dan metrik kesehatan server (v1.2.0)",
+                    "✓ Peran Tata Kelola Corpu: Dewan Pengarah, PPK (Penetapan Form 6), CLO (Pengesahan Form 2 & Form 5–6), Kelompok Keahlian (Telaah 7 Rumpun & RPL), serta Atasan Langsung (Dialog & L3–L4)"
                 ]
             },
 
@@ -783,8 +806,9 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                 ],
                 updates: "Protokol Pembaruan Berkelanjutan",
                 updateList: [
-                    "Alur deployment berbasis Git dengan tag rilis produksi (v1.1.0)",
-                    "Migrasi skema database Django otomatis saat proses inisialisasi kontainer",
+                    "Alur deployment berbasis Git dengan tag rilis produksi (v1.2.0)",
+                    "Migrasi skema Django otomatis & seed idempoten berversi (HCDP, SKJ, 7 Rumpun, Unor Induk, Forum CoP) via deploy-on-production.sh",
+                    "Cron job mingguan otomatis (send_idp_reminders, Senin 08:00 WIB / 01:00 UTC) untuk pengingat IDP, Dialog Atasan, & Triwulanan",
                     "Kemampuan reload zero-downtime dengan dukungan reverse proxy Nginx",
                     "Uji coba integrasi otomatis sebelum pembaruan dinaikkan ke server"
                 ],
@@ -1537,6 +1561,18 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                                                     <strong>Review & Rating</strong>
                                                     <span className="entity-count-tag">{dbStats.total_reviews ?? 0} ulasan</span>
                                                 </div>
+                                                <div className="entity-row">
+                                                    <strong>Tata Kelola Corpu</strong>
+                                                    <span className="entity-count-tag">SKJ 5/2023, 7 Rumpun, IKU</span>
+                                                </div>
+                                                <div className="entity-row">
+                                                    <strong>HCDP 2025–2029</strong>
+                                                    <span className="entity-count-tag">Form 1–9 &amp; Re-entry S2/S3</span>
+                                                </div>
+                                                <div className="entity-row">
+                                                    <strong>Siklus IDP Pegawai</strong>
+                                                    <span className="entity-count-tag">Bagian A–E, RPL, &amp; L3–L4</span>
+                                                </div>
                                             </div>
                                         </div>
 
@@ -1745,6 +1781,16 @@ function SystemDocumentation({ isEmbedded = false, refreshTrigger = 0 }) {
                                             </h5>
                                             <ul className="doc-bullet-list">
                                                 {t.maintenance.supportList.map((s, idx) => <li key={idx}>{s}</li>)}
+                                            </ul>
+                                        </div>
+
+                                        <div className="maint-box">
+                                            <h5 className="maint-col-title text-amber">
+                                                <FaCog className="me-1" />
+                                                {t.maintenance.updates}
+                                            </h5>
+                                            <ul className="doc-bullet-list">
+                                                {t.maintenance.updateList.map((u, idx) => <li key={idx}>{u}</li>)}
                                             </ul>
                                         </div>
                                     </div>

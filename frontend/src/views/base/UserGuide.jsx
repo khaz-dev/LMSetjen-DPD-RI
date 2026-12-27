@@ -208,6 +208,8 @@ function UserGuide() {
         { id: 'getting-started', title: t.sections.gettingStarted.title, icon: 'fa-rocket' },
         { id: 'for-students', title: t.sections.forStudents.title, icon: 'fa-graduation-cap' },
         { id: 'for-instructors', title: t.sections.forInstructors.title, icon: 'fa-chalkboard-teacher' },
+        { id: 'corpu-idp', title: t.sections.corpuIdp?.title || 'ASN Corpu & IDP', icon: 'fa-id-card' },
+        { id: 'corpu-governance', title: t.sections.corpuGovernance?.title || 'Atasan, KK/CLO & HCDP', icon: 'fa-university' },
         { id: 'manta-ai', title: 'Manta AI', icon: 'fa-robot' },
         { id: 'features', title: t.sections.features.title, icon: 'fa-star' },
         { id: 'troubleshooting', title: t.sections.troubleshooting.title, icon: 'fa-tools' },
@@ -714,6 +716,60 @@ function UserGuide() {
                                                     </div>
                                                 ))}
                                             </div>
+                                        </div>
+                                    </section>
+                                )}
+
+                                {/* SECTION: ASN Corpu & Employee IDP */}
+                                {shouldShowSection('corpu-idp') && t.sections.corpuIdp && (
+                                    <section id="corpu-idp" className="guide-card-section">
+                                        <div className="section-header-compact">
+                                            <div className="section-header-left">
+                                                <div className="section-icon-badge" style={{ background: 'linear-gradient(135deg, #2563eb 0%, #0d9488 100%)', color: '#fff' }}>
+                                                    <i className="fas fa-id-card"></i>
+                                                </div>
+                                                <div>
+                                                    <h2 className="section-title-compact mb-0">{t.sections.corpuIdp.title}</h2>
+                                                    <p className="section-desc-compact">{t.sections.corpuIdp.subtitle}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="subcard-compact">
+                                            <ul className="compact-stepper">
+                                                {t.sections.corpuIdp.steps.map((step, idx) => (
+                                                    <li key={idx} className="stepper-item">
+                                                        <span className="step-num">{idx + 1}</span>
+                                                        <span className="step-text">{step}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </section>
+                                )}
+
+                                {/* SECTION: Corpu Governance, Supervisor, KK/CLO, RAP & HCDP */}
+                                {shouldShowSection('corpu-governance') && t.sections.corpuGovernance && (
+                                    <section id="corpu-governance" className="guide-card-section">
+                                        <div className="section-header-compact">
+                                            <div className="section-header-left">
+                                                <div className="section-icon-badge" style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)', color: '#fff' }}>
+                                                    <i className="fas fa-university"></i>
+                                                </div>
+                                                <div>
+                                                    <h2 className="section-title-compact mb-0">{t.sections.corpuGovernance.title}</h2>
+                                                    <p className="section-desc-compact">{t.sections.corpuGovernance.subtitle}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="subcard-compact">
+                                            <ul className="compact-stepper">
+                                                {t.sections.corpuGovernance.steps.map((step, idx) => (
+                                                    <li key={idx} className="stepper-item">
+                                                        <span className="step-num">{idx + 1}</span>
+                                                        <span className="step-text">{step}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
                                         </div>
                                     </section>
                                 )}

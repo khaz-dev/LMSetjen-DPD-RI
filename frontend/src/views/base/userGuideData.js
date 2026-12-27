@@ -1,9 +1,9 @@
 export const userGuideContent = {
     en: {
         pageTitle: "User Guide",
-        pageSubtitle: "Complete operational guide for the LMSetjen DPD RI Digital Learning Platform",
+        pageSubtitle: "Complete operational guide for Setjen DPD RI Corpu (Integrated with LMSetjen DPD RI)",
         lastUpdated: "Last Updated",
-        version: "Version 1.1.0",
+        version: "Version 1.2.0",
         exportPdf: "Export to PDF",
         language: "Language",
 
@@ -13,6 +13,8 @@ export const userGuideContent = {
                 { id: "getting-started", title: "Getting Started", icon: "fa-rocket" },
                 { id: "for-students", title: "For Students", icon: "fa-graduation-cap" },
                 { id: "for-instructors", title: "For Instructors", icon: "fa-chalkboard-teacher" },
+                { id: "corpu-idp", title: "ASN Corpu & Employee IDP", icon: "fa-id-card" },
+                { id: "corpu-governance", title: "Supervisor, KK/CLO, RAP & HCDP", icon: "fa-university" },
                 { id: "manta-ai", title: "Manta AI", icon: "fa-robot" },
                 { id: "features", title: "Platform Features", icon: "fa-star" },
                 { id: "troubleshooting", title: "Troubleshooting", icon: "fa-tools" },
@@ -23,7 +25,7 @@ export const userGuideContent = {
         sections: {
             gettingStarted: {
                 title: "Getting Started",
-                intro: "Welcome to LMSetjen DPD RI v1.1.0! This official guide helps civil servants and instructors navigate our updated learning ecosystem.",
+                intro: "Welcome to Setjen DPD RI Corpu (Integrated with LMSetjen DPD RI)! This official guide helps civil servants, supervisors, expert groups, and administrators navigate the integrated LMS and Corporate University ecosystem.",
 
                 registration: {
                     title: "Account Activation & Onboarding",
@@ -228,6 +230,31 @@ export const userGuideContent = {
                 ]
             },
 
+            corpuIdp: {
+                title: "ASN Corpu & Employee IDP (20 JP/Year)",
+                subtitle: "End-to-end Individual Development Plan workflow from SIMANTAP diagnosis to SKP cascading & RPL evidence",
+                steps: [
+                    "Open 'IDP & Corpu' (/student/idp/) -> 'My IDP' tab. Review Part A (SIMANTAP profile, Job Competency Standard/SKJ, and assigned Rumpun) and complete Part B (1.1–5.3 diagnosis).",
+                    "In Part C (Learning Plan), compose at least 20 JP per year following the 10-20-70 model (Formal, Social/CoP, Experiential). You can use Rumpun Ready-to-Use Examples or HCDP 38-program recommendations.",
+                    "Submit your IDP to your Direct Supervisor via Step 4 (Performance Dialog). If returned for revision, review the requester identity (Supervisor / Expert Group / CLO) and resubmit.",
+                    "Once approved by CLO, click 'Tandai Aktif di SKP' (Part D) to copy your RHK & JP targets into e-Kinerja BKN and unlock Part E & RPL uploads.",
+                    "Upload external training certificates (RPL) in Part C for verification by Expert Group/CLO, and submit Quarterly Evaluations (Part E) for Supervisor Kirkpatrick L3–L4 feedback.",
+                    "Past cycles (e.g., 2026 manual archive) remain accessible in Read-Only mode, and uncompleted items can be carried over into the next active year."
+                ]
+            },
+
+            corpuGovernance: {
+                title: "Supervisor, KK/CLO, RAP & HCDP Governance",
+                subtitle: "Operational workflow for Supervisors, Expert Groups (7 Rumpun), CLO, PPK, and Corpu Administrators",
+                steps: [
+                    "Direct Supervisor (/student/idp/?tab=team): Conduct Performance Dialogs, approve or request revisions on subordinate IDPs, inspect verified RPL evidence, and submit Quarterly Kirkpatrick L3–L4 scores.",
+                    "Expert Group & CLO (/student/corpu/ or /admin/corpu-idp-rekap/): Verify every IDP item (Form 2), validate Execution Level & Priority, approve/reject external RPL evidence with preview & templates, and grant final CLO approval.",
+                    "Institutional HCDP (/admin/hcdp/ or /student/corpu/): Manage Form 1 (Mandates) -> Form 2–3 (Competency Gaps) -> Form 4–6 (38 Learning Programs linked to LMS/CoP) -> Form 7–9 (Auto-prefilled Evaluation & Kirkpatrick L1–L4), plus CLO verification & PPK approval.",
+                    "Unit RAP & Re-entry (/admin/hcdp/ Tabs 5–6): Consolidate approved employee IDPs per work unit into official RAP Excel reports and monitor S2/S3 alumni knowledge dissemination.",
+                    "Executive Analytics & Audit Trail (/admin/evaluation/?tab=corpu-analytics): Monitor 20 JP compliance, IKK index, annual vs 5-year HCDP budget absorption, Kirkpatrick L1–L4, send automated reminders, and export official Excel reports."
+                ]
+            },
+
             features: {
                 title: "Platform Features (v1.1.0)",
                 subtitle: "Explore the end-to-end digital learning suite built for Setjen DPD RI",
@@ -393,9 +420,9 @@ export const userGuideContent = {
 
     id: {
         pageTitle: "Panduan Pengguna",
-        pageSubtitle: "Panduan operasional resmi penggunaan Platform Pembelajaran Digital LMSetjen DPD RI",
+        pageSubtitle: "Panduan operasional resmi Setjen DPD RI Corpu (Terintegrasi dengan LMSetjen DPD RI)",
         lastUpdated: "Terakhir Diperbarui",
-        version: "Versi 1.1.0",
+        version: "Versi 1.2.0",
         exportPdf: "Ekspor ke PDF",
         language: "Bahasa",
 
@@ -405,6 +432,8 @@ export const userGuideContent = {
                 { id: "getting-started", title: "Memulai", icon: "fa-rocket" },
                 { id: "for-students", title: "Untuk Peserta", icon: "fa-graduation-cap" },
                 { id: "for-instructors", title: "Untuk Instruktur", icon: "fa-chalkboard-teacher" },
+                { id: "corpu-idp", title: "ASN Corpu & IDP Pegawai", icon: "fa-id-card" },
+                { id: "corpu-governance", title: "Atasan, KK/CLO, RAP & HCDP", icon: "fa-university" },
                 { id: "manta-ai", title: "Manta AI", icon: "fa-robot" },
                 { id: "features", title: "Fitur Platform", icon: "fa-star" },
                 { id: "troubleshooting", title: "Pemecahan Masalah", icon: "fa-tools" },
@@ -415,7 +444,7 @@ export const userGuideContent = {
         sections: {
             gettingStarted: {
                 title: "Memulai",
-                intro: "Selamat datang di LMSetjen DPD RI Versi 1.1.0! Panduan ini dirancang untuk membantu seluruh pegawai dan instruktur memanfaatkan ekosistem pembelajaran digital secara optimal.",
+                intro: "Selamat datang di Setjen DPD RI Corpu (Terintegrasi dengan LMSetjen DPD RI)! Panduan ini membantu pegawai, atasan langsung, kelompok keahlian, instruktur, dan pengelola Corpu memanfaatkan ekosistem pembelajaran dan pengembangan kompetensi secara optimal.",
 
                 registration: {
                     title: "Aktivasi Akun & Onboarding",
@@ -617,6 +646,31 @@ export const userGuideContent = {
                     "Klik avatar untuk membuka jendela percakapan saat sedang menjelajah materi maupun di tengah proses belajar.",
                     "Ketikkan pertanyaan dalam Bahasa Indonesia sehari-hari, atau klik salah satu saran perintah cepat (quick prompts).",
                     "Manta AI akan merespons seketika dengan penjelasan terarah, rujukan materi, dan tips belajar bermanfaat."
+                ]
+            },
+
+            corpuIdp: {
+                title: "ASN Corpu & IDP Pegawai (Minimal 20 JP/Tahun)",
+                subtitle: "Panduan lengkap penyusunan Rencana Pengembangan Diri (IDP) dari diagnosis SIMANTAP hingga Cascading SKP & Bukti RPL",
+                steps: [
+                    "Buka menu 'IDP & Corpu' (/student/idp/) -> tab 'IDP Saya'. Periksa Bagian A (Data SIMANTAP, Standar Kompetensi Jabatan/SKJ, & Rumpun penelaah) lalu lengkapi Bagian B (Diagnosis 1.1–5.3).",
+                    "Pada Bagian C (Rencana Belajar), susun minimal 20 JP/tahun dengan prinsip 10-20-70 (Formal, Sosial/CoP, Eksperiensial). Gunakan Contoh Siap Pakai Rumpun atau rekomendasi 38 Program HCDP agar lebih cepat.",
+                    "Ajukan draf ke Atasan Langsung melalui Langkah 4 (Dialog Kinerja). Jika dikembalikan untuk revisi, baca catatan identitas penelaah (Atasan / Kelompok Keahlian / CLO), perbaiki butir, lalu ajukan ulang.",
+                    "Setelah disahkan CLO, buka Bagian D dan klik 'Tandai Aktif di SKP' untuk menyalin ringkasan RHK ke e-Kinerja BKN sekaligus membuka fitur Bagian E dan unggah bukti RPL.",
+                    "Unggah sertifikat/bukti eksternal (RPL) di Bagian C untuk disahkan Kelompok Keahlian/CLO, dan laporkan Evaluasi Triwulanan (Bagian E) untuk dinilai Atasan pada level Kirkpatrick L3–L4.",
+                    "Siklus tahun sebelumnya (misalnya Arsip Manual 2026) tetap dapat dilihat dalam mode Read-Only, dan rencana yang belum tuntas dapat dibawa (Carry-Over) ke tahun aktif berikutnya."
+                ]
+            },
+
+            corpuGovernance: {
+                title: "Tata Kelola Atasan, KK/CLO, RAP & HCDP",
+                subtitle: "Panduan peran Atasan Langsung, Kelompok Keahlian (7 Rumpun), CLO, PPK, dan Admin Pengelola Corpu",
+                steps: [
+                    "Atasan Langsung (/student/idp/?tab=team): Catat hasil Dialog Kinerja Bawahan, setujui atau minta revisi IDP, pantau Realisasi Sah & pratinjau bukti bawahan, serta isi Penilaian Kirkpatrick L3–L4 tiap triwulan.",
+                    "Kelompok Keahlian & CLO (/student/corpu/ atau /admin/corpu-idp-rekap/): Verifikasi seluruh butir rencana belajar (Formulir 2), validasi Level Pelaksanaan & Prioritas, sahkan/tolak bukti RPL melalui dialog pratinjau, lalu lakukan pengesahan akhir CLO.",
+                    "HCDP Tingkat Instansi (/admin/hcdp/ atau /student/corpu/): Kelola secara berurutan Form 1 (Mandat Strategis) -> Form 2–3 (Gap Kompetensi) -> Form 4–6 (38 Program & Tautan Kursus LMS/Forum CoP) -> Form 7–9 (Evaluasi Otomatis dari Form 4–6 & Kirkpatrick L1–L4), lalu Verifikasi CLO & Penetapan PPK.",
+                    "RAP Unit Kerja & Re-entry S2/S3 (/admin/hcdp/ Tab 5–6): Konsolidasikan butir IDP yang disahkan per unit kerja menjadi dokumen RAP resmi (.xlsx) serta pantau diseminasi alumni tugas belajar S2/S3.",
+                    "Analitik Eksekutif & Audit Trail (/admin/evaluation/?tab=corpu-analytics): Pantau kepatuhan ≥20 JP, skor IKK, serapan anggaran tahunan vs 5 tahun, Kirkpatrick L1–L4, kirim pengingat otomatis, dan ekspor laporan resmi Excel."
                 ]
             },
 

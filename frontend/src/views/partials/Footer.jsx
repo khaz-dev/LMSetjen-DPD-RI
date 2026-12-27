@@ -13,7 +13,7 @@ function Footer() {
   // Content configuration
   const content = {
     brand: {
-      name: "LMSetjen DPD RI",
+      name: "Setjen DPD RI Corpu · LMSetjen DPD RI",
       copyright: `©${currentYear} Biro OKK Setjen DPD RI`,
       version: `v${version || APP_VERSION}`
     },
@@ -37,7 +37,7 @@ function Footer() {
         <div className="footer-content-row">
           {/* Brand & Identity Section */}
           <div className="footer-brand-section">
-            <Link to="/" className="footer-brand-link" title="Beranda LMSetjen DPD RI">
+            <Link to="/" className="footer-brand-link" title="Beranda Setjen DPD RI Corpu (LMSetjen DPD RI)">
               <span className="footer-brand-name">{content.brand.name}</span>
             </Link>
             <span className="footer-brand-divider" aria-hidden="true">·</span>
