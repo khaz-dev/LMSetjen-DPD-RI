@@ -28,6 +28,16 @@ from django.utils import timezone
 from django.core.cache import cache
 from django.db.models import Q
 from rest_framework.views import APIView
+
+
+def _resolve_honorific(jenis_kelamin: Optional[str] = None) -> str:
+    """Mengembalikan sapaan resmi ('Bapak', 'Ibu', atau 'Bapak/Ibu') berdasarkan jenis kelamin."""
+    jk_norm = (jenis_kelamin or "").strip().lower()
+    if jk_norm.startswith("l") or "laki" in jk_norm or "pria" in jk_norm or "male" in jk_norm:
+        return "Bapak"
+    if jk_norm.startswith("p") or "perempuan" in jk_norm or "wanita" in jk_norm or "female" in jk_norm:
+        return "Ibu"
+    return "Bapak/Ibu"
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework import status
@@ -1509,13 +1519,7 @@ class AIAssistantChatAPIView(APIView):
         except Exception:
             pass
 
-        jk_norm = (jenis_kelamin or "").strip().lower()
-        if jk_norm.startswith("l") or "laki" in jk_norm or "pria" in jk_norm or "male" in jk_norm:
-            honorific = "Bapak"
-        elif jk_norm.startswith("p") or "perempuan" in jk_norm or "wanita" in jk_norm or "female" in jk_norm:
-            honorific = "Ibu"
-        else:
-            honorific = "Bapak/Ibu"
+        honorific = _resolve_honorific(jenis_kelamin)
 
         corpu_idp_ctx = None
         try:
@@ -1903,12 +1907,13 @@ class AIAssistantChatAPIView(APIView):
             }
 
         # 2. Kursus Kelolaan Instruktur
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         if role == "instructor":
             t_count = user_ctx.get("teacher_courses_count", 0)
             recent = user_ctx.get("teacher_recent_courses", [])
             t_students = user_ctx.get("teacher_students_count", 0)
             if t_count > 0:
-                reply = f"📚 **Daftar Kursus Kelolaan Anda, Instruktur Bapak/Ibu {name}:**\n\n"
+                reply = f"📚 **Daftar Kursus Kelolaan Anda, Instruktur {honorific} {name}:**\n\n"
                 reply += f"Anda mengelola **{t_count} pelatihan** dengan total **{t_students} peserta terdaftar**:\n\n"
                 for i, c in enumerate(recent, 1):
                     st = c.get("status", "Draft")
@@ -1917,7 +1922,7 @@ class AIAssistantChatAPIView(APIView):
                 reply += "\nSilakan klik tombol di bawah untuk mengelola silabus, menambahkan materi, atau membuat kursus baru!"
             else:
                 reply = (
-                    f"Instruktur Bapak/Ibu **{name}**, Anda saat ini belum memiliki kursus yang dibuat.\n\n"
+                    f"Instruktur {honorific} **{name}**, Anda saat ini belum memiliki kursus yang dibuat.\n\n"
                     "Klik tombol **➕ Buat Kursus Baru** di bawah untuk mulai menyusun silabus pelatihan kompetensi ASN!"
                 )
             actions = [
@@ -1943,7 +1948,7 @@ class AIAssistantChatAPIView(APIView):
         courses = user_ctx["active_courses"]
 
         if enrolled_count > 0:
-            reply = f"📚 **Progres Belajar Anda, Bapak/Ibu {name}:**\n\n"
+            reply = f"📚 **Progres Belajar Anda, {honorific} {name}:**\n\n"
             reply += f"Saat ini Anda terdaftar pada **{enrolled_count} pelatihan** di LMS Setjen DPD RI:\n\n"
             for i, c in enumerate(courses, 1):
                 status_str = "✅ *Selesai 100%*" if c["is_completed"] else f"⏳ *Progres: {c['progress']}%*"
@@ -1987,7 +1992,7 @@ class AIAssistantChatAPIView(APIView):
             return {
                 "status": "success",
                 "reply": (
-                    f"Bapak/Ibu **{name}**, Anda saat ini belum terdaftar di kursus manapun.\n\n"
+                    f"{honorific} **{name}**, Anda saat ini belum terdaftar di kursus manapun.\n\n"
                     "Silakan buka katalog kursus untuk memilih dan mendaftar pelatihan kompetensi resmi Setjen DPD RI yang Anda minati!"
                 ),
                 "source": "user_context_courses",
@@ -2024,13 +2029,14 @@ class AIAssistantChatAPIView(APIView):
             }
 
         name = user_ctx["name"]
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         role = user_ctx.get("role", "student")
 
         # 1. Konteks Sertifikat untuk Administrator
         if role == "admin":
             reply = (
                 f"📜 **Tata Kelola & Verifikasi Sertifikat Digital (Administrator):**\n\n"
-                f"Bapak/Ibu **{name}**, selaku Administrator Anda memiliki kewenangan:\n"
+                f"{honorific} **{name}**, selaku Administrator Anda memiliki kewenangan:\n"
                 "1. **Template Sertifikat Global:** Mengonfigurasi layout baku PPTX/PDF, logo instansi Setjen DPD RI, format penomoran SK, serta tanda tangan elektronik pejabat berwenang.\n"
                 "2. **Verifikasi QR-Code Publik:** Setiap sertifikat kelulusan dilengkapi tautan kode hash unik yang dapat dipindai oleh publik atau BKN/LAN RI untuk memvalidasi keaslian dokumen.\n"
                 "3. **Integritas Penerbitan:** Memantau riwayat audit log penerbitan dan kelulusan seluruh aparatur di lingkungan Setjen DPD RI."
@@ -2057,7 +2063,7 @@ class AIAssistantChatAPIView(APIView):
         if role == "instructor":
             reply = (
                 f"📜 **Pengaturan Sertifikat Kelulusan Kursus (Instruktur):**\n\n"
-                f"Instruktur Bapak/Ibu **{name}**, Anda dapat mengatur kriteria penerbitan sertifikat untuk kursus kelolaan Anda:\n"
+                f"Instruktur {honorific} **{name}**, Anda dapat mengatur kriteria penerbitan sertifikat untuk kursus kelolaan Anda:\n"
                 "1. **Standar Kelulusan Evaluasi:** Tentukan batas nilai kelulusan (*passing grade*) kuis akhir (umumnya 70% – 80%).\n"
                 "2. **Penyelesaian 100% Modul:** Sertifikat resmi hanya otomatis terbit jika peserta telah menuntaskan seluruh materi video dan modul SCORM.\n"
                 "3. **Template Kursus:** Anda dapat menyesuaikan nama kompetensi dan spesifikasi pelatihan melalui pengaturan sertifikat kursus."
@@ -2084,7 +2090,7 @@ class AIAssistantChatAPIView(APIView):
 
         if cert_count > 0:
             reply = (
-                f"📜 **Sertifikat Anda, Bapak/Ibu {name}:**\n\n"
+                f"📜 **Sertifikat Anda, {honorific} {name}:**\n\n"
                 f"Selamat! Anda telah berhasil meraih **{cert_count} sertifikat kelulusan resmi** ber-QR Code di LMS Setjen DPD RI.\n\n"
                 "Setiap sertifikat telah dilengkapi tanda tangan elektronik resmi dan kode verifikasi keabsahan. "
                 "Anda dapat langsung melihat daftar dan mengunduh berkas PDF sertifikat Anda melalui tombol di bawah:"
@@ -2095,7 +2101,7 @@ class AIAssistantChatAPIView(APIView):
             ]
         else:
             reply = (
-                f"Bapak/Ibu **{name}**, saat ini Anda belum memiliki sertifikat yang diterbitkan.\n\n"
+                f"{honorific} **{name}**, saat ini Anda belum memiliki sertifikat yang diterbitkan.\n\n"
                 "**Syarat Memperoleh Sertifikat Resmi:**\n"
                 "1. Tuntaskan seluruh materi modul/video hingga 100%.\n"
                 "2. Kerjakan kuis evaluasi akhir hingga mencapai batas nilai kelulusan (*passing grade*).\n\n"
@@ -2146,8 +2152,9 @@ class AIAssistantChatAPIView(APIView):
         }
         available_roles_text = "\n".join([f"• {role_labels_map.get(r, r)}" for r in available_roles])
 
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         reply = (
-            f"🎭 **Informasi Peran Akun Anda, Bapak/Ibu {name}:**\n\n"
+            f"🎭 **Informasi Peran Akun Anda, {honorific} {name}:**\n\n"
             f"• **Peran Aktif Saat Ini:** **{role_display}** (`{role}`)\n"
             f"• **Daftar Peran yang Anda Miliki:**\n{available_roles_text}\n\n"
             "💡 **Cara Berganti Peran (*Switch Role*):**\n"
@@ -2181,12 +2188,13 @@ class AIAssistantChatAPIView(APIView):
     def _handle_instructor_workflow(self, raw_message: str, norm_query: str, user_ctx: Dict[str, Any]) -> Dict[str, Any]:
         """Menangani pertanyaan teknis alur kerja instruktur: SCORM 1.2, pembuatan kursus, silabus, dan siswa."""
         name = user_ctx["name"]
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         t_count = user_ctx.get("teacher_courses_count", 0)
 
         # Cek jika pertanyaan spesifik mengenai format/spesifikasi SCORM 1.2
         if re.search(r"\b(scorm|imsmanifest|zip|cmi)\b", norm_query):
             reply = (
-                f"📦 **Panduan Lengkap Modul SCORM 1.2 untuk Instruktur (Bapak/Ibu {name}):**\n\n"
+                f"📦 **Panduan Lengkap Modul SCORM 1.2 untuk Instruktur ({honorific} {name}):**\n\n"
                 "LMS Setjen DPD RI mendukung modul e-learning berstandar internasional **SCORM 1.2**:\n"
                 "1. **Struktur Berkas (.zip):** File `imsmanifest.xml` **wajib** berada di root/tingkat teratas paket ZIP (bukan di dalam subfolder ekstra).\n"
                 "2. **Titik Masuk (*Entry Point*):** Berkas HTML utama (misalnya `index.html`) harus terdaftar secara valid di dalam manifest.\n"
@@ -2199,7 +2207,7 @@ class AIAssistantChatAPIView(APIView):
             ]
         elif re.search(r"\b(siswa|peserta|tanya\s*jawab|diskusi|evaluasi|nilai|rekap)\b", norm_query):
             reply = (
-                f"👥 **Panduan Manajemen Peserta & Evaluasi Pembelajaran (Bapak/Ibu {name}):**\n\n"
+                f"👥 **Panduan Manajemen Peserta & Evaluasi Pembelajaran ({honorific} {name}):**\n\n"
                 "Sebagai Instruktur, Anda dapat memantau dan berinteraksi langsung dengan peserta:\n"
                 "1. **Daftar Peserta Terdaftar:** Pantau siapa saja aparatur yang telah mendaftar di kelas Anda melalui menu **Peserta** (`/instructor/students/`).\n"
                 "2. **Tanya Jawab (Q&A):** Berikan respons atas pertanyaan atau diskusi materi dari peserta melalui menu **Tanya Jawab** (`/instructor/questions/`).\n"
@@ -2212,7 +2220,7 @@ class AIAssistantChatAPIView(APIView):
             ]
         else:
             reply = (
-                f"🎓 **Panduan Pembuatan & Publikasi Kursus Baru (Bapak/Ibu {name}):**\n\n"
+                f"🎓 **Panduan Pembuatan & Publikasi Kursus Baru ({honorific} {name}):**\n\n"
                 "Berikut 4 langkah mudah meluncurkan pelatihan di LMS Setjen DPD RI:\n"
                 "1. **Inisiasi Kursus:** Buka menu **Buat Kursus Baru** (`/instructor/create-course/`), isi Judul, Deskripsi Silabus, Kategori, dan upload thumbnail poster.\n"
                 "2. **Susun Bab & Materi:** Tambahkan Bab materi. Setiap bab dapat berisi video MP4/YouTube interaktif, modul SCORM 1.2, teks, dan dokumen pendukung.\n"
@@ -2349,8 +2357,9 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📚 Buka Kursus Kelolaan", "url": "/instructor/courses/", "type": "route"}
             ]
         elif nudge["nudge_type"] == "in_progress":
+            honorific = _resolve_honorific(user_ctx.get("jenis_kelamin"))
             reply = (
-                f"⏰ **Pengingat Belajar Pribadi untuk Bapak/Ibu {name}:**\n\n"
+                f"⏰ **Pengingat Belajar Pribadi untuk {honorific} {name}:**\n\n"
                 f"Anda sedang aktif mempelajari kursus:\n"
                 f"📌 **{nudge['course_title']}**\n\n"
                 f"• **Capaian Progres:** {nudge['progress']}%\n"
@@ -2362,8 +2371,9 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📚 Semua Kursus Saya", "url": "/student/courses/", "type": "route"}
             ]
         elif nudge["nudge_type"] == "not_started":
+            honorific = _resolve_honorific(user_ctx.get("jenis_kelamin"))
             reply = (
-                f"⏰ **Pengingat Belajar Pribadi untuk Bapak/Ibu {name}:**\n\n"
+                f"⏰ **Pengingat Belajar Pribadi untuk {honorific} {name}:**\n\n"
                 f"Anda telah terdaftar pada kursus:\n"
                 f"📌 **{nudge['course_title']}**\n\n"
                 f"Namun Anda belum memulai bab pembelajaran pertama (Progres: 0%). "
@@ -2374,8 +2384,9 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "📚 Kursus Saya", "url": "/student/courses/", "type": "route"}
             ]
         elif nudge["nudge_type"] == "all_completed":
+            honorific = _resolve_honorific(user_ctx.get("jenis_kelamin"))
             reply = (
-                f"🎉 **Status Belajar Bapak/Ibu {name}:**\n\n"
+                f"🎉 **Status Belajar {honorific} {name}:**\n\n"
                 "Luar biasa! Seluruh pelatihan yang Anda ambil telah diselesaikan hingga **100%**.\n\n"
                 "Anda dapat mengunduh seluruh sertifikat resmi kelulusan ber-QR Code di menu **Sertifikat Saya**, "
                 "atau memilih pelatihan kompetensi baru di katalog kursus kami."
@@ -2385,8 +2396,9 @@ class AIAssistantChatAPIView(APIView):
                 {"label": "🔍 Cari Pelatihan Baru", "url": "/search/", "type": "route"}
             ]
         else:
+            honorific = _resolve_honorific(user_ctx.get("jenis_kelamin"))
             reply = (
-                f"Bapak/Ibu **{name}**, saat ini Anda belum memiliki kursus yang sedang berjalan.\n\n"
+                f"{honorific} **{name}**, saat ini Anda belum memiliki kursus yang sedang berjalan.\n\n"
                 "Silakan buka katalog kursus untuk memilih pelatihan kompetensi resmi Setjen DPD RI yang Anda minati!"
             )
             actions = [
@@ -3890,8 +3902,9 @@ class AIAssistantChatAPIView(APIView):
         notes_count = notes_qs.count()
 
         if notes_count == 0:
+            honorific = user_ctx.get("honorific", "Bapak/Ibu")
             reply = (
-                f"Halo Bapak/Ibu **{user_ctx.get('name', 'Pegawai')}**,\n\n"
+                f"Halo {honorific} **{user_ctx.get('name', 'Pegawai')}**,\n\n"
                 "Anda saat ini belum memiliki catatan pembelajaran yang tersimpan.\n\n"
                 "💡 **Cara membuat dan menyimpan catatan di LMS Setjen DPD RI:**\n"
                 "1. **Melalui Manta AI:** Minta rangkuman materi (misal: *'Rangkumkan materi Design Thinking'*), lalu klik tombol **📝 Simpan ke Catatan Belajar**.\n"
@@ -4258,8 +4271,9 @@ class AIAssistantChatAPIView(APIView):
         unit_info = f" ({user_ctx.get('organization_unit')})" if user_ctx.get('organization_unit') else ""
         position_info = f" selaku **{user_ctx.get('position')}**" if user_ctx.get('position') else ""
 
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         reply = f"🎯 **Laporan Pemenuhan 20 JP ASN & AI Study Coach (Tahun {current_year})**\n\n"
-        reply += f"Yth. Bapak/Ibu **{name}**{position_info}{unit_info},\n\n"
+        reply += f"Yth. {honorific} **{name}**{position_info}{unit_info},\n\n"
 
         if status_code == "COMPLETED":
             reply += (
@@ -4384,8 +4398,9 @@ class AIAssistantChatAPIView(APIView):
         unlocked_count = gamification["unlocked_count"]
 
         # Pesan Manta yang memotivasi dan personal
+        honorific = user_ctx.get("honorific", "Bapak/Ibu")
         reply_lines = [
-            f"Selamat datang di Galeri Prestasi Belajar, Bapak/Ibu **{name}**! 🎖️\n",
+            f"Selamat datang di Galeri Prestasi Belajar, {honorific} **{name}**! 🎖️\n",
             f"Saat ini Anda berada di **Level {level}: {level_name}** dengan akumulasi **{points:,} XP**.",
         ]
         if level < 6:
@@ -5405,6 +5420,11 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
         }
 
     display_name = user.full_name or user.first_name or user.username or "Rekan ASN"
+    try:
+        _prof = getattr(user, "profile", None)
+        honorific = _resolve_honorific(getattr(_prof, "jenis_kelamin", None) if _prof else None)
+    except Exception:
+        honorific = "Bapak/Ibu"
 
     # Tentukan peran aktif pengguna
     role = (current_role or "").lower().strip()
@@ -5460,6 +5480,11 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
             }
 
     # 2. Nudge untuk Instruktur
+    try:
+        _prof = getattr(user, "profile", None)
+        honorific = _resolve_honorific(getattr(_prof, "jenis_kelamin", None) if _prof else None)
+    except Exception:
+        honorific = "Bapak/Ibu"
     if role == 'instructor':
         teacher = api_models.Teacher.objects.filter(user=user).first()
         t_courses = api_models.Course.objects.filter(
@@ -5559,7 +5584,7 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
                 "nudge_type": "at_risk_support",
                 "risk_level": at_risk.risk_level,
                 "risk_score": round(float(at_risk.risk_score), 1),
-                "bubble_text": f"Halo Bapak/Ibu {display_name} 💡 Yuk lanjutkan '{course_short}' ({pct}%) agar target belajar tetap terjaga!",
+                "bubble_text": f"Halo {honorific} {display_name} 💡 Yuk lanjutkan '{course_short}' ({pct}%) agar target belajar tetap terjaga!",
                 "title": "Dukungan Belajar Proaktif (Manta Care)",
                 "message": f"Pelatihan '{course.title}' saat ini berada di {pct}% dengan prioritas pendampingan {at_risk.risk_level}. Mari tuntaskan modul berikutnya bersama Manta!",
                 "course_title": course.title,
@@ -5577,9 +5602,9 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
         return {
             "has_nudge": True,
             "nudge_type": "no_courses",
-            "bubble_text": f"Halo Bapak/Ibu {display_name} 👋 Belum ada kursus aktif. Mari jelajahi katalog pelatihan!",
+            "bubble_text": f"Halo {honorific} {display_name} 👋 Belum ada kursus aktif. Mari jelajahi katalog pelatihan!",
             "title": "Mulai Perjalanan Belajar Anda",
-            "message": f"Bapak/Ibu {display_name}, Anda saat ini belum terdaftar pada pelatihan manapun. Jelajahi katalog kursus untuk memilih pelatihan resmi Setjen DPD RI.",
+            "message": f"{honorific} {display_name}, Anda saat ini belum terdaftar pada pelatihan manapun. Jelajahi katalog kursus untuk memilih pelatihan resmi Setjen DPD RI.",
             "action_label": "🔍 Jelajahi Katalog Kursus",
             "action_url": "/search/",
             "progress": 0,
@@ -5615,7 +5640,7 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
 
         remaining_str = f"Tersisa {remaining} materi lagi" if remaining > 0 else "Sedikit lagi"
         course_short = course.title[:24] + "..." if len(course.title) > 24 else course.title
-        bubble_text = f"Halo Bapak/Ibu {display_name} 👋 Kursus '{course_short}' sudah {pct}%. {remaining_str} untuk sertifikat!"
+        bubble_text = f"Halo {honorific} {display_name} 👋 Kursus '{course_short}' sudah {pct}%. {remaining_str} untuk sertifikat!"
 
         return {
             "has_nudge": True,
@@ -5637,7 +5662,7 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
         course = enr.course
         total_lessons = api_models.VariantItem.objects.filter(variant__course=course).count()
         course_short = course.title[:24] + "..." if len(course.title) > 24 else course.title
-        bubble_text = f"Halo Bapak/Ibu {display_name} 👋 Anda terdaftar di '{course_short}'. Siap mulai materi pertama?"
+        bubble_text = f"Halo {honorific} {display_name} 👋 Anda terdaftar di '{course_short}'. Siap mulai materi pertama?"
 
         return {
             "has_nudge": True,
@@ -5657,7 +5682,7 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
     if all_completed:
         cert_count = api_models.Certificate.objects.filter(user=user).count()
         cert_info = f" ({cert_count} sertifikat diperoleh)" if cert_count > 0 else ""
-        bubble_text = f"Luar biasa, Bapak/Ibu {display_name}! 🎉 Seluruh kursus Anda telah selesai 100%{cert_info}."
+        bubble_text = f"Luar biasa, {honorific} {display_name}! 🎉 Seluruh kursus Anda telah selesai 100%{cert_info}."
 
         return {
             "has_nudge": True,
@@ -5677,7 +5702,7 @@ def get_user_learning_nudge(user: Any, current_role: str = None, pathname: str =
     return {
         "has_nudge": False,
         "nudge_type": "default",
-        "bubble_text": f"Halo Bapak/Ibu {display_name}! 👋 Ada topik pelatihan yang ingin dipelajari hari ini?",
+        "bubble_text": f"Halo {honorific} {display_name}! 👋 Ada topik pelatihan yang ingin dipelajari hari ini?",
         "title": "Asisten Pembelajaran LMS Setjen DPD RI",
         "action_label": "🔍 Jelajahi Katalog",
         "action_url": "/search/",
