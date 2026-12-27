@@ -4481,12 +4481,18 @@ class Question_AnswerSerializer(serializers.ModelSerializer):
         return None
     
     def get_messages(self, obj):
-        """Get all replies/messages for this question"""
+        """Get all replies/messages for this question (or only first message when include_messages=0)"""
         prefetched = getattr(obj, '_prefetched_objects_cache', {})
         if 'reply_messages' in prefetched:
             messages = sorted(obj.reply_messages.all(), key=lambda m: m.date)
         else:
-            messages = obj.reply_messages.all().order_by('date')
+            messages = list(obj.reply_messages.all().order_by('date'))
+        request = self.context.get('request')
+        only_first = self.context.get('only_first_message') or (
+            request and request.query_params.get('include_messages') == '0'
+        )
+        if only_first:
+            messages = messages[:1]
         serializer = Question_Answer_MessageSerializer(messages, many=True, context=self.context)
         return serializer.data
     
@@ -5745,6 +5751,11 @@ class ForumTopicSerializer(serializers.ModelSerializer):
         ]
 
     def get_replies(self, obj):
+        if self.context.get('omit_replies'):
+            return []
+        request = self.context.get('request')
+        if request and request.query_params.get('include_replies') == '0':
+            return []
         # Return serialized replies ordered by created_at
         replies = obj.replies.all().order_by('created_at')
         return ForumTopicMessageSerializer(replies, many=True, context=self.context).data

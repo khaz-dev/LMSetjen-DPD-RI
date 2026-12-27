@@ -2,6 +2,7 @@ import os
 from django.db.models import Q, Count, F
 from django.utils import timezone
 from rest_framework import generics, status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -47,6 +48,16 @@ def is_admin_or_staff(user):
     )
 
 
+class ForumPagination(PageNumberPagination):
+    """
+    Standard numbered pagination for Forum Pembelajaran and Course Discussions.
+    Defaults to 10 items per page and allows client override via ?page_size= (max 50).
+    """
+    page_size = 10
+    page_size_query_param = 'page_size'
+    max_page_size = 50
+
+
 class ForumCategoryListAPIView(generics.ListAPIView):
     """
     List active Forum Categories (Rumpun Jabatan / Kompetensi).
@@ -70,21 +81,29 @@ class ForumCategoryListAPIView(generics.ListAPIView):
 class ForumTopicListCreateAPIView(generics.ListCreateAPIView):
     """
     List forum topics or create a new topic.
-    Supports filtering by category, search query, status, and sorting.
+    Supports filtering by category, search query, status, scope, and sorting.
     """
     serializer_class = api_serializer.ForumTopicSerializer
     authentication_classes = [JWTAuthentication]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = ForumPagination
 
     def get_permissions(self):
         if self.request.method == 'GET':
             return [AllowAny()]
         return [IsAuthenticated()]
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['omit_replies'] = self.request.query_params.get('include_replies') == '0'
+        return context
+
     def get_queryset(self):
+        omit_replies = self.request.query_params.get('include_replies') == '0'
+        prefetch_fields = ['likes', 'bookmarks'] if omit_replies else ['likes', 'bookmarks', 'replies', 'replies__likes']
         queryset = (
             api_models.ForumTopic.objects.select_related('category', 'user', 'user__profile')
-            .prefetch_related('likes', 'bookmarks', 'replies', 'replies__likes')
+            .prefetch_related(*prefetch_fields)
             .annotate(
                 annotated_replies_count=Count('replies', distinct=True),
                 annotated_likes_count=Count('likes', distinct=True),
@@ -95,6 +114,16 @@ class ForumTopicListCreateAPIView(generics.ListCreateAPIView):
         # Enforce Visibility: Topics marked 'internal_setjen' can only be seen by Setjen DPD RI employees
         if not is_internal_setjen_user(self.request.user):
             queryset = queryset.filter(visibility='public')
+
+        # Optional scope='mine' for "Diskusi Saya" tab (composable with status/search/sort filters)
+        scope = self.request.query_params.get('scope')
+        if scope == 'mine':
+            if self.request.user and self.request.user.is_authenticated:
+                queryset = queryset.filter(
+                    Q(user=self.request.user) | Q(replies__user=self.request.user)
+                ).distinct()
+            else:
+                return api_models.ForumTopic.objects.none()
 
         # Filter by Category (slug or ID)
         category_param = self.request.query_params.get('category')
@@ -243,10 +272,17 @@ class ForumTopicDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
             return [AllowAny()]
         return [IsAuthenticated()]
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['omit_replies'] = self.request.query_params.get('include_replies') == '0'
+        return context
+
     def get_queryset(self):
+        omit_replies = self.request.query_params.get('include_replies') == '0'
+        prefetch_fields = ['likes'] if omit_replies else ['replies', 'likes']
         return api_models.ForumTopic.objects.select_related(
             'category', 'user', 'user__profile'
-        ).prefetch_related('replies', 'likes')
+        ).prefetch_related(*prefetch_fields)
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -310,6 +346,34 @@ class ForumTopicDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
             return Response({'error': 'Hanya pembuat topik atau Administrator yang dapat menghapus topik ini'}, status=status.HTTP_403_FORBIDDEN)
         instance.delete()
         return Response({'message': 'Topik diskusi berhasil dihapus'}, status=status.HTTP_200_OK)
+
+
+class ForumTopicReplyListAPIView(generics.ListAPIView):
+    """
+    Server-side paginated list of replies for a specific forum topic.
+    Ordered chronologically by created_at.
+    """
+    serializer_class = api_serializer.ForumTopicMessageSerializer
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [AllowAny]
+    pagination_class = ForumPagination
+
+    def get_queryset(self):
+        topic_id = self.kwargs.get('topic_id')
+        try:
+            topic = api_models.ForumTopic.objects.get(topic_id=topic_id)
+        except api_models.ForumTopic.DoesNotExist:
+            return api_models.ForumTopicMessage.objects.none()
+
+        if topic.visibility == 'internal_setjen' and not is_internal_setjen_user(self.request.user):
+            return api_models.ForumTopicMessage.objects.none()
+
+        return (
+            api_models.ForumTopicMessage.objects.filter(topic=topic)
+            .select_related('user', 'user__profile')
+            .prefetch_related('likes')
+            .order_by('created_at')
+        )
 
 
 class ForumTopicReplyCreateAPIView(generics.CreateAPIView):
@@ -620,11 +684,18 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
     - course_id: specific course ShortUUID or PK
     - search: search keyword
     - filter: all | solved | unanswered | my_questions | my_participated
+    - scope: mine (composable with status/search/sort filters)
     - sort: newest | popular | oldest
     """
     serializer_class = api_serializer.Question_AnswerSerializer
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
+    pagination_class = ForumPagination
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['only_first_message'] = self.request.query_params.get('include_messages') == '0'
+        return context
 
     def get_queryset(self):
         user = self.request.user
@@ -650,6 +721,13 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
                 queryset = queryset.filter(course_id=course_param)
             else:
                 queryset = queryset.filter(course__course_id=course_param)
+
+        # Optional scope='mine' for "Diskusi Saya" tab (composable with status/search/sort filters)
+        scope = self.request.query_params.get('scope')
+        if scope == 'mine':
+            queryset = queryset.filter(
+                Q(user=user) | Q(reply_messages__user=user)
+            ).distinct()
 
         # Search Query
         search = self.request.query_params.get('search', '').strip()
@@ -689,6 +767,97 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
             queryset = queryset.order_by('-is_pinned', '-date')
 
         return queryset
+
+
+class CourseDiscussionReplyListAPIView(generics.ListAPIView):
+    """
+    Server-side paginated list of replies for a Course Discussion (Question_Answer),
+    excluding the first/original question message.
+    """
+    serializer_class = api_serializer.Question_Answer_MessageSerializer
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    pagination_class = ForumPagination
+
+    def get_queryset(self):
+        qa_id = self.kwargs.get('qa_id')
+        user = self.request.user
+        try:
+            qa = api_models.Question_Answer.objects.select_related('course').get(qa_id=qa_id)
+        except api_models.Question_Answer.DoesNotExist:
+            if str(qa_id).isdigit():
+                qa = api_models.Question_Answer.objects.select_related('course').filter(id=qa_id).first()
+            else:
+                qa = None
+        if not qa:
+            return api_models.Question_Answer_Message.objects.none()
+
+        if not is_admin_or_staff(user):
+            is_enrolled = api_models.EnrolledCourse.objects.filter(user=user, course=qa.course).exists()
+            if not is_enrolled:
+                return api_models.Question_Answer_Message.objects.none()
+
+        qs = (
+            api_models.Question_Answer_Message.objects.filter(question=qa)
+            .select_related('user', 'user__profile')
+            .prefetch_related('likes')
+            .order_by('date', 'id')
+        )
+        first_msg = qs.first()
+        if first_msg:
+            qs = qs.exclude(id=first_msg.id)
+        return qs
+
+
+class ForumStatsAPIView(generics.GenericAPIView):
+    """
+    Returns accurate global forum counts for hero stats, tab badges, and "Semua Rumpun" label
+    without being truncated by pagination.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        user = request.user
+
+        learning_qs = api_models.ForumTopic.objects.all()
+        if not is_internal_setjen_user(user):
+            learning_qs = learning_qs.filter(visibility='public')
+
+        learning_topics_count = learning_qs.count()
+        learning_solved_count = learning_qs.filter(is_solved=True).count()
+
+        course_discussions_count = 0
+        course_solved_count = 0
+        my_topics_count = 0
+        my_course_count = 0
+
+        if user and user.is_authenticated:
+            my_topics_count = learning_qs.filter(
+                Q(user=user) | Q(replies__user=user)
+            ).distinct().count()
+
+            course_qs = api_models.Question_Answer.objects.all()
+            if not is_admin_or_staff(user):
+                enrolled_course_ids = api_models.EnrolledCourse.objects.filter(user=user).values_list('course_id', flat=True)
+                if enrolled_course_ids:
+                    course_qs = course_qs.filter(course_id__in=enrolled_course_ids)
+                else:
+                    course_qs = api_models.Question_Answer.objects.none()
+
+            course_discussions_count = course_qs.count()
+            course_solved_count = course_qs.filter(is_solved=True).count()
+            my_course_count = course_qs.filter(
+                Q(user=user) | Q(reply_messages__user=user)
+            ).distinct().count()
+
+        return Response({
+            'learning_topics': learning_topics_count,
+            'course_discussions': course_discussions_count,
+            'solved': learning_solved_count + course_solved_count,
+            'my_topics': my_topics_count,
+            'my_course_discussions': my_course_count,
+        }, status=status.HTTP_200_OK)
 
 
 class ForumLeaderboardAPIView(generics.GenericAPIView):
@@ -970,11 +1139,11 @@ class AdminForumReportsListAPIView(generics.ListAPIView):
     """
     List all reports submitted for Forum Pembelajaran (Topics & Messages).
     Accessible only to Administrators and Staff.
-    Supports status filters, target type filters, and keyword search.
+    Supports server-side pagination, status/type filters, keyword search, and sorting.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = api_serializer.AdminForumReportSerializer
-    pagination_class = None
+    pagination_class = ForumPagination
 
     def list(self, request, *args, **kwargs):
         if not is_admin_or_staff(request.user):
@@ -982,7 +1151,20 @@ class AdminForumReportsListAPIView(generics.ListAPIView):
                 {'error': 'Akses khusus Administrator atau Pengelola Forum.'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        return super().list(request, *args, **kwargs)
+        response = super().list(request, *args, **kwargs)
+        # Attach global report counts for Admin summary cards regardless of active page/filter
+        agg = api_models.ForumReport.objects.aggregate(
+            total=Count('id'),
+            pending=Count('id', filter=Q(status='pending')),
+            reviewed=Count('id', filter=Q(status='reviewed')),
+            resolved=Count('id', filter=Q(status='resolved')),
+            dismissed=Count('id', filter=Q(status='dismissed')),
+            topicsCount=Count('id', filter=Q(message__isnull=True)),
+            messagesCount=Count('id', filter=Q(message__isnull=False)),
+        )
+        if isinstance(response.data, dict):
+            response.data['counts'] = {k: (v or 0) for k, v in agg.items()}
+        return response
 
     def get_queryset(self):
         user = self.request.user
@@ -992,6 +1174,8 @@ class AdminForumReportsListAPIView(generics.ListAPIView):
         status_filter = self.request.query_params.get('status', '').strip()
         target_type = self.request.query_params.get('type', '').strip()
         search_query = self.request.query_params.get('search', '').strip()
+        sort = self.request.query_params.get('sort', 'newest').strip()
+        ordering = 'created_at' if sort == 'oldest' else '-created_at'
 
         queryset = api_models.ForumReport.objects.all().select_related(
             'reporter',
@@ -1003,7 +1187,7 @@ class AdminForumReportsListAPIView(generics.ListAPIView):
             'message',
             'message__user',
             'message__user__profile'
-        ).order_by('-created_at')
+        ).order_by(ordering)
 
         if status_filter and status_filter != 'all':
             queryset = queryset.filter(status=status_filter)
@@ -1200,11 +1384,16 @@ class AdminForumCategoryDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
 class AdminForumTopicListAPIView(generics.ListAPIView):
     """
     List all Forum Topics for Administrator audit and moderation.
-    Supports filtering by category, status (pinned, locked, solved), and keyword search.
+    Supports server-side pagination, category, status (pinned, locked, solved), and keyword search.
     """
     permission_classes = [IsAuthenticated]
     serializer_class = api_serializer.ForumTopicSerializer
-    pagination_class = None
+    pagination_class = ForumPagination
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['omit_replies'] = True
+        return context
 
     def list(self, request, *args, **kwargs):
         if not is_admin_or_staff(request.user):
@@ -1222,7 +1411,7 @@ class AdminForumTopicListAPIView(generics.ListAPIView):
 
         queryset = (
             api_models.ForumTopic.objects.select_related('category', 'user', 'user__profile')
-            .prefetch_related('replies', 'likes', 'bookmarks')
+            .prefetch_related('likes', 'bookmarks')
             .annotate(
                 annotated_replies_count=Count('replies', distinct=True),
                 annotated_likes_count=Count('likes', distinct=True)

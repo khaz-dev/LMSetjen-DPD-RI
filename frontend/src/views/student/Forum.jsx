@@ -42,6 +42,24 @@ const extractList = (data) => {
     return [];
 };
 
+const parsePaginatedResponse = (data) => {
+    if (Array.isArray(data)) {
+        return { results: data, count: data.length, next: null, previous: null };
+    }
+    if (data && Array.isArray(data.results)) {
+        return {
+            results: data.results,
+            count: typeof data.count === "number" ? data.count : data.results.length,
+            next: data.next || null,
+            previous: data.previous || null,
+        };
+    }
+    if (data && Array.isArray(data.data)) {
+        return { results: data.data, count: data.data.length, next: null, previous: null };
+    }
+    return { results: [], count: 0, next: null, previous: null };
+};
+
 // Robust avatar resolver for real user profile images (returns null for initials fallback)
 const getUserAvatarUrl = (profile) => {
     const rawImage = profile?.image;
@@ -288,13 +306,39 @@ function Forum() {
     }, [userData, currentUserProfile]);
 
     // -------------------------------------------------------------------------
-    // State: Tabs & Filters
+    // State: Tabs, Filters & Pagination (Initialized from URL Query Params)
     // -------------------------------------------------------------------------
-    const [activeTab, setActiveTab] = useState("learning-forum"); // 'learning-forum' | 'course-discussions' | 'my-discussions'
-    const [selectedCategory, setSelectedCategory] = useState("all");
-    const [searchQuery, setSearchQuery] = useState("");
-    const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'solved' | 'unanswered' | 'pinned' | 'bookmarked' | 'internal'
-    const [sortBy, setSortBy] = useState("newest"); // 'newest' | 'popular' | 'active'
+    const initialTab = ["learning-forum", "course-discussions", "my-discussions"].includes(searchParams.get("tab"))
+        ? searchParams.get("tab")
+        : "learning-forum";
+    const initialPage = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const rawPageSize = parseInt(searchParams.get("page_size") || "10", 10);
+    const initialPageSize = [10, 20, 50].includes(rawPageSize) ? rawPageSize : 10;
+
+    const [activeTab, setActiveTab] = useState(initialTab); // 'learning-forum' | 'course-discussions' | 'my-discussions'
+    const [selectedCategory, setSelectedCategory] = useState(searchParams.get("category") || "all");
+    const [searchQuery, setSearchQuery] = useState(searchParams.get("search") || "");
+    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchParams.get("search") || "");
+    const [statusFilter, setStatusFilter] = useState(searchParams.get("filter") || "all"); // 'all' | 'solved' | 'unanswered' | 'pinned' | 'bookmarked' | 'internal'
+    const [sortBy, setSortBy] = useState(searchParams.get("sort") || "newest"); // 'newest' | 'popular' | 'active'
+
+    const [pageSize, setPageSize] = useState(initialPageSize);
+    const [topicsPage, setTopicsPage] = useState(initialTab === "learning-forum" ? initialPage : 1);
+    const [topicsTotalCount, setTopicsTotalCount] = useState(0);
+    const [coursePage, setCoursePage] = useState(initialTab === "course-discussions" ? initialPage : 1);
+    const [courseTotalCount, setCourseTotalCount] = useState(0);
+    const [myTopicsPage, setMyTopicsPage] = useState(1);
+    const [myTopicsTotalCount, setMyTopicsTotalCount] = useState(0);
+    const [myCoursePage, setMyCoursePage] = useState(1);
+    const [myCourseTotalCount, setMyCourseTotalCount] = useState(0);
+    const [topicRepliesPage, setTopicRepliesPage] = useState(1);
+    const [topicReplies, setTopicReplies] = useState([]);
+    const [topicRepliesTotalCount, setTopicRepliesTotalCount] = useState(0);
+    const [isLoadingReplies, setIsLoadingReplies] = useState(false);
+    const [courseQARepliesPage, setCourseQARepliesPage] = useState(1);
+    const [courseQAReplies, setCourseQAReplies] = useState([]);
+    const [courseQARepliesTotalCount, setCourseQARepliesTotalCount] = useState(0);
+    const [isLoadingCourseQAReplies, setIsLoadingCourseQAReplies] = useState(false);
 
     // -------------------------------------------------------------------------
     // State: Data Storage
@@ -302,8 +346,17 @@ function Forum() {
     const [categories, setCategories] = useState([]);
     const [topics, setTopics] = useState([]);
     const [courseDiscussions, setCourseDiscussions] = useState([]);
+    const [myTopicsList, setMyTopicsList] = useState([]);
+    const [myCourseList, setMyCourseList] = useState([]);
+    const [globalStats, setGlobalStats] = useState({
+        learning_topics: 0,
+        course_discussions: 0,
+        solved: 0,
+        my_topics: 0,
+        my_course_discussions: 0,
+    });
     const [enrolledCourses, setEnrolledCourses] = useState([]);
-    const [selectedCourseFilter, setSelectedCourseFilter] = useState("all");
+    const [selectedCourseFilter, setSelectedCourseFilter] = useState(searchParams.get("course") || "all");
     const [leaderboard, setLeaderboard] = useState([]);
     const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(true);
 
@@ -454,8 +507,61 @@ function Forum() {
         return () => observer.disconnect();
     }, []);
 
+    const resetListPages = useCallback(() => {
+        setTopicsPage(1);
+        setCoursePage(1);
+        setMyTopicsPage(1);
+        setMyCoursePage(1);
+    }, []);
+
+    const handlePageSizeChange = useCallback((newSize) => {
+        setPageSize(newSize);
+        resetListPages();
+        setTopicRepliesPage(1);
+        setCourseQARepliesPage(1);
+    }, [resetListPages]);
+
     // -------------------------------------------------------------------------
-    // 1. Fetch Categories (Rumpun Jabatan / Kompetensi)
+    // Debounce search query (350ms) & Sync URL Query Params
+    // -------------------------------------------------------------------------
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearchQuery((prev) => {
+                if (prev !== searchQuery) {
+                    resetListPages();
+                }
+                return searchQuery;
+            });
+        }, 350);
+        return () => clearTimeout(timer);
+    }, [searchQuery, resetListPages]);
+
+    const buildListQueryParams = useCallback(() => {
+        const nextParams = {};
+        if (activeTab !== "learning-forum") nextParams.tab = activeTab;
+        const activePage =
+            activeTab === "learning-forum"
+                ? topicsPage
+                : activeTab === "course-discussions"
+                ? coursePage
+                : myTopicsPage;
+        if (activePage > 1) nextParams.page = String(activePage);
+        if (pageSize !== 10) nextParams.page_size = String(pageSize);
+        if (selectedCategory !== "all") nextParams.category = selectedCategory;
+        if (selectedCourseFilter !== "all") nextParams.course = selectedCourseFilter;
+        if (statusFilter !== "all") nextParams.filter = statusFilter;
+        if (sortBy !== "newest") nextParams.sort = sortBy;
+        if (debouncedSearchQuery.trim()) nextParams.search = debouncedSearchQuery.trim();
+        return nextParams;
+    }, [activeTab, topicsPage, coursePage, myTopicsPage, pageSize, selectedCategory, selectedCourseFilter, statusFilter, sortBy, debouncedSearchQuery]);
+
+    useEffect(() => {
+        if (viewingTopic || searchParams.get("topic") || searchParams.get("topic_id")) return;
+        setSearchParams(buildListQueryParams(), { replace: true });
+    }, [buildListQueryParams, viewingTopic, searchParams, setSearchParams]);
+
+    // -------------------------------------------------------------------------
+    // 1. Fetch Categories (Rumpun Jabatan / Kompetensi) & Global Stats
     // -------------------------------------------------------------------------
     const fetchCategories = useCallback(async () => {
         try {
@@ -467,46 +573,211 @@ function Forum() {
         }
     }, []);
 
+    const fetchForumStats = useCallback(async () => {
+        try {
+            const res = await useAxios.get("forum/stats/");
+            if (res.data) {
+                setGlobalStats({
+                    learning_topics: res.data.learning_topics || 0,
+                    course_discussions: res.data.course_discussions || 0,
+                    solved: res.data.solved || 0,
+                    my_topics: res.data.my_topics || 0,
+                    my_course_discussions: res.data.my_course_discussions || 0,
+                });
+            }
+        } catch (err) {
+            console.error("Error fetching forum stats:", err);
+        }
+    }, []);
+
     // -------------------------------------------------------------------------
-    // 2. Fetch Topics for Forum Pembelajaran
+    // 2. Fetch Topics for Forum Pembelajaran (Server-side Paginated)
     // -------------------------------------------------------------------------
     const fetchTopics = useCallback(async () => {
         setIsLoading(true);
         try {
             const params = {
+                page: topicsPage,
+                page_size: pageSize,
+                include_replies: 0,
                 category: selectedCategory !== "all" ? selectedCategory : undefined,
-                search: searchQuery.trim() || undefined,
+                search: debouncedSearchQuery.trim() || undefined,
                 filter: statusFilter !== "all" ? statusFilter : undefined,
                 sort: sortBy,
             };
             const res = await useAxios.get("forum/topics/", { params });
-            setTopics(extractList(res.data));
+            const parsed = parsePaginatedResponse(res.data);
+            setTopics(parsed.results);
+            setTopicsTotalCount(parsed.count);
         } catch (err) {
+            if (err?.response?.status === 404 && topicsPage > 1) {
+                setTopicsPage((p) => Math.max(1, p - 1));
+                return;
+            }
             console.error("Error fetching forum topics:", err);
             setTopics([]);
+            setTopicsTotalCount(0);
         } finally {
             setIsLoading(false);
         }
-    }, [selectedCategory, searchQuery, statusFilter, sortBy]);
+    }, [topicsPage, pageSize, selectedCategory, debouncedSearchQuery, statusFilter, sortBy]);
 
     // -------------------------------------------------------------------------
-    // 3. Fetch Aggregated Course Discussions
+    // 3. Fetch Aggregated Course Discussions (Server-side Paginated)
     // -------------------------------------------------------------------------
     const fetchCourseDiscussions = useCallback(async () => {
+        setIsLoading(true);
         try {
             const params = {
+                page: coursePage,
+                page_size: pageSize,
+                include_messages: 0,
                 course_id: selectedCourseFilter !== "all" ? selectedCourseFilter : undefined,
-                search: searchQuery.trim() || undefined,
+                search: debouncedSearchQuery.trim() || undefined,
                 filter: statusFilter !== "all" ? statusFilter : undefined,
                 sort: sortBy,
             };
             const res = await useAxios.get("student/course-discussions-all/", { params });
-            setCourseDiscussions(extractList(res.data));
+            const parsed = parsePaginatedResponse(res.data);
+            setCourseDiscussions(parsed.results);
+            setCourseTotalCount(parsed.count);
         } catch (err) {
+            if (err?.response?.status === 404 && coursePage > 1) {
+                setCoursePage((p) => Math.max(1, p - 1));
+                return;
+            }
             console.error("Error fetching course discussions:", err);
             setCourseDiscussions([]);
+            setCourseTotalCount(0);
+        } finally {
+            setIsLoading(false);
         }
-    }, [selectedCourseFilter, searchQuery, statusFilter, sortBy]);
+    }, [coursePage, pageSize, selectedCourseFilter, debouncedSearchQuery, statusFilter, sortBy]);
+
+    // -------------------------------------------------------------------------
+    // 3b. Fetch "Diskusi Saya" (Server-side Paginated via scope=mine)
+    // -------------------------------------------------------------------------
+    const fetchMyDiscussions = useCallback(async () => {
+        if (!userData?.user_id) {
+            setMyTopicsList([]);
+            setMyTopicsTotalCount(0);
+            setMyCourseList([]);
+            setMyCourseTotalCount(0);
+            setIsLoading(false);
+            return;
+        }
+        setIsLoading(true);
+        try {
+            const topicParams = {
+                scope: "mine",
+                page: myTopicsPage,
+                page_size: pageSize,
+                include_replies: 0,
+                search: debouncedSearchQuery.trim() || undefined,
+                filter: statusFilter !== "all" ? statusFilter : undefined,
+                sort: sortBy,
+            };
+            const courseParams = {
+                scope: "mine",
+                page: myCoursePage,
+                page_size: pageSize,
+                include_messages: 0,
+                search: debouncedSearchQuery.trim() || undefined,
+                filter: statusFilter !== "all" ? statusFilter : undefined,
+                sort: sortBy,
+            };
+            const [topicRes, courseRes] = await Promise.all([
+                useAxios.get("forum/topics/", { params: topicParams }),
+                useAxios.get("student/course-discussions-all/", { params: courseParams }),
+            ]);
+            const parsedTopics = parsePaginatedResponse(topicRes.data);
+            const parsedCourses = parsePaginatedResponse(courseRes.data);
+            setMyTopicsList(parsedTopics.results);
+            setMyTopicsTotalCount(parsedTopics.count);
+            setMyCourseList(parsedCourses.results);
+            setMyCourseTotalCount(parsedCourses.count);
+        } catch (err) {
+            if (err?.response?.status === 404) {
+                if (myTopicsPage > 1) setMyTopicsPage((p) => Math.max(1, p - 1));
+                if (myCoursePage > 1) setMyCoursePage((p) => Math.max(1, p - 1));
+                return;
+            }
+            console.error("Error fetching my discussions:", err);
+            setMyTopicsList([]);
+            setMyTopicsTotalCount(0);
+            setMyCourseList([]);
+            setMyCourseTotalCount(0);
+        } finally {
+            setIsLoading(false);
+        }
+    }, [userData?.user_id, myTopicsPage, myCoursePage, pageSize, debouncedSearchQuery, statusFilter, sortBy]);
+
+    // -------------------------------------------------------------------------
+    // 3c. Fetch Topic Replies (Server-side Paginated)
+    // -------------------------------------------------------------------------
+    const fetchTopicReplies = useCallback(async (topicId, pageNum, pSize) => {
+        if (!topicId) return;
+        setIsLoadingReplies(true);
+        try {
+            const res = await useAxios.get(`forum/topics/${topicId}/replies/`, {
+                params: { page: pageNum, page_size: pSize },
+            });
+            const parsed = parsePaginatedResponse(res.data);
+            setTopicReplies(parsed.results);
+            setTopicRepliesTotalCount(parsed.count);
+        } catch (err) {
+            if (err?.response?.status === 404 && pageNum > 1) {
+                setTopicRepliesPage((p) => Math.max(1, p - 1));
+                return;
+            }
+            console.error("Error fetching topic replies:", err);
+        } finally {
+            setIsLoadingReplies(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (viewingTopic?.topic_id) {
+            fetchTopicReplies(viewingTopic.topic_id, topicRepliesPage, pageSize);
+        } else {
+            setTopicReplies([]);
+            setTopicRepliesTotalCount(0);
+        }
+    }, [viewingTopic?.topic_id, topicRepliesPage, pageSize, fetchTopicReplies]);
+
+    // -------------------------------------------------------------------------
+    // 3d. Fetch Course Discussion Replies (Server-side Paginated)
+    // -------------------------------------------------------------------------
+    const fetchCourseQAReplies = useCallback(async (qaId, pageNum, pSize) => {
+        if (!qaId) return;
+        setIsLoadingCourseQAReplies(true);
+        try {
+            const res = await useAxios.get(`student/course-discussions/${qaId}/replies/`, {
+                params: { page: pageNum, page_size: pSize },
+            });
+            const parsed = parsePaginatedResponse(res.data);
+            setCourseQAReplies(parsed.results);
+            setCourseQARepliesTotalCount(parsed.count);
+        } catch (err) {
+            if (err?.response?.status === 404 && pageNum > 1) {
+                setCourseQARepliesPage((p) => Math.max(1, p - 1));
+                return;
+            }
+            console.error("Error fetching course QA replies:", err);
+        } finally {
+            setIsLoadingCourseQAReplies(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        const activeQAId = viewingCourseQA?.qa_id || viewingCourseQA?.id;
+        if (activeQAId) {
+            fetchCourseQAReplies(activeQAId, courseQARepliesPage, pageSize);
+        } else {
+            setCourseQAReplies([]);
+            setCourseQARepliesTotalCount(0);
+        }
+    }, [viewingCourseQA?.qa_id, viewingCourseQA?.id, courseQARepliesPage, pageSize, fetchCourseQAReplies]);
 
     // -------------------------------------------------------------------------
     // 4. Fetch Enrolled Courses
@@ -537,18 +808,20 @@ function Forum() {
 
     useEffect(() => {
         fetchCategories();
+        fetchForumStats();
         fetchEnrolledCourses();
         fetchLeaderboard();
-    }, [fetchCategories, fetchEnrolledCourses, fetchLeaderboard]);
+    }, [fetchCategories, fetchForumStats, fetchEnrolledCourses, fetchLeaderboard]);
 
     useEffect(() => {
-        if (activeTab === "learning-forum" || activeTab === "my-discussions") {
+        if (activeTab === "learning-forum") {
             fetchTopics();
-        }
-        if (activeTab === "course-discussions" || activeTab === "my-discussions") {
+        } else if (activeTab === "course-discussions") {
             fetchCourseDiscussions();
+        } else if (activeTab === "my-discussions") {
+            fetchMyDiscussions();
         }
-    }, [activeTab, fetchTopics, fetchCourseDiscussions]);
+    }, [activeTab, fetchTopics, fetchCourseDiscussions, fetchMyDiscussions]);
 
     // Switch tab handler - clears active in-place views
     const handleSwitchTab = (tab) => {
@@ -560,6 +833,7 @@ function Forum() {
     // Category chip click handler - clears active in-place views
     const handleSelectCategory = (catSlug) => {
         setSelectedCategory(catSlug);
+        resetListPages();
         setViewingTopic(null);
         setViewingCourseQA(null);
     };
@@ -643,10 +917,14 @@ function Forum() {
             setIsCreateModalOpen(false);
 
             setTopics((prev) => [res.data, ...prev]);
+            setTopicsTotalCount((prev) => prev + 1);
             setActiveTab("learning-forum");
+            setTopicRepliesPage(1);
             // Automatically open newly created topic in-place
             setViewingTopic(res.data);
             setViewingCourseQA(null);
+            fetchForumStats();
+            fetchCategories();
         } catch (err) {
             console.error("Error creating topic:", err);
             Toast().fire({ icon: "error", title: err.response?.data?.error || "Gagal menerbitkan topik" });
@@ -856,10 +1134,13 @@ function Forum() {
     const handleOpenTopic = async (topic) => {
         setViewingTopic(topic);
         setViewingCourseQA(null);
+        setTopicRepliesPage(1);
         setSearchParams({ topic: topic.topic_id });
         window.scrollTo({ top: 120, behavior: "smooth" });
         try {
-            const res = await useAxios.get(`forum/topics/${topic.topic_id}/`);
+            const res = await useAxios.get(`forum/topics/${topic.topic_id}/`, {
+                params: { include_replies: 0 },
+            });
             setViewingTopic(res.data);
         } catch (err) {
             console.error("Error fetching topic detail:", err);
@@ -868,14 +1149,14 @@ function Forum() {
 
     const handleBackToTopicList = () => {
         setViewingTopic(null);
-        setSearchParams({});
+        setSearchParams(buildListQueryParams(), { replace: true });
     };
 
-    // Deep-link direct URL handling: ?topic=<topic_id>
+    // Deep-link direct URL handling: ?topic=<topic_id> (or legacy ?topic_id=<topic_id>)
     useEffect(() => {
-        const topicParam = searchParams.get("topic");
+        const topicParam = searchParams.get("topic") || searchParams.get("topic_id");
         if (topicParam && (!viewingTopic || viewingTopic.topic_id !== topicParam)) {
-            useAxios.get(`forum/topics/${topicParam}/`)
+            useAxios.get(`forum/topics/${topicParam}/`, { params: { include_replies: 0 } })
                 .then((res) => {
                     setViewingTopic(res.data);
                     setActiveTab("learning-forum");
@@ -1352,6 +1633,13 @@ function Forum() {
                     );
                     return { ...prev, replies: updatedReplies };
                 });
+                setTopicReplies((prev) =>
+                    prev.map((r) =>
+                        r.message_id === messageId
+                            ? { ...r, user_liked: liked, likes_count: total_likes }
+                            : r
+                    )
+                );
             }
         } catch (err) {
             console.error("Error toggling reply like:", err);
@@ -1425,11 +1713,19 @@ function Forum() {
             setReplyMessage("");
             setReplyFile(null);
 
+            const newTotalReplies = Math.max(topicRepliesTotalCount, viewingTopic.replies?.length || 0) + 1;
+            const targetLastPage = Math.max(1, Math.ceil(newTotalReplies / pageSize));
             setViewingTopic((prev) => ({
                 ...prev,
                 replies_count: (prev.replies_count || 0) + 1,
                 replies: [...(prev.replies || []), res.data],
             }));
+            setTopicRepliesTotalCount(newTotalReplies);
+            if (topicRepliesPage !== targetLastPage) {
+                setTopicRepliesPage(targetLastPage);
+            } else {
+                setTopicReplies((prev) => [...prev, res.data]);
+            }
 
             setTopics((prev) =>
                 prev.map((t) =>
@@ -1458,6 +1754,11 @@ function Forum() {
                     r.message_id === messageId ? { ...r, is_solution } : r
                 ),
             }));
+            setTopicReplies((prev) =>
+                prev.map((r) =>
+                    r.message_id === messageId ? { ...r, is_solution } : r
+                )
+            );
 
             setTopics((prev) =>
                 prev.map((t) =>
@@ -1469,6 +1770,7 @@ function Forum() {
                 icon: "success",
                 title: is_solution ? "Jawaban ditandai sebagai Solusi Terbaik!" : "Tanda solusi dicabut",
             });
+            fetchForumStats();
         } catch (err) {
             console.error("Error toggling solution:", err);
             Toast().fire({ icon: "error", title: err.response?.data?.error || "Gagal mengubah status solusi" });
@@ -1602,8 +1904,24 @@ function Forum() {
 
         try {
             await useAxios.delete(`forum/topics/${topicId}/`);
+            const wasLastOnTopicsPage = topics.length <= 1 && topicsPage > 1;
+            const wasLastOnMyTopicsPage = myTopicsList.length <= 1 && myTopicsPage > 1;
+
             setTopics((prev) => prev.filter((t) => t.topic_id !== topicId));
+            setTopicsTotalCount((prev) => Math.max(0, prev - 1));
+            setMyTopicsList((prev) => prev.filter((t) => t.topic_id !== topicId));
+            setMyTopicsTotalCount((prev) => Math.max(0, prev - 1));
             setViewingTopic(null);
+
+            if (wasLastOnTopicsPage) {
+                setTopicsPage((p) => Math.max(1, p - 1));
+            }
+            if (wasLastOnMyTopicsPage) {
+                setMyTopicsPage((p) => Math.max(1, p - 1));
+            }
+
+            fetchForumStats();
+            fetchCategories();
             Toast().fire({
                 icon: "success",
                 title: "Topik diskusi berhasil dihapus",
@@ -1649,6 +1967,13 @@ function Forum() {
                             : r
                     ),
                 }));
+                setTopicReplies((prev) =>
+                    prev.map((r) =>
+                        r.message_id === messageId || r.id === messageId
+                            ? { ...r, ...updatedReply, message: updatedReply.message }
+                            : r
+                    )
+                );
             }
             setEditingReplyId(null);
             setEditReplyMessage("");
@@ -1687,6 +2012,18 @@ function Forum() {
                 const updatedReplies = (viewingTopic.replies || []).filter(
                     (r) => r.message_id !== messageId && r.id !== messageId
                 );
+                const nextTopicReplies = topicReplies.filter(
+                    (r) => r.message_id !== messageId && r.id !== messageId
+                );
+                const nextTotal = Math.max(0, topicRepliesTotalCount - 1);
+                setTopicRepliesTotalCount(nextTotal);
+                setTopicReplies(nextTopicReplies);
+                const maxReplyPage = Math.max(1, Math.ceil(nextTotal / pageSize));
+                if (topicRepliesPage > maxReplyPage) {
+                    setTopicRepliesPage(maxReplyPage);
+                } else if (nextTopicReplies.length === 0 && nextTotal > 0) {
+                    fetchTopicReplies(viewingTopic.topic_id, topicRepliesPage, pageSize);
+                }
                 const stillHasSolution = updatedReplies.some((r) => r.is_solution);
                 setViewingTopic((prev) => ({
                     ...prev,
@@ -1724,6 +2061,7 @@ function Forum() {
     const handleOpenCourseQA = (qa) => {
         setViewingCourseQA(qa);
         setViewingTopic(null);
+        setCourseQARepliesPage(1);
         window.scrollTo({ top: 120, behavior: "smooth" });
     };
 
@@ -1897,6 +2235,16 @@ function Forum() {
                     return item;
                 }));
             }
+            if (viewingCourseQA) {
+                const newMsgCount = Math.max(courseQARepliesTotalCount, Math.max(0, (viewingCourseQA.messages?.length || 1) - 1)) + 1;
+                const targetLastPage = Math.max(1, Math.ceil(newMsgCount / pageSize));
+                setCourseQARepliesTotalCount(newMsgCount);
+                if (courseQARepliesPage !== targetLastPage) {
+                    setCourseQARepliesPage(targetLastPage);
+                } else {
+                    setCourseQAReplies((prev) => [...prev, newMsg]);
+                }
+            }
             setCourseQAReplyText("");
             setReplyAttachment(null);
             setReplyPreviewMode(false);
@@ -1914,38 +2262,135 @@ function Forum() {
         }
     };
 
-    // Filtered data for "Diskusi Saya" tab
-    const myTopics = useMemo(() => {
-        if (!userData?.user_id) return [];
-        return safeTopics.filter(
-            (t) =>
-                t.user_id === userData.user_id ||
-                t.user?.id === userData.user_id ||
-                t.replies?.some((r) => r.user_id === userData.user_id)
-        );
-    }, [safeTopics, userData?.user_id]);
+    // Data for "Diskusi Saya" tab (fetched server-side with scope=mine)
+    const myTopics = useMemo(() => extractList(myTopicsList), [myTopicsList]);
+    const myCourseDiscussions = useMemo(() => extractList(myCourseList), [myCourseList]);
 
-    const myCourseDiscussions = useMemo(() => {
-        if (!userData?.user_id) return [];
-        return safeCourseDiscussions.filter(
-            (cd) =>
-                cd.user_id === userData.user_id ||
-                cd.user?.id === userData.user_id ||
-                cd.messages?.some((m) => m.user_id === userData.user_id)
-        );
-    }, [safeCourseDiscussions, userData?.user_id]);
+    // High-Density Stats Calculation (Accurate global counts from /forum/stats/)
+    const forumStats = useMemo(() => ({
+        learningTopics: globalStats.learning_topics,
+        courseDiscussions: globalStats.course_discussions,
+        solved: globalStats.solved,
+        myTotal: globalStats.my_topics + globalStats.my_course_discussions,
+    }), [globalStats]);
 
-    // High-Density Stats Calculation
-    const forumStats = useMemo(() => {
-        const solvedCount =
-            safeTopics.filter((t) => t.is_solved).length +
-            safeCourseDiscussions.filter((c) => c.is_solved).length;
-        return {
-            learningTopics: safeTopics.length,
-            courseDiscussions: safeCourseDiscussions.length,
-            solved: solvedCount,
+    // Reusable Numbered Pagination Renderer
+    const scrollToForumListTop = (selector = ".forum-toolbar-card") => {
+        const targetEl = document.querySelector(selector) || document.querySelector(".forum-toolbar-card");
+        if (targetEl) {
+            const y = targetEl.getBoundingClientRect().top + window.scrollY - 80;
+            window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+        } else {
+            window.scrollTo({ top: 120, behavior: "smooth" });
+        }
+    };
+
+    const renderPaginationBar = ({
+        currentPage,
+        totalCount,
+        onPageChange,
+        itemLabel = "topik",
+        scrollSelector = ".forum-toolbar-card",
+    }) => {
+        if (!totalCount || totalCount <= 0) return null;
+        const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+        const startItem = (currentPage - 1) * pageSize + 1;
+        const endItem = Math.min(currentPage * pageSize, totalCount);
+
+        const buildPageItems = () => {
+            if (totalPages <= 7) {
+                return Array.from({ length: totalPages }, (_, i) => i + 1);
+            }
+            const pages = [1];
+            const left = Math.max(2, currentPage - 1);
+            const right = Math.min(totalPages - 1, currentPage + 1);
+            if (left > 2) pages.push("ellipsis-left");
+            for (let p = left; p <= right; p++) pages.push(p);
+            if (right < totalPages - 1) pages.push("ellipsis-right");
+            pages.push(totalPages);
+            return pages;
         };
-    }, [safeTopics, safeCourseDiscussions]);
+
+        const handlePageClick = (nextPage) => {
+            if (nextPage < 1 || nextPage > totalPages || nextPage === currentPage) return;
+            onPageChange(nextPage);
+            scrollToForumListTop(scrollSelector);
+        };
+
+        return (
+            <div className="forum-pagination-bar">
+                <div className="forum-pagination-info">
+                    <span>
+                        Menampilkan <strong>{startItem}–{endItem}</strong> dari <strong>{totalCount}</strong> {itemLabel}
+                    </span>
+                    <div className="forum-page-size-wrap">
+                        <label htmlFor={`page-size-${itemLabel.replace(/\s+/g, "-")}`} className="mb-0">
+                            Per halaman:
+                        </label>
+                        <select
+                            id={`page-size-${itemLabel.replace(/\s+/g, "-")}`}
+                            className="forum-page-size-select"
+                            value={pageSize}
+                            onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+                        >
+                            <option value={10}>10</option>
+                            <option value={20}>20</option>
+                            <option value={50}>50</option>
+                        </select>
+                    </div>
+                </div>
+
+                {totalPages > 1 && (
+                    <nav className="forum-pagination-nav" aria-label={`Navigasi halaman ${itemLabel}`}>
+                        <button
+                            type="button"
+                            className="forum-page-btn forum-page-nav-btn"
+                            disabled={currentPage <= 1}
+                            onClick={() => handlePageClick(currentPage - 1)}
+                            title="Halaman sebelumnya"
+                        >
+                            <i className="fas fa-chevron-left"></i>
+                            <span className="d-none d-sm-inline">Sebelumnya</span>
+                        </button>
+
+                        <div className="forum-page-numbers">
+                            {buildPageItems().map((item) => {
+                                if (typeof item === "string") {
+                                    return (
+                                        <span key={item} className="forum-page-ellipsis" aria-hidden="true">
+                                            …
+                                        </span>
+                                    );
+                                }
+                                return (
+                                    <button
+                                        key={item}
+                                        type="button"
+                                        className={`forum-page-btn ${item === currentPage ? "active" : ""}`}
+                                        onClick={() => handlePageClick(item)}
+                                        aria-current={item === currentPage ? "page" : undefined}
+                                    >
+                                        {item}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <button
+                            type="button"
+                            className="forum-page-btn forum-page-nav-btn"
+                            disabled={currentPage >= totalPages}
+                            onClick={() => handlePageClick(currentPage + 1)}
+                            title="Halaman berikutnya"
+                        >
+                            <span className="d-none d-sm-inline">Berikutnya</span>
+                            <i className="fas fa-chevron-right"></i>
+                        </button>
+                    </nav>
+                )}
+            </div>
+        );
+    };
 
     return (
         <>
@@ -2040,7 +2485,7 @@ function Forum() {
                                         >
                                             <i className="fas fa-users-line"></i>
                                             <span>Forum Pembelajaran (Rumpun)</span>
-                                            <span className="forum-pill-count">{safeTopics.length}</span>
+                                            <span className="forum-pill-count">{forumStats.learningTopics}</span>
                                         </button>
 
                                         <button
@@ -2050,7 +2495,7 @@ function Forum() {
                                         >
                                             <i className="fas fa-book-open-reader"></i>
                                             <span>Forum Diskusi Kursus</span>
-                                            <span className="forum-pill-count">{safeCourseDiscussions.length}</span>
+                                            <span className="forum-pill-count">{forumStats.courseDiscussions}</span>
                                         </button>
 
                                         <button
@@ -2061,7 +2506,7 @@ function Forum() {
                                             <i className="fas fa-user-tag"></i>
                                             <span>Diskusi Saya</span>
                                             <span className="forum-pill-count">
-                                                {myTopics.length + myCourseDiscussions.length}
+                                                {forumStats.myTotal}
                                             </span>
                                         </button>
                                     </div>
@@ -2108,7 +2553,7 @@ function Forum() {
                                                 value={selectedCategory}
                                                 onChange={(e) => handleSelectCategory(e.target.value)}
                                             >
-                                                <option value="all">Semua Rumpun Kompetensi ({safeTopics.length})</option>
+                                                <option value="all">Semua Rumpun Kompetensi ({forumStats.learningTopics})</option>
                                                 {safeCategories.map((cat) => (
                                                     <option key={cat.id} value={cat.slug}>
                                                         {cat.name} ({cat.topics_count || 0})
@@ -2129,6 +2574,7 @@ function Forum() {
                                                 value={selectedCourseFilter}
                                                 onChange={(e) => {
                                                     setSelectedCourseFilter(e.target.value);
+                                                    resetListPages();
                                                     setViewingCourseQA(null);
                                                 }}
                                             >
@@ -2146,7 +2592,7 @@ function Forum() {
                                         <div className="d-flex align-items-center gap-2">
                                             <span className="small text-muted fw-bold">
                                                 <i className="fas fa-user-check me-1 text-teal"></i>
-                                                Aktivitas Diskusi: {myTopics.length} Topik Rumpun & {myCourseDiscussions.length} Diskusi Kursus
+                                                Aktivitas Diskusi: {myTopicsTotalCount} Topik Rumpun & {myCourseTotalCount} Diskusi Kursus
                                             </span>
                                         </div>
                                     )}
@@ -2160,7 +2606,10 @@ function Forum() {
                                             <select
                                                 className="forum-select-compact"
                                                 value={statusFilter}
-                                                onChange={(e) => setStatusFilter(e.target.value)}
+                                                onChange={(e) => {
+                                                    setStatusFilter(e.target.value);
+                                                    resetListPages();
+                                                }}
                                             >
                                                 <option value="all">Semua Status</option>
                                                 <option value="bookmarked">⭐ Disimpan (Favorit)</option>
@@ -2181,7 +2630,10 @@ function Forum() {
                                             <select
                                                 className="forum-select-compact"
                                                 value={sortBy}
-                                                onChange={(e) => setSortBy(e.target.value)}
+                                                onChange={(e) => {
+                                                    setSortBy(e.target.value);
+                                                    resetListPages();
+                                                }}
                                             >
                                                 <option value="newest">Terbaru</option>
                                                 <option value="popular">Terpopuler</option>
@@ -2526,7 +2978,7 @@ function Forum() {
                                         <div className="thread-replies-header">
                                             <h4 className="replies-count-title">
                                                 <i className="fas fa-comments text-teal me-2"></i>
-                                                Tanggapan & Diskusi ({viewingTopic.replies?.length || 0})
+                                                Tanggapan & Diskusi ({topicRepliesTotalCount || viewingTopic.replies?.length || 0})
                                             </h4>
                                             {viewingTopic.is_solved && (
                                                 <span className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style={{ fontSize: "0.72rem" }}>
@@ -2549,7 +3001,12 @@ function Forum() {
                                             </div>
                                         )}
 
-                                        {(!viewingTopic.replies || viewingTopic.replies.length === 0) ? (
+                                        {isLoadingReplies ? (
+                                            <div className="thread-empty-replies">
+                                                <div className="spinner-border spinner-border-sm text-teal mb-2" role="status"></div>
+                                                <p className="text-muted small mb-0">Memuat tanggapan...</p>
+                                            </div>
+                                        ) : topicReplies.length === 0 ? (
                                             <div className="thread-empty-replies">
                                                 <i className="far fa-comment-dots text-muted fa-2x mb-2"></i>
                                                 <p className="text-muted small mb-0">
@@ -2558,7 +3015,7 @@ function Forum() {
                                             </div>
                                         ) : (
                                             <div className="thread-replies-list">
-                                                {viewingTopic.replies.map((reply) => {
+                                                {topicReplies.map((reply) => {
                                                     const isTopicOwner = Boolean(
                                                         userData?.user_id &&
                                                         (Number(viewingTopic.user_id) === Number(userData.user_id) ||
@@ -2767,6 +3224,13 @@ function Forum() {
                                                             )}
                                                         </div>
                                                     );
+                                                })}
+                                                {renderPaginationBar({
+                                                    currentPage: topicRepliesPage,
+                                                    totalCount: topicRepliesTotalCount,
+                                                    onPageChange: setTopicRepliesPage,
+                                                    itemLabel: "tanggapan",
+                                                    scrollSelector: ".thread-replies-section",
                                                 })}
                                             </div>
                                         )}
@@ -3024,11 +3488,16 @@ function Forum() {
                                         <div className="thread-replies-header">
                                             <h4 className="replies-count-title">
                                                 <i className="fas fa-comments text-teal me-2"></i>
-                                                Tanggapan Diskusi Kursus ({Math.max(0, (viewingCourseQA.messages?.length || 1) - 1)})
+                                                Tanggapan Diskusi Kursus ({courseQARepliesTotalCount || Math.max(0, (viewingCourseQA.messages?.length || 1) - 1)})
                                             </h4>
                                         </div>
 
-                                        {(!viewingCourseQA.messages || viewingCourseQA.messages.length <= 1) ? (
+                                        {isLoadingCourseQAReplies ? (
+                                            <div className="thread-empty-replies">
+                                                <div className="spinner-border spinner-border-sm text-teal mb-2" role="status"></div>
+                                                <p className="text-muted small mb-0">Memuat tanggapan diskusi kursus...</p>
+                                            </div>
+                                        ) : courseQAReplies.length === 0 ? (
                                             <div className="thread-empty-replies">
                                                 <i className="far fa-comment-dots text-muted fa-2x mb-2"></i>
                                                 <p className="text-muted small mb-0">
@@ -3037,7 +3506,7 @@ function Forum() {
                                             </div>
                                         ) : (
                                             <div className="thread-replies-list">
-                                                {viewingCourseQA.messages.slice(1).map((msg, idx) => (
+                                                {courseQAReplies.map((msg, idx) => (
                                                     <div key={idx} className="thread-reply-card">
                                                         <div className="reply-card-header">
                                                             <div className="card-author-compact">
@@ -3085,6 +3554,13 @@ function Forum() {
                                                         </div>
                                                     </div>
                                                 ))}
+                                                {renderPaginationBar({
+                                                    currentPage: courseQARepliesPage,
+                                                    totalCount: courseQARepliesTotalCount,
+                                                    onPageChange: setCourseQARepliesPage,
+                                                    itemLabel: "tanggapan",
+                                                    scrollSelector: ".thread-replies-section",
+                                                })}
                                             </div>
                                         )}
 
@@ -3436,6 +3912,12 @@ function Forum() {
                                                             </div>
                                                         </div>
                                                     ))}
+                                                    {renderPaginationBar({
+                                                        currentPage: topicsPage,
+                                                        totalCount: topicsTotalCount,
+                                                        onPageChange: setTopicsPage,
+                                                        itemLabel: "topik",
+                                                    })}
                                                 </div>
                                             )}
                                         </>
@@ -3563,6 +4045,12 @@ function Forum() {
                                                             </div>
                                                         </div>
                                                     ))}
+                                                    {renderPaginationBar({
+                                                        currentPage: coursePage,
+                                                        totalCount: courseTotalCount,
+                                                        onPageChange: setCoursePage,
+                                                        itemLabel: "diskusi kursus",
+                                                    })}
                                                 </div>
                                             )}
                                         </>
@@ -3570,11 +4058,17 @@ function Forum() {
 
                                     {/* 6. TAB CONTENT: DISKUSI SAYA */}
                                     {activeTab === "my-discussions" && (
+                                        isLoading ? (
+                                            <div className="forum-empty-card-compact">
+                                                <div className="spinner-border spinner-border-sm text-teal mb-2" role="status"></div>
+                                                <p className="mb-0 small text-muted">Memuat diskusi Anda...</p>
+                                            </div>
+                                        ) : (
                                         <div className="forum-cards-list-compact">
                                             <div className="d-flex align-items-center justify-content-between mb-2">
                                                 <span className="small fw-bold text-secondary">
                                                     <i className="fas fa-user-pen me-1 text-teal"></i>
-                                                    Topik Pembelajaran yang Saya Ikuti ({myTopics.length})
+                                                    Topik Pembelajaran yang Saya Ikuti ({myTopicsTotalCount})
                                                 </span>
                                             </div>
 
@@ -3583,35 +4077,43 @@ function Forum() {
                                                     <p className="mb-0 small text-muted">Anda belum memiliki topik di Forum Pembelajaran.</p>
                                                 </div>
                                             ) : (
-                                                myTopics.map((topic) => (
-                                                    <div
-                                                        key={topic.topic_id}
-                                                        className="forum-topic-card-compact"
-                                                        onClick={() => handleOpenTopic(topic)}
-                                                    >
-                                                        <div className="card-top-meta">
-                                                            <span
-                                                                className="micro-badge-cat"
-                                                                style={{ backgroundColor: topic.category_detail?.badge_color || "#0d9488" }}
-                                                            >
-                                                                {topic.category_detail?.name}
-                                                            </span>
-                                                            <span className="card-time">{dayjs(topic.created_at).fromNow()}</span>
+                                                <>
+                                                    {myTopics.map((topic) => (
+                                                        <div
+                                                            key={topic.topic_id}
+                                                            className="forum-topic-card-compact"
+                                                            onClick={() => handleOpenTopic(topic)}
+                                                        >
+                                                            <div className="card-top-meta">
+                                                                <span
+                                                                    className="micro-badge-cat"
+                                                                    style={{ backgroundColor: topic.category_detail?.badge_color || "#0d9488" }}
+                                                                >
+                                                                    {topic.category_detail?.name}
+                                                                </span>
+                                                                <span className="card-time">{dayjs(topic.created_at).fromNow()}</span>
+                                                            </div>
+                                                            <h4 className="card-title-compact">
+                                                                {renderHighlightedText(topic.title, searchQuery)}
+                                                            </h4>
+                                                            <p className="card-snippet-compact">
+                                                                {renderHighlightedText(stripMarkdown(topic.content, 160), searchQuery)}
+                                                            </p>
                                                         </div>
-                                                        <h4 className="card-title-compact">
-                                                            {renderHighlightedText(topic.title, searchQuery)}
-                                                        </h4>
-                                                        <p className="card-snippet-compact">
-                                                            {renderHighlightedText(stripMarkdown(topic.content, 160), searchQuery)}
-                                                        </p>
-                                                    </div>
-                                                ))
+                                                    ))}
+                                                    {renderPaginationBar({
+                                                        currentPage: myTopicsPage,
+                                                        totalCount: myTopicsTotalCount,
+                                                        onPageChange: setMyTopicsPage,
+                                                        itemLabel: "topik saya",
+                                                    })}
+                                                </>
                                             )}
 
                                             <div className="d-flex align-items-center justify-content-between mt-3 mb-2">
                                                 <span className="small fw-bold text-secondary">
                                                     <i className="fas fa-book-bookmark me-1 text-primary"></i>
-                                                    Diskusi Kursus yang Saya Ikuti ({myCourseDiscussions.length})
+                                                    Diskusi Kursus yang Saya Ikuti ({myCourseTotalCount})
                                                 </span>
                                             </div>
 
@@ -3620,24 +4122,33 @@ function Forum() {
                                                     <p className="mb-0 small text-muted">Anda belum pernah bertanya pada materi kursus.</p>
                                                 </div>
                                             ) : (
-                                                myCourseDiscussions.map((qa) => (
-                                                    <div
-                                                        key={qa.qa_id || qa.id}
-                                                        className="forum-topic-card-compact"
-                                                        onClick={() => handleOpenCourseQA(qa)}
-                                                    >
-                                                        <div className="card-top-meta">
-                                                             <span className="micro-badge-course">{qa.course_title}</span>
-                                                             <span className="card-time">{dayjs(qa.date).fromNow()}</span>
+                                                <>
+                                                    {myCourseDiscussions.map((qa) => (
+                                                        <div
+                                                            key={qa.qa_id || qa.id}
+                                                            className="forum-topic-card-compact"
+                                                            onClick={() => handleOpenCourseQA(qa)}
+                                                        >
+                                                            <div className="card-top-meta">
+                                                                 <span className="micro-badge-course">{qa.course_title}</span>
+                                                                 <span className="card-time">{dayjs(qa.date).fromNow()}</span>
+                                                            </div>
+                                                            <h4 className="card-title-compact">{qa.title}</h4>
+                                                            {qa.messages?.[0]?.message && (
+                                                                <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
+                                                            )}
                                                         </div>
-                                                        <h4 className="card-title-compact">{qa.title}</h4>
-                                                        {qa.messages?.[0]?.message && (
-                                                            <p className="card-snippet-compact">{stripMarkdown(qa.messages[0].message, 160)}</p>
-                                                        )}
-                                                    </div>
-                                                ))
+                                                    ))}
+                                                    {renderPaginationBar({
+                                                        currentPage: myCoursePage,
+                                                        totalCount: myCourseTotalCount,
+                                                        onPageChange: setMyCoursePage,
+                                                        itemLabel: "diskusi kursus saya",
+                                                    })}
+                                                </>
                                             )}
                                         </div>
+                                        )
                                     )}
                                 </>
                             )}

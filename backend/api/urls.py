@@ -106,11 +106,13 @@ urlpatterns = [
 
     # Forum Pembelajaran & Aggregated Course Discussions Endpoints
     path("forum/categories/", api_views.ForumCategoryListAPIView.as_view()),
+    path("forum/stats/", api_views.ForumStatsAPIView.as_view()),
     path("forum/leaderboard/", api_views.ForumLeaderboardAPIView.as_view()),
     path("forum/topics/", api_views.ForumTopicListCreateAPIView.as_view()),
     path("forum/topics/<str:topic_id>/", api_views.ForumTopicDetailAPIView.as_view()),
     path("forum/topics/<str:topic_id>/toggle-pin/", api_views.ForumTopicTogglePinAPIView.as_view()),
     path("forum/topics/<str:topic_id>/toggle-lock/", api_views.ForumTopicToggleLockAPIView.as_view()),
+    path("forum/topics/<str:topic_id>/replies/", api_views.ForumTopicReplyListAPIView.as_view()),
     path("forum/topics/<str:topic_id>/reply/", api_views.ForumTopicReplyCreateAPIView.as_view()),
     path("forum/topics/<str:topic_id>/like/", api_views.ForumTopicLikeToggleAPIView.as_view()),
     path("forum/topics/<str:topic_id>/bookmark/", api_views.ForumTopicBookmarkToggleAPIView.as_view()),
@@ -122,6 +124,7 @@ urlpatterns = [
     path("forum/reports/", api_views.ForumReportCreateAPIView.as_view()),
     path("forum/reports/<int:pk>/cancel/", api_views.ForumReportCancelAPIView.as_view()),
     path("student/course-discussions-all/", api_views.StudentAggregatedCourseDiscussionsAPIView.as_view()),
+    path("student/course-discussions/<str:qa_id>/replies/", api_views.CourseDiscussionReplyListAPIView.as_view()),
 
     # Student Quiz Endpoints
     path("student/quiz-list/<user_id>/<course_id>/", api_views.StudentQuizListAPIView.as_view()),

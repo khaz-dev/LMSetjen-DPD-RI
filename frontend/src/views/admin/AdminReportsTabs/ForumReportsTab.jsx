@@ -24,7 +24,18 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     const [filterStatus, setFilterStatus] = useState("");
     const [filterType, setFilterType] = useState("all"); // 'all' | 'topic' | 'message'
     const [searchQuery, setSearchQuery] = useState("");
+    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
     const [sortBy, setSortBy] = useState("newest");
+    const [reportsTotalCount, setReportsTotalCount] = useState(0);
+    const [reportCounts, setReportCounts] = useState({
+        total: 0,
+        pending: 0,
+        reviewed: 0,
+        resolved: 0,
+        dismissed: 0,
+        topicsCount: 0,
+        messagesCount: 0,
+    });
     const [selectedReport, setSelectedReport] = useState(null);
     const [showDetailModal, setShowDetailModal] = useState(false);
     const [updating, setUpdating] = useState(false);
@@ -77,29 +88,78 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     ];
 
     // =========================================================================
-    // 3. STATE FOR TOPICS AUDIT & CONTROL
+    // 3. STATE FOR TOPICS AUDIT & CONTROL & PAGINATION
     // =========================================================================
     const [adminTopics, setAdminTopics] = useState([]);
     const [loadingTopics, setLoadingTopics] = useState(false);
     const [topicCatFilter, setTopicCatFilter] = useState("all");
     const [topicStatusFilter, setTopicStatusFilter] = useState("all"); // 'all' | 'pinned' | 'locked' | 'solved'
     const [topicSearchQuery, setTopicSearchQuery] = useState("");
+    const [debouncedTopicSearch, setDebouncedTopicSearch] = useState("");
+    const [adminPageSize, setAdminPageSize] = useState(10);
+    const [reportsPage, setReportsPage] = useState(1);
+    const [topicsPage, setTopicsPage] = useState(1);
+    const [topicsTotalCount, setTopicsTotalCount] = useState(0);
 
     // =========================================================================
-    // API FETCHERS
+    // DEBOUNCE SEARCH INPUTS (350ms)
+    // =========================================================================
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearchQuery((prev) => {
+                if (prev !== searchQuery) setReportsPage(1);
+                return searchQuery;
+            });
+        }, 350);
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedTopicSearch((prev) => {
+                if (prev !== topicSearchQuery) setTopicsPage(1);
+                return topicSearchQuery;
+            });
+        }, 350);
+        return () => clearTimeout(timer);
+    }, [topicSearchQuery]);
+
+    // =========================================================================
+    // API FETCHERS (SERVER-SIDE PAGINATION & FILTERING)
     // =========================================================================
     const fetchForumReports = useCallback(async () => {
         try {
             setLoadingReports(true);
-            const response = await apiInstance.get("/admin/forum-reports/");
-            let data = [];
+            const params = {
+                page: reportsPage,
+                page_size: adminPageSize,
+                sort: sortBy,
+            };
+            if (filterStatus) params.status = filterStatus;
+            if (filterType !== "all") params.type = filterType;
+            if (debouncedSearchQuery.trim()) params.search = debouncedSearchQuery.trim();
+
+            const response = await apiInstance.get("/admin/forum-reports/", { params });
             if (Array.isArray(response.data)) {
-                data = response.data;
+                setAllReports(response.data);
+                setReportsTotalCount(response.data.length);
             } else if (response.data?.results) {
-                data = response.data.results;
+                setAllReports(response.data.results);
+                setReportsTotalCount(
+                    typeof response.data.count === "number" ? response.data.count : response.data.results.length
+                );
+                if (response.data.counts) {
+                    setReportCounts(response.data.counts);
+                }
+            } else {
+                setAllReports([]);
+                setReportsTotalCount(0);
             }
-            setAllReports(data);
         } catch (error) {
+            if (error?.response?.status === 404 && reportsPage > 1) {
+                setReportsPage((p) => Math.max(1, p - 1));
+                return;
+            }
             console.error("Error fetching forum reports:", error);
             Toast().fire({
                 icon: "error",
@@ -109,7 +169,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
         } finally {
             setLoadingReports(false);
         }
-    }, []);
+    }, [reportsPage, adminPageSize, filterStatus, filterType, debouncedSearchQuery, sortBy]);
 
     const fetchCategories = useCallback(async () => {
         try {
@@ -136,20 +196,32 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
     const fetchAdminTopics = useCallback(async () => {
         try {
             setLoadingTopics(true);
-            const params = {};
+            const params = {
+                page: topicsPage,
+                page_size: adminPageSize,
+            };
             if (topicCatFilter !== "all") params.category_id = topicCatFilter;
             if (topicStatusFilter !== "all") params.status = topicStatusFilter;
-            if (topicSearchQuery.trim()) params.search = topicSearchQuery.trim();
+            if (debouncedTopicSearch.trim()) params.search = debouncedTopicSearch.trim();
 
             const response = await apiInstance.get("/admin/forum/topics/", { params });
-            let data = [];
             if (Array.isArray(response.data)) {
-                data = response.data;
+                setAdminTopics(response.data);
+                setTopicsTotalCount(response.data.length);
             } else if (response.data?.results) {
-                data = response.data.results;
+                setAdminTopics(response.data.results);
+                setTopicsTotalCount(
+                    typeof response.data.count === "number" ? response.data.count : response.data.results.length
+                );
+            } else {
+                setAdminTopics([]);
+                setTopicsTotalCount(0);
             }
-            setAdminTopics(data);
         } catch (error) {
+            if (error?.response?.status === 404 && topicsPage > 1) {
+                setTopicsPage((p) => Math.max(1, p - 1));
+                return;
+            }
             console.error("Error fetching admin topics:", error);
             Toast().fire({
                 icon: "error",
@@ -158,7 +230,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
         } finally {
             setLoadingTopics(false);
         }
-    }, [topicCatFilter, topicStatusFilter, topicSearchQuery]);
+    }, [topicsPage, adminPageSize, topicCatFilter, topicStatusFilter, debouncedTopicSearch]);
 
     useEffect(() => {
         fetchForumReports();
@@ -171,8 +243,101 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
         }
     }, [adminSubTab, fetchAdminTopics, refreshTrigger]);
 
-    // Live counts computed from loaded records
+    const renderAdminPagination = (currentPage, totalCount, onPageChange, label) => {
+        if (!totalCount || totalCount <= 0) return null;
+        const totalPages = Math.max(1, Math.ceil(totalCount / adminPageSize));
+        const safePage = Math.min(currentPage, totalPages);
+        const start = (safePage - 1) * adminPageSize + 1;
+        const end = Math.min(safePage * adminPageSize, totalCount);
+
+        const buildPages = () => {
+            if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+            const items = [1];
+            const left = Math.max(2, safePage - 1);
+            const right = Math.min(totalPages - 1, safePage + 1);
+            if (left > 2) items.push("ellipsis-l");
+            for (let p = left; p <= right; p++) items.push(p);
+            if (right < totalPages - 1) items.push("ellipsis-r");
+            items.push(totalPages);
+            return items;
+        };
+
+        return (
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 border-top bg-light">
+                <div className="d-flex align-items-center gap-3 small text-muted">
+                    <span>
+                        Menampilkan <strong>{start}–{end}</strong> dari <strong>{totalCount}</strong> {label}
+                    </span>
+                    <div className="d-inline-flex align-items-center gap-1">
+                        <span>Per halaman:</span>
+                        <select
+                            className="form-select form-select-sm py-0 px-2"
+                            style={{ width: "auto", fontSize: "0.78rem" }}
+                            value={adminPageSize}
+                            onChange={(e) => {
+                                setAdminPageSize(Number(e.target.value));
+                                setReportsPage(1);
+                                setTopicsPage(1);
+                            }}
+                        >
+                            <option value={10}>10</option>
+                            <option value={20}>20</option>
+                            <option value={50}>50</option>
+                        </select>
+                    </div>
+                </div>
+                {totalPages > 1 && (
+                    <nav aria-label={`Paginasi ${label}`}>
+                        <ul className="pagination pagination-sm mb-0">
+                            <li className={`page-item ${safePage <= 1 ? "disabled" : ""}`}>
+                                <button
+                                    type="button"
+                                    className="page-link"
+                                    disabled={safePage <= 1}
+                                    onClick={() => onPageChange(safePage - 1)}
+                                >
+                                    ‹ Sebelumnya
+                                </button>
+                            </li>
+                            {buildPages().map((item) =>
+                                typeof item === "string" ? (
+                                    <li key={item} className="page-item disabled">
+                                        <span className="page-link">…</span>
+                                    </li>
+                                ) : (
+                                    <li key={item} className={`page-item ${item === safePage ? "active" : ""}`}>
+                                        <button
+                                            type="button"
+                                            className="page-link"
+                                            onClick={() => onPageChange(item)}
+                                        >
+                                            {item}
+                                        </button>
+                                    </li>
+                                )
+                            )}
+                            <li className={`page-item ${safePage >= totalPages ? "disabled" : ""}`}>
+                                <button
+                                    type="button"
+                                    className="page-link"
+                                    disabled={safePage >= totalPages}
+                                    onClick={() => onPageChange(safePage + 1)}
+                                >
+                                    Berikutnya ›
+                                </button>
+                            </li>
+                        </ul>
+                    </nav>
+                )}
+            </div>
+        );
+    };
+
+    // Live counts from server-side aggregation (fallback to loaded records if array)
     const counts = useMemo(() => {
+        if (reportCounts.total > 0 || reportsTotalCount > 0) {
+            return reportCounts;
+        }
         const total = allReports.length;
         const pending = allReports.filter((r) => r.status === "pending").length;
         const reviewed = allReports.filter((r) => r.status === "reviewed").length;
@@ -181,43 +346,10 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
         const topicsCount = allReports.filter((r) => r.target_type === "topic").length;
         const messagesCount = allReports.filter((r) => r.target_type === "message").length;
         return { total, pending, reviewed, resolved, dismissed, topicsCount, messagesCount };
-    }, [allReports]);
+    }, [reportCounts, reportsTotalCount, allReports]);
 
-    // Filtered & sorted reports
-    const filteredReports = useMemo(() => {
-        return allReports
-            .filter((report) => {
-                if (filterStatus && report.status !== filterStatus) {
-                    return false;
-                }
-                if (filterType !== "all" && report.target_type !== filterType) {
-                    return false;
-                }
-                if (searchQuery.trim()) {
-                    const q = searchQuery.toLowerCase().trim();
-                    const idMatch = String(report.id).includes(q);
-                    const reporterMatch = (report.reporter_details?.full_name || report.reporter_details?.username || "").toLowerCase().includes(q);
-                    const topicTitle = (report.topic_details?.title || "").toLowerCase();
-                    const topicAuthor = (report.topic_details?.author_name || "").toLowerCase();
-                    const messageContent = (report.message_details?.message || "").toLowerCase();
-                    const messageAuthor = (report.message_details?.author_name || "").toLowerCase();
-                    const reasonMatch = (report.reason_display || report.reason || "").toLowerCase().includes(q);
-                    const descMatch = (report.description || "").toLowerCase().includes(q);
-
-                    if (!idMatch && !reporterMatch && !topicTitle.includes(q) && !topicAuthor.includes(q) &&
-                        !messageContent.includes(q) && !messageAuthor.includes(q) && !reasonMatch && !descMatch) {
-                        return false;
-                    }
-                }
-                return true;
-            })
-            .sort((a, b) => {
-                if (sortBy === "oldest") {
-                    return new Date(a.created_at) - new Date(b.created_at);
-                }
-                return new Date(b.created_at) - new Date(a.created_at);
-            });
-    }, [allReports, filterStatus, filterType, searchQuery, sortBy]);
+    // Server-side filtered & paginated reports
+    const filteredReports = allReports;
 
     // =========================================================================
     // REPORT MODERATION ACTIONS
@@ -664,7 +796,11 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
         try {
             await apiInstance.delete(`/forum/topics/${topic.id}/`);
             Toast().fire({ icon: "success", title: "Topik berhasil dihapus dari forum" });
-            fetchAdminTopics();
+            if (adminTopics.length <= 1 && topicsPage > 1) {
+                setTopicsPage((p) => Math.max(1, p - 1));
+            } else {
+                fetchAdminTopics();
+            }
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             Toast().fire({
@@ -796,7 +932,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                     <div className="kpi-metrics-grid mb-3">
                         <div
                             className={`kpi-card ${filterStatus === "" ? "active" : ""}`}
-                            onClick={() => setFilterStatus("")}
+                            onClick={() => { setFilterStatus(""); setReportsPage(1); }}
                             title="Tampilkan semua laporan forum"
                         >
                             <div className="kpi-icon-box bg-teal-subtle text-teal">
@@ -811,7 +947,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
                         <div
                             className={`kpi-card ${filterStatus === "pending" ? "active" : ""}`}
-                            onClick={() => setFilterStatus("pending")}
+                            onClick={() => { setFilterStatus("pending"); setReportsPage(1); }}
                             title="Filter laporan yang belum ditinjau"
                         >
                             {counts.pending > 0 && <span className="kpi-pulse-dot"></span>}
@@ -827,7 +963,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
                         <div
                             className={`kpi-card ${filterStatus === "resolved" ? "active" : ""}`}
-                            onClick={() => setFilterStatus("resolved")}
+                            onClick={() => { setFilterStatus("resolved"); setReportsPage(1); }}
                             title="Filter laporan terselesaikan"
                         >
                             <div className="kpi-icon-box bg-success-subtle text-success">
@@ -842,7 +978,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
                         <div
                             className={`kpi-card ${filterStatus === "dismissed" ? "active" : ""}`}
-                            onClick={() => setFilterStatus("dismissed")}
+                            onClick={() => { setFilterStatus("dismissed"); setReportsPage(1); }}
                             title="Filter laporan ditolak"
                         >
                             <div className="kpi-icon-box bg-secondary-subtle text-secondary">
@@ -888,7 +1024,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                 <select
                                     className="form-select form-select-sm"
                                     value={filterType}
-                                    onChange={(e) => setFilterType(e.target.value)}
+                                    onChange={(e) => { setFilterType(e.target.value); setReportsPage(1); }}
                                 >
                                     <option value="all">Semua Tipe Konten</option>
                                     <option value="topic">Hanya Topik Pembelajaran</option>
@@ -900,7 +1036,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                 <select
                                     className="form-select form-select-sm"
                                     value={filterStatus}
-                                    onChange={(e) => setFilterStatus(e.target.value)}
+                                    onChange={(e) => { setFilterStatus(e.target.value); setReportsPage(1); }}
                                 >
                                     <option value="">Semua Status Moderasi</option>
                                     <option value="pending">Menunggu Reviu</option>
@@ -914,7 +1050,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                 <select
                                     className="form-select form-select-sm"
                                     value={sortBy}
-                                    onChange={(e) => setSortBy(e.target.value)}
+                                    onChange={(e) => { setSortBy(e.target.value); setReportsPage(1); }}
                                 >
                                     <option value="newest">Terbaru</option>
                                     <option value="oldest">Terlama</option>
@@ -1072,6 +1208,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                         ))}
                                     </tbody>
                                 </table>
+                                {renderAdminPagination(reportsPage, reportsTotalCount, setReportsPage, "laporan")}
                             </div>
                         )}
                     </div>
@@ -1242,7 +1379,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                 <select
                                     className="form-select form-select-sm"
                                     value={topicCatFilter}
-                                    onChange={(e) => setTopicCatFilter(e.target.value)}
+                                    onChange={(e) => { setTopicCatFilter(e.target.value); setTopicsPage(1); }}
                                 >
                                     <option value="all">Semua Rumpun Forum</option>
                                     {categories.map((c) => (
@@ -1257,7 +1394,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                 <select
                                     className="form-select form-select-sm"
                                     value={topicStatusFilter}
-                                    onChange={(e) => setTopicStatusFilter(e.target.value)}
+                                    onChange={(e) => { setTopicStatusFilter(e.target.value); setTopicsPage(1); }}
                                 >
                                     <option value="all">Semua Status Topik</option>
                                     <option value="pinned">Hanya Tersemat (Pinned)</option>
@@ -1377,7 +1514,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                                 <td className="text-end">
                                                     <div className="btn-group btn-group-sm">
                                                         <a
-                                                            href={`/student/forum/?tab=learning-forum&topic_id=${topic.topic_id || topic.id}`}
+                                                            href={`/student/forum/?tab=learning-forum&topic=${topic.topic_id || topic.id}`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             className="btn btn-outline-teal"
@@ -1399,6 +1536,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                         ))}
                                     </tbody>
                                 </table>
+                                {renderAdminPagination(topicsPage, topicsTotalCount, setTopicsPage, "topik")}
                             </div>
                         )}
                     </div>
@@ -1779,7 +1917,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                             <div className="d-flex align-items-center justify-content-between small text-muted">
                                                 <span>Penulis: <strong>{selectedReport.topic_details.author_name}</strong></span>
                                                 <a
-                                                    href={`/student/forum/?tab=learning-forum&topic_id=${selectedReport.topic_details.id}`}
+                                                    href={`/student/forum/?tab=learning-forum&topic=${selectedReport.topic_details.id}`}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="btn btn-xs btn-outline-teal"
@@ -1799,7 +1937,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
                                                 <span>Penulis Balasan: <strong>{selectedReport.message_details.author_name}</strong></span>
                                                 {selectedReport.message_details.topic_id && (
                                                     <a
-                                                        href={`/student/forum/?tab=learning-forum&topic_id=${selectedReport.message_details.topic_id}`}
+                                                        href={`/student/forum/?tab=learning-forum&topic=${selectedReport.message_details.topic_id}`}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="btn btn-xs btn-outline-teal"
