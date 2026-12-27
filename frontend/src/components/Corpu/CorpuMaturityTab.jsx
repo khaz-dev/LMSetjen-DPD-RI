@@ -179,7 +179,11 @@ function CorpuMaturityTab({ refreshTrigger = 0 }) {
                                     <i className="fas fa-exclamation-triangle me-1" />
                                     Deteksi Otomatis: {data.empty_linked_courses.length} Program HCDP Tertaut Kursus Belum Memiliki Data L1 / Pre-Post Lengkap
                                 </strong>
-                                <Link to="/admin/hcdp/" className="btn btn-warning btn-sm py-0 px-2 fw-semibold">
+                                <Link
+                                    to="/admin/hcdp/"
+                                    className="btn btn-warning btn-sm py-1 px-2 fw-semibold d-inline-flex align-items-center justify-content-center"
+                                    style={{ lineHeight: 1.2 }}
+                                >
                                     Kelola di HCDP &amp; Form 7–9
                                 </Link>
                             </div>
@@ -198,7 +202,11 @@ function CorpuMaturityTab({ refreshTrigger = 0 }) {
                                 <i className="fas fa-check-circle me-1" />
                                 <strong>Seluruh program HCDP yang tertaut kursus LMS telah memiliki peserta dan data evaluasi L1 / Pre-Post.</strong>
                             </span>
-                            <Link to="/admin/hcdp/" className="btn btn-outline-success btn-sm py-0 px-2">
+                            <Link
+                                to="/admin/hcdp/"
+                                className="btn btn-outline-success btn-sm py-1 px-2 d-inline-flex align-items-center justify-content-center"
+                                style={{ lineHeight: 1.2 }}
+                            >
                                 Buka HCDP
                             </Link>
                         </div>
