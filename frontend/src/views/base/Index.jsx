@@ -597,6 +597,8 @@ function Index() {
                                             <span className="fw-semibold">Sekretariat Jenderal DPD RI</span>
                                             <span className="hero-badge-sep">•</span>
                                             <span className="hero-badge-sub">E-Learning</span>
+                                            <span className="hero-badge-sep">•</span>
+                                            <span className="hero-badge-sub fw-semibold text-warning">Setjen DPD RI Corpu</span>
                                         </div>
 
                                         {/* Main Headline */}
@@ -610,9 +612,22 @@ function Index() {
                                         </h2>
 
                                         {/* Concise Description */}
-                                        <p className="hero-description mb-3">
+                                        <p className="hero-description mb-2">
                                             Tingkatkan kapasitas dan kapabilitas profesional aparatur sipil negara melalui kurikulum terstruktur, materi interaktif, dan sertifikasi resmi terpadu.
                                         </p>
+
+                                        {/* Setjen DPD RI Corpu Ecosystem Strip */}
+                                        <div className="d-flex flex-wrap gap-2 mb-3 align-items-center" style={{ fontSize: "0.75rem" }}>
+                                            <span className="badge rounded-pill px-2 py-1" style={{ background: "rgba(255,255,255,0.14)", border: "1px solid rgba(255,255,255,0.22)", color: "#fff" }}>
+                                                <i className="fas fa-id-card-alt text-warning me-1"></i> IDP 20 JP/Tahun
+                                            </span>
+                                            <span className="badge rounded-pill px-2 py-1" style={{ background: "rgba(255,255,255,0.14)", border: "1px solid rgba(255,255,255,0.22)", color: "#fff" }}>
+                                                <i className="fas fa-sitemap text-info me-1"></i> Model 10–20–70
+                                            </span>
+                                            <span className="badge rounded-pill px-2 py-1" style={{ background: "rgba(255,255,255,0.14)", border: "1px solid rgba(255,255,255,0.22)", color: "#fff" }}>
+                                                <i className="fas fa-university text-success me-1"></i> HCDP 2025–2029
+                                            </span>
+                                        </div>
 
                                         {/* CTA Action Buttons */}
                                         <div className="d-flex flex-wrap gap-2 mb-3 align-items-center hero-action-buttons">
@@ -631,6 +646,12 @@ function Index() {
                                                 <i className="fas fa-landmark me-2"></i>
                                                 <span>Tentang Setjen DPD RI</span>
                                             </button>
+                                            {userId && !isAdminOrTeacher && (
+                                                <Link to="/student/idp/" className="btn hero-btn-secondary-compact">
+                                                    <i className="fas fa-id-badge me-2 text-warning"></i>
+                                                    <span>IDP &amp; 20 JP Saya</span>
+                                                </Link>
+                                            )}
                                         </div>
 
                                         {/* Integrated Live Stats Glass Ribbon (Compact 4-column) */}
@@ -822,6 +843,17 @@ function Index() {
                                             </div>
                                         </div>
 
+                                        {/* Setjen DPD RI Corporate University Context Card */}
+                                        <div className="p-2 px-3 rounded-3 mb-3 border" style={{ background: "rgba(13, 148, 136, 0.06)", borderColor: "rgba(13, 148, 136, 0.22)" }}>
+                                            <div className="d-flex align-items-center gap-2 mb-1">
+                                                <i className="fas fa-university text-teal" style={{ fontSize: "0.85rem" }}></i>
+                                                <span className="fw-semibold text-dark" style={{ fontSize: "0.8rem" }}>Ekosistem Setjen DPD RI Corporate University (Corpu)</span>
+                                            </div>
+                                            <div className="text-muted" style={{ fontSize: "0.73rem", lineHeight: 1.4 }}>
+                                                Menyelaraskan <strong>IDP 20 JP/Tahun</strong>, <strong>6 Rumpun SKJ (Persesjen 5/2023)</strong>, <strong>HCDP 2025–2029</strong>, dan pembelajaran <strong>10–20–70</strong> yang terhubung dengan CMB &amp; SIMANTAP.
+                                            </div>
+                                        </div>
+
                                         {/* Quick Action Discovery Buttons */}
                                         <div className="about-action-buttons d-flex flex-wrap gap-2 mb-3 align-items-center">
                                             <button
@@ -978,8 +1010,12 @@ function Index() {
                                     <span className="stats-live-radar-dot"></span>
                                     <span className="stats-live-title">Sinkronisasi Database Real-Time</span>
                                     <span className="stats-live-badge">LMSetjen DPD RI</span>
+                                    <span className="stats-live-badge" style={{ background: "rgba(13, 148, 136, 0.12)", color: "#0f766e" }}>Setjen DPD RI Corpu</span>
                                 </div>
                                 <div className="d-flex align-items-center gap-3 stats-live-meta">
+                                    <span className="stats-live-meta-item d-none d-lg-flex">
+                                        <i className="fas fa-university text-teal me-1"></i> Target 20 JP/ASN • L1–L4
+                                    </span>
                                     <span className="stats-live-meta-item d-none d-md-flex">
                                         <i className="fas fa-shield-alt text-teal me-1"></i> Data Terverifikasi
                                     </span>
@@ -1113,6 +1149,9 @@ function Index() {
                                     <span className="cat-live-badge">{categories.length} Bidang Kompetensi</span>
                                 </div>
                                 <div className="d-flex align-items-center gap-3 cat-live-meta">
+                                    <span className="cat-live-meta-item d-none d-lg-flex">
+                                        <i className="fas fa-layer-group text-teal me-1"></i> Selaras 6 Rumpun SKJ &amp; Kurikulum Corpu
+                                    </span>
                                     <span className="cat-live-meta-item d-none d-md-flex">
                                         <i className="fas fa-check-circle text-teal me-1"></i> Terbuka untuk Umum
                                     </span>
@@ -1289,6 +1328,10 @@ function Index() {
                                     <span className="courses-count-pill">
                                         <i className="fas fa-book-open me-1 text-teal"></i>
                                         <strong>{courses.length || featuredCourses.length}</strong> Kursus Terbit
+                                    </span>
+                                    <span className="courses-count-pill d-none d-md-inline-flex">
+                                        <i className="fas fa-university me-1 text-teal"></i>
+                                        Terintegrasi Realisasi JP IDP &amp; HCDP
                                     </span>
                                 </div>
                                 <div className="d-flex align-items-center gap-2">
@@ -1668,6 +1711,27 @@ function Index() {
                                             <i className="fas fa-trophy me-2 text-warning"></i>
                                             Semua Peringkat
                                         </Link>
+                                        {userId && !isAdminOrTeacher && (
+                                            <Link
+                                                to="/student/corpu/"
+                                                className="btn px-3 py-2"
+                                                style={{
+                                                    background: "rgba(255, 255, 255, 0.18)",
+                                                    color: "white",
+                                                    border: "1px solid rgba(255, 255, 255, 0.4)",
+                                                    borderRadius: "12px",
+                                                    fontWeight: "600",
+                                                    fontSize: "0.88rem",
+                                                    backdropFilter: "blur(10px)",
+                                                    textDecoration: "none",
+                                                    display: "inline-block",
+                                                    transition: "all 0.3s ease"
+                                                }}
+                                            >
+                                                <i className="fas fa-university me-2 text-info"></i>
+                                                Portal ASN Corpu
+                                            </Link>
+                                        )}
                                     </div>
                                 </div>
 

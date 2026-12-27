@@ -210,6 +210,9 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
         'supervisor_reminded': supervisor_reminded,
         'quarterly_employee_reminded': quarterly_employee_reminded,
         'quarterly_supervisor_reminded': quarterly_supervisor_reminded,
+        'kk_reminded': 0,
+        'clo_reminded': 0,
+        'evidence_reminded': 0,
         'hcdp_eval_reminded': 0,
         'hcdp_eval_pending_count': 0,
         'skipped_recent': skipped_recent,
@@ -264,6 +267,151 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
                         summary['hcdp_eval_reminded'] += 1
                     elif res_h == 'recent':
                         summary['skipped_recent'] += 1
+
+    # 5. Pengingat Verifikasi Kelompok Keahlian (KK), Pengesahan CLO, & Pengesahan Bukti Eksternal/RPL
+    if mode in ('all', 'corpu_verify'):
+        from .models import CorpuRoleAssignment, IDPPlanItem, JobCompetencyStandard
+
+        skj_map = {
+            (s.job_title or '').strip().lower(): (s.job_group or '').strip()
+            for s in JobCompetencyStandard.objects.filter(is_active=True).exclude(job_group='')
+            if (s.job_title or '').strip()
+        }
+
+        def _resolve_jg(idp_obj):
+            snap = idp_obj.profile_snapshot or {}
+            jab = (snap.get('jabatan') or '').strip()
+            if not jab and getattr(idp_obj.user, 'profile', None) and idp_obj.user.profile.position:
+                jab = (idp_obj.user.profile.position.name or '').strip()
+            if not jab:
+                return ''
+            jab_low = jab.lower()
+            if jab_low in skj_map:
+                return skj_map[jab_low]
+            for title_low, grp in skj_map.items():
+                if title_low in jab_low or jab_low in title_low:
+                    return grp
+            return ''
+
+        def _matches_kk_scope(ra_obj, idp_obj):
+            if ra_obj.is_kk_chief or (not ra_obj.expertise_field and not ra_obj.organization_unit_id):
+                return True
+            if ra_obj.expertise_field and _resolve_jg(idp_obj) == ra_obj.expertise_field:
+                return True
+            if ra_obj.organization_unit_id and idp_obj.organization_unit_id == ra_obj.organization_unit_id:
+                return True
+            return False
+
+        kk_assignments = list(
+            CorpuRoleAssignment.objects.filter(is_active=True, role_type='KELOMPOK_KEAHLIAN')
+            .select_related('user')
+        )
+        clo_assignments = list(
+            CorpuRoleAssignment.objects.filter(is_active=True, role_type__in=['CLO', 'DEWAN_PENGARAH'])
+            .select_related('user')
+        )
+
+        # 5a. Antrean Verifikasi Kelompok Keahlian (VERIFIED_SUPERVISOR)
+        pending_kk_idps = list(
+            EmployeeIDP.objects.filter(period=period, status='VERIFIED_SUPERVISOR')
+            .select_related('user', 'user__profile__position', 'organization_unit')
+        )
+        if pending_kk_idps and kk_assignments:
+            kk_user_buckets = {}
+            for ra in kk_assignments:
+                if not ra.user_id:
+                    continue
+                matched = [
+                    (x.id, x.user.full_name or x.user.username)
+                    for x in pending_kk_idps
+                    if _matches_kk_scope(ra, x)
+                ]
+                if matched:
+                    bucket = kk_user_buckets.setdefault(ra.user, {})
+                    for x_id, x_name in matched:
+                        bucket[x_id] = x_name
+
+            kk_title = f"Pengingat Verifikasi IDP Kelompok Keahlian ({period.year})"
+            for kk_user, idp_map in kk_user_buckets.items():
+                names = list(idp_map.values())
+                preview = ', '.join(names[:3]) + (f" (+{len(names) - 3} lainnya)" if len(names) > 3 else "")
+                kk_msg = (
+                    f"Terdapat {len(names)} dokumen IDP Tahun {period.year} yang telah disetujui Atasan Langsung "
+                    f"dan menunggu verifikasi Kelompok Keahlian: {preview}. "
+                    f"Silakan tinjau pada menu HCDP & Corpu → Verifikasi IDP (Kel. Keahlian & CLO)."
+                )
+                res_kk = _send_if_not_recent(kk_user, kk_title, kk_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+                if res_kk == 'sent':
+                    summary['kk_reminded'] += 1
+                elif res_kk == 'recent':
+                    summary['skipped_recent'] += 1
+
+        # 5b. Antrean Pengesahan CLO (VERIFIED_EXPERT_GROUP)
+        pending_clo_idps = list(
+            EmployeeIDP.objects.filter(period=period, status='VERIFIED_EXPERT_GROUP')
+            .select_related('user')
+        )
+        if pending_clo_idps and clo_assignments:
+            names = [x.user.full_name or x.user.username for x in pending_clo_idps]
+            preview = ', '.join(names[:3]) + (f" (+{len(names) - 3} lainnya)" if len(names) > 3 else "")
+            clo_title = f"Pengingat Pengesahan Akhir CLO IDP ({period.year})"
+            clo_msg = (
+                f"Terdapat {len(names)} dokumen IDP Tahun {period.year} yang telah diverifikasi Kelompok Keahlian "
+                f"dan menunggu pengesahan akhir CLO: {preview}. "
+                f"Silakan selesaikan pada menu HCDP & Corpu → Verifikasi IDP (Kel. Keahlian & CLO)."
+            )
+            seen_clo_ids = set()
+            for ra in clo_assignments:
+                if not ra.user_id or ra.user_id in seen_clo_ids:
+                    continue
+                seen_clo_ids.add(ra.user_id)
+                res_clo = _send_if_not_recent(ra.user, clo_title, clo_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+                if res_clo == 'sent':
+                    summary['clo_reminded'] += 1
+                elif res_clo == 'recent':
+                    summary['skipped_recent'] += 1
+
+        # 5c. Antrean Pengesahan Bukti Eksternal / RPL (ACTIVE_SKP, evidence_verified=False)
+        pending_ev_items = list(
+            IDPPlanItem.objects.filter(
+                idp__period=period,
+                idp__status='ACTIVE_SKP',
+                evidence_verified=False,
+            ).filter(
+                (Q(evidence_file__isnull=False) & ~Q(evidence_file=''))
+                | (Q(evidence_url__isnull=False) & ~Q(evidence_url=''))
+            ).select_related('idp', 'idp__user', 'idp__user__profile__position', 'idp__organization_unit')
+        )
+        if pending_ev_items and (kk_assignments or clo_assignments):
+            ev_user_buckets = {}
+            for ra in clo_assignments:
+                if not ra.user_id:
+                    continue
+                bucket = ev_user_buckets.setdefault(ra.user, {})
+                for it in pending_ev_items:
+                    bucket[it.idp_id] = it.idp.user.full_name or it.idp.user.username
+            for ra in kk_assignments:
+                if not ra.user_id:
+                    continue
+                for it in pending_ev_items:
+                    if _matches_kk_scope(ra, it.idp):
+                        bucket = ev_user_buckets.setdefault(ra.user, {})
+                        bucket[it.idp_id] = it.idp.user.full_name or it.idp.user.username
+
+            ev_title = f"Pengingat Pengesahan Bukti Eksternal / RPL ({period.year})"
+            for verifier_user, idp_map in ev_user_buckets.items():
+                names = list(idp_map.values())
+                preview = ', '.join(names[:3]) + (f" (+{len(names) - 3} lainnya)" if len(names) > 3 else "")
+                ev_msg = (
+                    f"Terdapat {len(names)} pegawai dengan Bukti Eksternal / RPL Tahun {period.year} "
+                    f"yang menunggu pengesahan JP: {preview}. "
+                    f"Silakan periksa pada menu HCDP & Corpu → Verifikasi IDP (Kel. Keahlian & CLO)."
+                )
+                res_ev = _send_if_not_recent(verifier_user, ev_title, ev_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+                if res_ev == 'sent':
+                    summary['evidence_reminded'] += 1
+                elif res_ev == 'recent':
+                    summary['skipped_recent'] += 1
 
     if not dry_run and actor:
         try:

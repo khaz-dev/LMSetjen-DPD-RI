@@ -3327,12 +3327,39 @@ class IDPVerificationViewSet(viewsets.ViewSet):
                 item.is_completed = False
         item.save()
 
+        emp_name = item.idp.user.full_name or item.idp.user.username
         Notification.objects.filter(
             user=request.user,
             type='IDP_CORPU',
             seen=False,
             title__icontains='Bukti RPL Baru Diunggah',
         ).update(seen=True)
+        has_other_pending_ev = IDPPlanItem.objects.filter(
+            idp=item.idp,
+            evidence_verified=False,
+        ).filter(
+            (Q(evidence_file__isnull=False) & ~Q(evidence_file=''))
+            | (Q(evidence_url__isnull=False) & ~Q(evidence_url=''))
+        ).exists()
+        if not has_other_pending_ev:
+            Notification.objects.filter(
+                type='IDP_CORPU',
+                seen=False,
+                title=f"Bukti RPL Baru Diunggah ({emp_name})",
+            ).update(seen=True)
+        if not IDPPlanItem.objects.filter(
+            idp__period=item.idp.period,
+            idp__status='ACTIVE_SKP',
+            evidence_verified=False,
+        ).filter(
+            (Q(evidence_file__isnull=False) & ~Q(evidence_file=''))
+            | (Q(evidence_url__isnull=False) & ~Q(evidence_url=''))
+        ).exists():
+            Notification.objects.filter(
+                type='IDP_CORPU',
+                seen=False,
+                title=f"Pengingat Pengesahan Bukti Eksternal / RPL ({item.idp.period.year})",
+            ).update(seen=True)
 
         if approved:
             _send_corpu_notification(
@@ -3382,6 +3409,18 @@ class IDPVerificationViewSet(viewsets.ViewSet):
         idp.expert_group_verified_at = timezone.now()
         idp.save(update_fields=['status', 'expert_group_verified_at', 'updated_at'])
         emp_name = idp.user.full_name or idp.user.username
+        Notification.objects.filter(
+            type='IDP_CORPU',
+            seen=False,
+            title__icontains='Menunggu Verifikasi Kelompok Keahlian',
+            message__icontains=emp_name,
+        ).update(seen=True)
+        if not EmployeeIDP.objects.filter(period=idp.period, status='VERIFIED_SUPERVISOR').exists():
+            Notification.objects.filter(
+                type='IDP_CORPU',
+                seen=False,
+                title=f"Pengingat Verifikasi IDP Kelompok Keahlian ({idp.period.year})",
+            ).update(seen=True)
         _send_corpu_notification(
             idp.user,
             f"IDP Tahun {idp.period.year} Diverifikasi Kelompok Keahlian",
@@ -3424,6 +3463,18 @@ class IDPVerificationViewSet(viewsets.ViewSet):
         idp.clo_approved_at = timezone.now()
         idp.save(update_fields=['status', 'clo_approved_at', 'updated_at'])
         emp_name = idp.user.full_name or idp.user.username
+        Notification.objects.filter(
+            type='IDP_CORPU',
+            seen=False,
+            title__icontains='Menunggu Pengesahan CLO',
+            message__icontains=emp_name,
+        ).update(seen=True)
+        if not EmployeeIDP.objects.filter(period=idp.period, status='VERIFIED_EXPERT_GROUP').exists():
+            Notification.objects.filter(
+                type='IDP_CORPU',
+                seen=False,
+                title=f"Pengingat Pengesahan Akhir CLO IDP ({idp.period.year})",
+            ).update(seen=True)
         _send_corpu_notification(
             idp.user,
             f"IDP Tahun {idp.period.year} Disetujui CLO",
