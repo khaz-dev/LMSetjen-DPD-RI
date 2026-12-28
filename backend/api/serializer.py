@@ -1716,10 +1716,36 @@ class QuestionAnswerMessageReportSerializer(serializers.ModelSerializer):
 class NotificationSerializer(serializers.ModelSerializer):
     course_data = serializers.SerializerMethodField()
     manta_prompt = serializers.SerializerMethodField()
+    forum_topic_id = serializers.SerializerMethodField()
+    link = serializers.SerializerMethodField()
 
     class Meta:
         fields = '__all__'
         model = api_models.Notification
+
+    def get_forum_topic_id(self, obj):
+        if getattr(obj, 'type', None) not in ('Forum Reply', 'Forum Solution'):
+            return None
+        import re
+        msg = getattr(obj, 'message', '') or ''
+        match = re.search(r'\(#([a-zA-Z0-9_-]{6,25})\)', msg)
+        return match.group(1) if match else None
+
+    def get_link(self, obj):
+        noti_type = getattr(obj, 'type', None)
+        if noti_type in ('Forum Reply', 'Forum Solution'):
+            topic_id = self.get_forum_topic_id(obj)
+            if topic_id:
+                return f'/student/forum/?tab=learning-forum&topic={topic_id}'
+            return '/student/forum/?tab=my-discussions'
+        if noti_type == 'New Course Question' and getattr(obj, 'teacher_id', None) is None:
+            import re
+            msg = getattr(obj, 'message', '') or ''
+            match = re.search(r'\(#QA:([a-zA-Z0-9_-]{4,25})\)', msg)
+            if match:
+                return f'/student/forum/?tab=course-discussions&qa={match.group(1)}'
+            return '/student/forum/?tab=course-discussions'
+        return None
 
     def get_course_data(self, obj):
         if getattr(obj, 'course', None):

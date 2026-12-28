@@ -107,6 +107,7 @@ urlpatterns = [
     # Forum Pembelajaran & Aggregated Course Discussions Endpoints
     path("forum/categories/", api_views.ForumCategoryListAPIView.as_view()),
     path("forum/stats/", api_views.ForumStatsAPIView.as_view()),
+    path("forum/notifications/mark-read/", api_views.ForumNotificationsMarkReadAPIView.as_view()),
     path("forum/leaderboard/", api_views.ForumLeaderboardAPIView.as_view()),
     path("forum/topics/", api_views.ForumTopicListCreateAPIView.as_view()),
     path("forum/topics/<str:topic_id>/", api_views.ForumTopicDetailAPIView.as_view()),

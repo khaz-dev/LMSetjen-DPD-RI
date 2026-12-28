@@ -1566,6 +1566,22 @@ class QuestionAnswerMessageSendAPIView(generics.CreateAPIView):
                 file_name=file_name
             )
 
+            # Create in-app notification for question owner when someone else replies
+            if question.user and question.user != user:
+                try:
+                    replier_name = getattr(user, 'full_name', None) or user.username or "Rekan Pembelajar"
+                    qa_title = (question.title or "Pertanyaan Kursus").strip()
+                    qa_snippet = f"'{qa_title[:50]}...'" if len(qa_title) > 50 else f"'{qa_title}'"
+                    api_models.Notification.objects.create(
+                        user=question.user,
+                        course=course,
+                        type="New Course Question",
+                        title="Tanggapan Baru pada Diskusi Kursus",
+                        message=f"{replier_name} membalas diskusi kursus Anda: {qa_snippet} (#QA:{question.qa_id}).",
+                    )
+                except Exception:
+                    pass
+
             # Return the updated question with all messages
             question_serializer = api_serializer.Question_AnswerSerializer(question)
             return Response({"message": "Message Sent", "question": question_serializer.data})

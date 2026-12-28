@@ -423,7 +423,7 @@ class ForumTopicReplyCreateAPIView(generics.CreateAPIView):
                     user=topic.user,
                     type="Forum Reply",
                     title="Tanggapan Baru di Forum Pembelajaran",
-                    message=f"{author_name} memberikan tanggapan baru pada topik Anda: {topic_snippet}.",
+                    message=f"{author_name} memberikan tanggapan baru pada topik Anda: {topic_snippet} (#{topic.topic_id}).",
                 )
             except Exception:
                 pass
@@ -557,7 +557,7 @@ class ForumTopicToggleSolutionAPIView(generics.GenericAPIView):
                     user=message.user,
                     type="Forum Solution",
                     title="Jawaban Anda Ditandai Sebagai Solusi! (+20 XP)",
-                    message=f"Tanggapan Anda pada topik {topic_snippet} telah ditandai sebagai Solusi Terbaik oleh {marker_name}. Anda memperoleh +20 Poin Pembelajar!",
+                    message=f"Tanggapan Anda pada topik {topic_snippet} telah ditandai sebagai Solusi Terbaik oleh {marker_name}. Anda memperoleh +20 Poin Pembelajar! (#{topic.topic_id})",
                 )
             except Exception:
                 pass
@@ -727,6 +727,15 @@ class StudentAggregatedCourseDiscussionsAPIView(generics.ListAPIView):
             else:
                 queryset = queryset.filter(course__course_id=course_str)
 
+        # Optional qa_id filter for direct deep-linking regardless of page
+        qa_param = self.request.query_params.get('qa_id')
+        if qa_param:
+            qa_str = str(qa_param).strip()
+            if qa_str.isdigit():
+                queryset = queryset.filter(Q(qa_id=qa_str) | Q(id=int(qa_str)))
+            else:
+                queryset = queryset.filter(qa_id=qa_str)
+
         # Optional scope='mine' for "Diskusi Saya" tab (composable with status/search/sort filters)
         scope = self.request.query_params.get('scope')
         if scope == 'mine':
@@ -854,10 +863,19 @@ class ForumStatsAPIView(generics.GenericAPIView):
         my_topics_count = 0
         my_course_count = 0
 
+        unread_notifications_count = 0
+
         if user and user.is_authenticated:
             my_topics_count = learning_qs.filter(
                 Q(user=user) | Q(replies__user=user)
             ).distinct().count()
+            unread_notifications_count = api_models.Notification.objects.filter(
+                user=user,
+                seen=False,
+            ).filter(
+                Q(type__in=['Forum Reply', 'Forum Solution']) |
+                Q(type='New Course Question', teacher__isnull=True, message__icontains='(#QA:')
+            ).count()
 
             course_qs = api_models.Question_Answer.objects.all()
             if not is_admin_or_staff(user):
@@ -879,7 +897,34 @@ class ForumStatsAPIView(generics.GenericAPIView):
             'solved': learning_solved_count + course_solved_count,
             'my_topics': my_topics_count,
             'my_course_discussions': my_course_count,
+            'unread_notifications': unread_notifications_count,
         }, status=status.HTTP_200_OK)
+
+
+class ForumNotificationsMarkReadAPIView(generics.GenericAPIView):
+    """
+    Marks unread Forum & Course Discussion notifications as seen for the current user.
+    Optionally accepts topic_id or qa_id to only mark notifications for that thread.
+    """
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        topic_id = (request.data.get('topic_id') or '').strip()
+        qa_id = (request.data.get('qa_id') or '').strip()
+        qs = api_models.Notification.objects.filter(
+            user=request.user,
+            seen=False,
+        ).filter(
+            Q(type__in=['Forum Reply', 'Forum Solution']) |
+            Q(type='New Course Question', teacher__isnull=True, message__icontains='(#QA:')
+        )
+        if topic_id:
+            qs = qs.filter(message__icontains=f'(#{topic_id})')
+        elif qa_id:
+            qs = qs.filter(message__icontains=f'(#QA:{qa_id})')
+        updated = qs.update(seen=True)
+        return Response({'marked_read': updated}, status=status.HTTP_200_OK)
 
 
 class ForumLeaderboardAPIView(generics.GenericAPIView):
@@ -1115,7 +1160,7 @@ class ForumReportCreateAPIView(generics.CreateAPIView):
                     user=admin_user,
                     type='moderation',
                     title='Laporan Konten Forum Pembelajaran',
-                    content=f"Pengguna {user.username} melaporkan {target_desc} karena: {report.get_reason_display()}"
+                    message=f"Pengguna {user.username} melaporkan {target_desc} karena: {report.get_reason_display()}"
                 )
         except Exception:
             pass

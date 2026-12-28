@@ -81,6 +81,15 @@ function InAppNotificationBell() {
                 isActionable: true
             };
         }
+        if (cat === 'forum_report') {
+            return {
+                icon: 'fas fa-flag',
+                badgeClass: 'badge-rose',
+                label: item?.badge || 'Laporan Forum',
+                dotColor: '#e11d48',
+                isActionable: true
+            };
+        }
         if (cat === 'abuse' || bType === 'danger') {
             return {
                 icon: 'fas fa-triangle-exclamation',
@@ -262,6 +271,23 @@ function InAppNotificationBell() {
             }
         }
 
+        if (noti.type === 'Forum Reply' || noti.type === 'Forum Solution') {
+            window.dispatchEvent(new Event('notificationUpdated'));
+            const targetLink =
+                noti.link ||
+                (noti.forum_topic_id
+                    ? `/student/forum/?tab=learning-forum&topic=${noti.forum_topic_id}`
+                    : '/student/forum/?tab=my-discussions');
+            navigate(targetLink);
+            return;
+        }
+
+        if (!isInstructorMode && noti.type === 'New Course Question' && noti.link) {
+            window.dispatchEvent(new Event('notificationUpdated'));
+            navigate(noti.link);
+            return;
+        }
+
         if (noti.type === 'IDP_CORPU') {
             const txt = `${noti.title || ''} ${noti.message || ''}`.toLowerCase();
             if (txt.includes('dialog kinerja') || txt.includes('l3–l4') || txt.includes('l3-l4') || txt.includes('idp bawahan')) {
@@ -369,6 +395,7 @@ function InAppNotificationBell() {
 
             setNotifications(prev => prev.map(item => ({ ...item, seen: true })));
             setUnreadCount(0);
+            window.dispatchEvent(new Event('notificationUpdated'));
         } catch (err) {
             console.error('Failed to mark all as read:', err);
         } finally {
@@ -472,6 +499,18 @@ function InAppNotificationBell() {
                     icon: 'fas fa-circle-question',
                     badgeClass: 'badge-sky',
                     label: 'Pertanyaan Diskusi'
+                };
+            case 'Forum Reply':
+                return {
+                    icon: 'fas fa-comments',
+                    badgeClass: 'badge-teal',
+                    label: 'Balasan Forum'
+                };
+            case 'Forum Solution':
+                return {
+                    icon: 'fas fa-circle-check',
+                    badgeClass: 'badge-emerald',
+                    label: 'Solusi Forum'
                 };
             default:
                 return {

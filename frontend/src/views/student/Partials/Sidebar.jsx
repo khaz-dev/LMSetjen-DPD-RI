@@ -24,6 +24,28 @@ function Sidebar() {
     });
     const [hasCorpuAccess, setHasCorpuAccess] = useState(false);
     const [idpAlerts, setIdpAlerts] = useState({ needs_own_idp: false, needs_skp_activation: false, own_idp_status: 'NONE', subordinate_pending_count: 0 });
+    const [forumUnreadCount, setForumUnreadCount] = useState(0);
+
+    useEffect(() => {
+        if (!userData?.user_id) return;
+        let mounted = true;
+        const fetchForumUnread = () => {
+            api.get("forum/stats/")
+                .then((res) => {
+                    if (!mounted) return;
+                    setForumUnreadCount(Number(res.data?.unread_notifications || 0));
+                })
+                .catch(() => {});
+        };
+        fetchForumUnread();
+        window.addEventListener("notificationUpdated", fetchForumUnread);
+        window.addEventListener("refreshNotifications", fetchForumUnread);
+        return () => {
+            mounted = false;
+            window.removeEventListener("notificationUpdated", fetchForumUnread);
+            window.removeEventListener("refreshNotifications", fetchForumUnread);
+        };
+    }, [userData?.user_id]);
 
     useEffect(() => {
         if (!isInternalUser) return;
@@ -194,12 +216,29 @@ function Sidebar() {
                             <Link
                                 className={`student-nav-link modern-nav-link ${isActive("/student/forum") ? "active" : ""}`}
                                 to="/student/forum/"
-                                data-tooltip="Forum"
+                                data-tooltip={forumUnreadCount > 0 ? `Forum (${forumUnreadCount} notifikasi baru)` : "Forum"}
                             >
-                                <div className="student-nav-icon nav-icon">
+                                <div className="student-nav-icon nav-icon position-relative">
                                     <i className="fas fa-comments"></i>
+                                    {isCollapsed && forumUnreadCount > 0 && (
+                                        <span
+                                            className="position-absolute top-0 start-100 translate-middle p-1 rounded-circle bg-danger"
+                                            style={{ width: "8px", height: "8px" }}
+                                        />
+                                    )}
                                 </div>
-                                <span className="nav-text">Forum</span>
+                                <span className="nav-text d-flex align-items-center justify-content-between flex-grow-1 gap-1">
+                                    <span>Forum</span>
+                                    {!isCollapsed && forumUnreadCount > 0 && (
+                                        <span
+                                            className="badge rounded-pill bg-danger"
+                                            style={{ fontSize: "0.68rem", lineHeight: 1.2 }}
+                                            title={`${forumUnreadCount} notifikasi forum belum dibaca`}
+                                        >
+                                            {forumUnreadCount > 99 ? "99+" : forumUnreadCount}
+                                        </span>
+                                    )}
+                                </span>
                             </Link>
 
                             {isInternalUser && (

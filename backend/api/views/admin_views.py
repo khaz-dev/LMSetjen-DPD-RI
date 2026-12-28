@@ -4351,6 +4351,30 @@ class AdminHeaderStatsAPIView(generics.GenericAPIView):
                     'time': test.date.strftime('%d %b') if test.date else 'Baru'
                 })
 
+            # 3c2. Forum Reports pending review
+            try:
+                forum_reports_qs = api_models.ForumReport.objects.filter(
+                    status='pending'
+                ).select_related('reporter', 'topic', 'message').order_by('-created_at')
+                for fr in forum_reports_qs[:10]:
+                    reporter_name = fr.reporter.full_name if (fr.reporter and fr.reporter.full_name) else (fr.reporter.username if fr.reporter else 'Pengguna')
+                    target_desc = f"Balasan pada #{fr.topic.topic_id}" if fr.message else (f"Topik #{fr.topic.topic_id}" if fr.topic else "Konten Forum")
+                    reason_label = fr.get_reason_display() if hasattr(fr, 'get_reason_display') else fr.reason
+                    notifications_list.append({
+                        'id': f'forum_report_{fr.id}',
+                        'category': 'forum_report',
+                        'icon': 'fas fa-flag',
+                        'color': '#ef4444',
+                        'title': f'Aduan Forum: {reason_label[:30]}',
+                        'message': f'{target_desc} dilaporkan oleh {reporter_name}. Perlu tinjauan admin.',
+                        'link': f'/admin/reports/?tab=forum-reports&report_id={fr.id}',
+                        'badge': 'Laporan Forum',
+                        'badge_type': 'danger',
+                        'time': fr.created_at.strftime('%d %b') if fr.created_at else 'Baru'
+                    })
+            except Exception:
+                pass
+
             # 3d. User feedback (bugs / feature requests)
             pending_feedback = 0
             try:

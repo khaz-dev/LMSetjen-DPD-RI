@@ -380,6 +380,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
 
             setShowDetailModal(false);
             fetchForumReports();
+            window.dispatchEvent(new Event("notificationUpdated"));
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             console.error("Error updating forum report:", error);
@@ -424,6 +425,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
             });
 
             fetchForumReports();
+            window.dispatchEvent(new Event("notificationUpdated"));
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             console.error("Error toggling lock:", error);
@@ -465,6 +467,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
             });
 
             fetchForumReports();
+            window.dispatchEvent(new Event("notificationUpdated"));
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             console.error("Error deleting reported content:", error);
@@ -503,6 +506,7 @@ function ForumReportsTab({ refreshTrigger = 0, onMutationSuccess }) {
             });
 
             fetchForumReports();
+            window.dispatchEvent(new Event("notificationUpdated"));
             if (onMutationSuccess) onMutationSuccess();
         } catch (error) {
             console.error("Error dismissing report:", error);

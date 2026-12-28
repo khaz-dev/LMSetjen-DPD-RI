@@ -354,6 +354,7 @@ function Forum() {
         solved: 0,
         my_topics: 0,
         my_course_discussions: 0,
+        unread_notifications: 0,
     });
     const [enrolledCourses, setEnrolledCourses] = useState([]);
     const [selectedCourseFilter, setSelectedCourseFilter] = useState(searchParams.get("course") || "all");
@@ -556,9 +557,17 @@ function Forum() {
     }, [activeTab, topicsPage, coursePage, myTopicsPage, pageSize, selectedCategory, selectedCourseFilter, statusFilter, sortBy, debouncedSearchQuery]);
 
     useEffect(() => {
-        if (viewingTopic || searchParams.get("topic") || searchParams.get("topic_id")) return;
+        if (
+            viewingTopic ||
+            viewingCourseQA ||
+            searchParams.get("topic") ||
+            searchParams.get("topic_id") ||
+            searchParams.get("qa")
+        ) {
+            return;
+        }
         setSearchParams(buildListQueryParams(), { replace: true });
-    }, [buildListQueryParams, viewingTopic, searchParams, setSearchParams]);
+    }, [buildListQueryParams, viewingTopic, viewingCourseQA, searchParams, setSearchParams]);
 
     // -------------------------------------------------------------------------
     // 1. Fetch Categories (Rumpun Jabatan / Kompetensi) & Global Stats
@@ -583,12 +592,27 @@ function Forum() {
                     solved: res.data.solved || 0,
                     my_topics: res.data.my_topics || 0,
                     my_course_discussions: res.data.my_course_discussions || 0,
+                    unread_notifications: res.data.unread_notifications || 0,
                 });
             }
         } catch (err) {
             console.error("Error fetching forum stats:", err);
         }
     }, []);
+
+    const markForumNotificationsRead = useCallback(async (topicId = "", qaId = "") => {
+        if (!userData?.user_id) return;
+        try {
+            const payload = topicId ? { topic_id: topicId } : qaId ? { qa_id: qaId } : {};
+            const res = await useAxios.post("forum/notifications/mark-read/", payload);
+            if ((res.data?.marked_read || 0) > 0) {
+                fetchForumStats();
+                window.dispatchEvent(new Event("notificationUpdated"));
+            }
+        } catch (err) {
+            console.debug("Error marking forum notifications read:", err);
+        }
+    }, [userData?.user_id, fetchForumStats]);
 
     // -------------------------------------------------------------------------
     // 2. Fetch Topics for Forum Pembelajaran (Server-side Paginated)
@@ -811,6 +835,14 @@ function Forum() {
         fetchForumStats();
         fetchEnrolledCourses();
         fetchLeaderboard();
+
+        const handleNotiRefresh = () => fetchForumStats();
+        window.addEventListener("notificationUpdated", handleNotiRefresh);
+        window.addEventListener("refreshNotifications", handleNotiRefresh);
+        return () => {
+            window.removeEventListener("notificationUpdated", handleNotiRefresh);
+            window.removeEventListener("refreshNotifications", handleNotiRefresh);
+        };
     }, [fetchCategories, fetchForumStats, fetchEnrolledCourses, fetchLeaderboard]);
 
     useEffect(() => {
@@ -829,6 +861,9 @@ function Forum() {
         if (tab === "course-discussions" && ["bookmarked", "internal"].includes(statusFilter)) {
             setStatusFilter("all");
             setCoursePage(1);
+        }
+        if (tab === "my-discussions" && globalStats.unread_notifications > 0) {
+            markForumNotificationsRead();
         }
         setViewingTopic(null);
         setViewingCourseQA(null);
@@ -1141,6 +1176,9 @@ function Forum() {
         setTopicRepliesPage(1);
         setSearchParams({ topic: topic.topic_id });
         window.scrollTo({ top: 120, behavior: "smooth" });
+        if (globalStats.unread_notifications > 0) {
+            markForumNotificationsRead(topic.topic_id);
+        }
         try {
             const res = await useAxios.get(`forum/topics/${topic.topic_id}/`, {
                 params: { include_replies: 0 },
@@ -1156,7 +1194,7 @@ function Forum() {
         setSearchParams(buildListQueryParams(), { replace: true });
     };
 
-    // Deep-link direct URL handling: ?topic=<topic_id> (or legacy ?topic_id=<topic_id>)
+    // Deep-link direct URL handling: ?topic=<topic_id> (or legacy ?topic_id=<topic_id>) or ?qa=<qa_id>
     useEffect(() => {
         const topicParam = searchParams.get("topic") || searchParams.get("topic_id");
         if (topicParam && (!viewingTopic || viewingTopic.topic_id !== topicParam)) {
@@ -1169,7 +1207,32 @@ function Forum() {
                     console.error("Gagal membuka topik dari URL deep-link:", err);
                 });
         }
-    }, [searchParams]);
+        const qaParam = searchParams.get("qa");
+        if (qaParam && (!viewingCourseQA || String(viewingCourseQA.qa_id || viewingCourseQA.id) !== String(qaParam))) {
+            setActiveTab("course-discussions");
+            const matchedQA = safeCourseDiscussions.find(
+                (q) => String(q.qa_id || q.id) === String(qaParam)
+            );
+            if (matchedQA) {
+                setViewingCourseQA(matchedQA);
+                setViewingTopic(null);
+                setCourseQARepliesPage(1);
+            } else {
+                useAxios.get("student/course-discussions-all/", { params: { qa_id: qaParam, include_messages: 0 } })
+                    .then((res) => {
+                        const found = parsePaginatedResponse(res.data).results[0];
+                        if (found) {
+                            setViewingCourseQA(found);
+                            setViewingTopic(null);
+                            setCourseQARepliesPage(1);
+                        }
+                    })
+                    .catch((err) => {
+                        console.error("Gagal membuka diskusi kursus dari URL deep-link:", err);
+                    });
+            }
+        }
+    }, [searchParams, safeCourseDiscussions]);
 
     // Fallback clipboard copy
     const fallbackCopyText = (text) => {
@@ -2062,11 +2125,23 @@ function Forum() {
     // -------------------------------------------------------------------------
     // Open In-Place Course QA Details & Navigation
     // -------------------------------------------------------------------------
+    const handleBackToCourseQAList = () => {
+        setViewingCourseQA(null);
+        setSearchParams(buildListQueryParams(), { replace: true });
+    };
+
     const handleOpenCourseQA = (qa) => {
         setViewingCourseQA(qa);
         setViewingTopic(null);
         setCourseQARepliesPage(1);
+        const qaId = qa.qa_id || qa.id;
+        if (qaId) {
+            setSearchParams({ tab: "course-discussions", qa: String(qaId) });
+        }
         window.scrollTo({ top: 120, behavior: "smooth" });
+        if (qaId && globalStats.unread_notifications > 0) {
+            markForumNotificationsRead("", String(qaId));
+        }
     };
 
     // Helper to navigate to Course or Enrolled Course Classroom
@@ -2276,6 +2351,7 @@ function Forum() {
         courseDiscussions: globalStats.course_discussions,
         solved: globalStats.solved,
         myTotal: globalStats.my_topics + globalStats.my_course_discussions,
+        unreadNotifications: globalStats.unread_notifications || 0,
     }), [globalStats]);
 
     // Reusable Numbered Pagination Renderer
@@ -2512,6 +2588,14 @@ function Forum() {
                                             <span className="forum-pill-count">
                                                 {forumStats.myTotal}
                                             </span>
+                                            {forumStats.unreadNotifications > 0 && (
+                                                <span
+                                                    className="forum-pill-unread-badge"
+                                                    title={`${forumStats.unreadNotifications} notifikasi forum belum dibaca`}
+                                                >
+                                                    {forumStats.unreadNotifications > 99 ? "99+" : forumStats.unreadNotifications} baru
+                                                </span>
+                                            )}
                                         </button>
                                     </div>
 
@@ -3384,7 +3468,7 @@ function Forum() {
                                         <button
                                             type="button"
                                             className="btn-thread-back"
-                                            onClick={() => setViewingCourseQA(null)}
+                                            onClick={handleBackToCourseQAList}
                                         >
                                             <i className="fas fa-arrow-left"></i>
                                             <span>Kembali ke Diskusi Kursus</span>
