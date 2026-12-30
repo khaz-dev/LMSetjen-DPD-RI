@@ -460,9 +460,28 @@
 /* ==========================================================================
    2. COMPACT SEGMENTED NAVIGATION TABS
    ========================================================================== */
+.profile-tabs-scroll-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1.25rem;
+    max-width: 100%;
+}
+
+.profile-tabs-scroll-wrapper .profile-tabs-nav {
+    margin-bottom: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .profile-tabs-nav {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scroll-behavior: smooth;
     gap: 0.4rem;
     padding: 6px;
     background: #f1f5f9;
@@ -476,7 +495,7 @@
 }
 
 .profile-tab-btn {
-    flex: 1 0 auto;
+    flex: 0 0 auto;
     min-width: max-content;
     white-space: nowrap;
     display: inline-flex;
@@ -492,6 +511,29 @@
     border-radius: 8px;
     cursor: pointer;
     transition: all 0.2s ease;
+}
+
+.profile-tabs-scroll-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: var(--dpd-navy, #1e3a5f);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    transition: all 0.15s ease;
+}
+
+.profile-tabs-scroll-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
 }
 
 .profile-tab-btn:hover:not(.active) {

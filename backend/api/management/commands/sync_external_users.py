@@ -128,3 +128,9 @@ class Command(BaseCommand):
                 f"unchanged={unchanged}, failed={failed}"
             )
         )
+
+        try:
+            from django.core.management import call_command
+            call_command("sync_sotk_hierarchy")
+        except Exception as sotk_err:
+            self.stderr.write(f"Warning gagal menjalankan sync_sotk_hierarchy: {sotk_err}")

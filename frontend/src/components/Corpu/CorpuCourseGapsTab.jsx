@@ -294,13 +294,38 @@ function CorpuCourseGapsTab({ refreshTrigger = 0 }) {
                                                     )}
                                                 </td>
                                                 <td className="text-center">
-                                                    <Link
-                                                        to={it.action_url || "/admin/course-create/"}
-                                                        className="btn btn-outline-primary btn-sm py-1 px-2 d-inline-flex align-items-center justify-content-center"
-                                                        style={{ fontSize: "0.73rem" }}
-                                                    >
-                                                        {it.source === "HCDP" || it.source === "IDP" ? "Kelola di HCDP" : "Buat Kursus LMS"}
-                                                    </Link>
+                                                    {(() => {
+                                                        const params = new URLSearchParams({
+                                                            title: it.title || "",
+                                                            description: it.detail ? `${it.source_label}: ${it.detail}` : "",
+                                                            gap_id: it.gap_id || "",
+                                                            gap_source: it.source || "",
+                                                        });
+                                                        const createUrl = `/instructor/create-course/?${params.toString()}`;
+                                                        return (
+                                                            <div className="d-flex flex-wrap justify-content-center gap-1">
+                                                                <Link
+                                                                    to={createUrl}
+                                                                    className="btn btn-primary btn-sm py-1 px-2 d-inline-flex align-items-center justify-content-center"
+                                                                    style={{ fontSize: "0.72rem" }}
+                                                                    title="Buka form pembuatan kursus LMS dengan judul & deskripsi terisi otomatis dari Gap ini"
+                                                                >
+                                                                    <i className="fas fa-plus-circle me-1" />
+                                                                    Buat Kursus dari Gap
+                                                                </Link>
+                                                                {(it.source === "HCDP" || it.source === "IDP") && (
+                                                                    <Link
+                                                                        to="/admin/hcdp/"
+                                                                        className="btn btn-outline-secondary btn-sm py-1 px-2 d-inline-flex align-items-center justify-content-center"
+                                                                        style={{ fontSize: "0.72rem" }}
+                                                                        title="Lihat atau kelola program di HCDP"
+                                                                    >
+                                                                        HCDP
+                                                                    </Link>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                 </td>
                                             </tr>
                                         ))

@@ -1492,6 +1492,13 @@ class SyncExternalUsersAPIView(APIView):
                 f"{len(sync_results['errors'])} errors"
             )
 
+            # Otomatis sinkronkan hierarki SOTK (OrganizationUnit.parent & Profile.unor_induk_nama)
+            try:
+                from django.core.management import call_command
+                call_command('sync_sotk_hierarchy')
+            except Exception as sotk_err:
+                print(f"[SyncSOTK] Warning running sync_sotk_hierarchy: {sotk_err}")
+
             # Invalidate evaluation leaderboard cache if any users were created or updated
             if sync_results['created'] > 0 or sync_results['updated'] > 0:
                 try:

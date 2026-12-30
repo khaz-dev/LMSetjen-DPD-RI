@@ -8,6 +8,8 @@ import UserAvatar from '../../components/Common/UserAvatar';
 import apiInstance from '../../utils/axios';
 import '../../components/Notification/InAppNotificationBell.css';
 import './AdminHeader.css';
+import './adminProfileDropdown.css';
+import { getAdminMenuConfig } from './adminProfileMenu';
 
 function AdminHeader() {
     const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -271,33 +273,11 @@ function AdminHeader() {
         return safeAdminNotifications;
     }, [safeAdminNotifications, notiFilterStatus, getAdminNotiMeta]);
 
-    // Admin menu items (6 Menu Utama + 1 Dropdown ASN Corpu agar tetap sejajar di dalam 1400px)
-    const corpuSubItems = [
-        { to: "/admin/corpu-governance/", icon: "fas fa-user-shield", text: "Corpu Governance & Master Data" },
-        { to: "/admin/hcdp/", icon: "fas fa-sitemap", text: "HCDP Tingkat Instansi" },
-        { to: "/admin/corpu-idp-rekap/", icon: "fas fa-clipboard-check", text: "Verifikasi IDP (Kel. Keahlian & CLO)" },
-        { to: "/admin/evaluation/", icon: "fas fa-chart-line", text: "Evaluasi Corpu" },
-    ];
+    const { corpuSubItems, moreSubItems, adminMenuItems } = getAdminMenuConfig(isSuperAdmin);
     const isCorpuActive = corpuSubItems.some((sub) => isActive(sub.to));
-
-    const moreSubItems = [
-        { to: "/admin/reports/", icon: "fas fa-shield-alt", text: "Moderasi & Masukan", requiresSuperAdmin: false },
-        { to: "/admin/system/", icon: "fas fa-server", text: "Diagnostik & Sistem", requiresSuperAdmin: true },
-    ].filter((sub) => !sub.requiresSuperAdmin || isSuperAdmin);
     const isMoreActive = moreSubItems.some((sub) => isActive(sub.to));
 
-    const adminMenuItems = [
-        { to: "/admin/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard", shortText: "Dashboard", requiresSuperAdmin: false },
-        { to: "/admin/users/", icon: "fas fa-users", text: "Kelola Pengguna", shortText: "Pengguna", requiresSuperAdmin: false },
-        { to: "#asn-corpu", icon: "fas fa-university", text: "ASN Corpu (IDP/HCDP)", shortText: "ASN Corpu", requiresSuperAdmin: false, children: corpuSubItems, menuKey: "corpu" },
-        { to: "/admin/content-management/", icon: "fas fa-cogs", text: "Manajemen Konten", shortText: "Konten", requiresSuperAdmin: false },
-        { to: "#lainnya", icon: "fas fa-sliders-h", text: "Moderasi & Sistem", shortText: "Lainnya", requiresSuperAdmin: false, children: moreSubItems, menuKey: "more" },
-        { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar", shortText: "Keluar", requiresSuperAdmin: false }
-    ];
-
-    const filteredMenuItems = adminMenuItems.filter(item =>
-        !item.requiresSuperAdmin || isSuperAdmin
-    );
+    const filteredMenuItems = adminMenuItems;
 
     const renderDropdownItems = (items) => (
         items.map((item, index) => {
@@ -624,9 +604,9 @@ function AdminHeader() {
                             )}
                         </div>
 
-                        {/* Role Status Indicator (hanya tampil di >=1400px agar navbar tidak meluber di 1200-1399px) */}
+                        {/* Role Status Indicator (tampil di >=1200px / xl termasuk Nest Hub Max 1280x800) */}
                         {isLoggedIn() && isAdmin && (
-                            <span className="nav-item profile-role-status-separator d-none d-xxl-inline-flex">
+                            <span className="nav-item profile-role-status-separator d-none d-xl-inline-flex">
                                 <RoleIndicator compact={true} isAdmin={true} />
                             </span>
                         )}

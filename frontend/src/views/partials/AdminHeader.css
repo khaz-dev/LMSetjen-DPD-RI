@@ -1415,6 +1415,11 @@ body .admin-header .admin-profile-dropdown .dropdown-item.active-item {
         padding: 0.25rem 0.45rem;
         font-size: 0.74rem;
     }
+
+    .profile-role-status-separator .role-badge-compact {
+        padding: 0.24rem 0.45rem !important;
+        font-size: 0.7rem !important;
+    }
 }
 
 @media (max-width: 1199.98px) {

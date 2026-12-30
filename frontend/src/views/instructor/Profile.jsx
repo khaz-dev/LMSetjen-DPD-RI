@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useRef, useMemo } from "react";
+import React, { useState, useEffect, useContext, useRef, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { switchRoleAndNavigate } from "../../utils/roleUtils";
 import BaseHeader from "../partials/BaseHeader";
@@ -180,6 +180,40 @@ function Profile() {
 
     // Active Tab State: 'general', 'employee', 'roles', 'social'
     const [activeTab, setActiveTab] = useState("general");
+
+    const tabsScrollRef = useRef(null);
+    const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+    const [canScrollTabsRight, setCanScrollTabsRight] = useState(false);
+
+    const updateTabScrollButtons = useCallback(() => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        setCanScrollTabsLeft(el.scrollLeft > 4);
+        setCanScrollTabsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        updateTabScrollButtons();
+        const timer = setTimeout(updateTabScrollButtons, 150);
+        window.addEventListener("resize", updateTabScrollButtons);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener("resize", updateTabScrollButtons);
+        };
+    }, [updateTabScrollButtons, activeTab]);
+
+    const scrollTabsBy = (delta) => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        el.scrollBy({ left: delta, behavior: "smooth" });
+    };
+
+    const handleSelectProfileTab = (tabKey, e) => {
+        setActiveTab(tabKey);
+        if (e?.currentTarget?.scrollIntoView) {
+            e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+        }
+    };
 
     // Profile form state
     const [profileData, setProfileData] = useState({
@@ -1301,80 +1335,110 @@ function Profile() {
                             </div>
 
                             {/* ========================================================
-                                COMPACT SEGMENTED NAVIGATION TABS
+                                COMPACT SEGMENTED NAVIGATION TABS (1-LINE SCROLLABLE)
                                 ======================================================== */}
-                            <div className="profile-tabs-nav">
-                                <button
-                                    type="button"
-                                    className={`profile-tab-btn ${activeTab === "general" ? "active" : ""}`}
-                                    onClick={() => setActiveTab("general")}
+                            <div className="profile-tabs-scroll-wrapper d-flex align-items-center gap-1 mb-3">
+                                {canScrollTabsLeft && (
+                                    <button
+                                        type="button"
+                                        className="profile-tabs-scroll-btn"
+                                        onClick={() => scrollTabsBy(-240)}
+                                        title="Geser ke tab sebelumnya"
+                                        aria-label="Geser tab ke kiri"
+                                    >
+                                        <i className="fas fa-chevron-left"></i>
+                                    </button>
+                                )}
+                                <div
+                                    ref={tabsScrollRef}
+                                    onScroll={updateTabScrollButtons}
+                                    className="profile-tabs-nav flex-nowrap overflow-auto flex-grow-1 mb-0"
+                                    style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
                                 >
-                                    <i className="fas fa-user-circle"></i>
-                                    <span>Data Utama & Akun</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn flex-shrink-0 ${activeTab === "general" ? "active" : ""}`}
+                                        onClick={(e) => handleSelectProfileTab("general", e)}
+                                    >
+                                        <i className="fas fa-user-circle"></i>
+                                        <span>Data Utama & Akun</span>
+                                    </button>
 
-                                <button
-                                    type="button"
-                                    className={`profile-tab-btn ${activeTab === "employee" ? "active" : ""}`}
-                                    onClick={() => setActiveTab("employee")}
-                                >
-                                    {(profileData.user_type === 'INTERNAL' || profileData.is_internal) ? (
-                                        <>
-                                            <i className="fas fa-landmark"></i>
-                                            <span>Kepegawaian DPD RI</span>
-                                        </>
-                                    ) : profileData.user_type === 'ASN' ? (
-                                        <>
-                                            <i className="fas fa-id-badge"></i>
-                                            <span>Kepegawaian & Instansi ASN</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <i className="fas fa-globe"></i>
-                                            <span>Data Kepesertaan & Domisili</span>
-                                        </>
-                                    )}
-                                </button>
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn flex-shrink-0 ${activeTab === "employee" ? "active" : ""}`}
+                                        onClick={(e) => handleSelectProfileTab("employee", e)}
+                                    >
+                                        {(profileData.user_type === 'INTERNAL' || profileData.is_internal) ? (
+                                            <>
+                                                <i className="fas fa-landmark"></i>
+                                                <span>Kepegawaian DPD RI</span>
+                                            </>
+                                        ) : profileData.user_type === 'ASN' ? (
+                                            <>
+                                                <i className="fas fa-id-badge"></i>
+                                                <span>Kepegawaian & Instansi ASN</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <i className="fas fa-globe"></i>
+                                                <span>Data Kepesertaan & Domisili</span>
+                                            </>
+                                        )}
+                                    </button>
 
-                                <button
-                                    type="button"
-                                    className={`profile-tab-btn ${activeTab === "roles" ? "active" : ""}`}
-                                    onClick={() => setActiveTab("roles")}
-                                >
-                                    <i className="fas fa-user-graduate"></i>
-                                    <span>Profil Peran (Instruktur & Peserta)</span>
-                                    <span className="tab-pill-role-badge">Terpadu</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn flex-shrink-0 ${activeTab === "roles" ? "active" : ""}`}
+                                        onClick={(e) => handleSelectProfileTab("roles", e)}
+                                    >
+                                        <i className="fas fa-user-graduate"></i>
+                                        <span>Profil Peran (Instruktur & Peserta)</span>
+                                        <span className="tab-pill-role-badge">Terpadu</span>
+                                    </button>
 
-                                <button
-                                    type="button"
-                                    className={`profile-tab-btn ${activeTab === "social" ? "active" : ""}`}
-                                    onClick={() => setActiveTab("social")}
-                                >
-                                    <i className="fas fa-share-nodes"></i>
-                                    <span>Media Sosial & Tautan</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn flex-shrink-0 ${activeTab === "social" ? "active" : ""}`}
+                                        onClick={(e) => handleSelectProfileTab("social", e)}
+                                    >
+                                        <i className="fas fa-share-nodes"></i>
+                                        <span>Media Sosial & Tautan</span>
+                                    </button>
 
-                                <button
-                                    type="button"
-                                    className={`profile-tab-btn ${activeTab === "achievements" ? "active" : ""}`}
-                                    onClick={() => setActiveTab("achievements")}
-                                >
-                                    <i className="fas fa-trophy text-warning"></i>
-                                    <span>Prestasi & Lencana Pengajar</span>
-                                    {teachingGamification && (
-                                        <span 
-                                            className="badge rounded-pill text-white ms-1" 
-                                            style={{ 
-                                                backgroundColor: teachingGamification.level_color || '#0ea5e9',
-                                                fontSize: '0.66rem',
-                                                padding: '2px 7px'
-                                            }}
-                                        >
-                                            Lv. {teachingGamification.level}
-                                        </span>
-                                    )}
-                                </button>
+                                    <button
+                                        type="button"
+                                        className={`profile-tab-btn flex-shrink-0 ${activeTab === "achievements" ? "active" : ""}`}
+                                        onClick={(e) => handleSelectProfileTab("achievements", e)}
+                                    >
+                                        <i className="fas fa-trophy text-warning"></i>
+                                        <span>Prestasi & Lencana Pengajar</span>
+                                        {teachingGamification && (
+                                            <span 
+                                                className="badge rounded-pill text-white ms-1" 
+                                                style={{ 
+                                                    backgroundColor: teachingGamification.level_color || '#0ea5e9',
+                                                    fontSize: '0.66rem',
+                                                    padding: '2px 7px'
+                                                }}
+                                            >
+                                                Lv. {teachingGamification.level}
+                                            </span>
+                                        )}
+                                    </button>
+                                </div>
+                                {canScrollTabsRight && (
+                                    <button
+                                        type="button"
+                                        className="profile-tabs-scroll-btn"
+                                        onClick={() => scrollTabsBy(240)}
+                                        title="Ada tab lain di sebelah kanan — klik untuk menggeser"
+                                        aria-label="Geser tab ke kanan"
+                                    >
+                                        <span className="d-none d-sm-inline me-1">Tab Lain</span>
+                                        <i className="fas fa-chevron-right"></i>
+                                    </button>
+                                )}
                             </div>
 
                             {/* ========================================================

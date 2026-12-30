@@ -74,6 +74,8 @@ RUMPUN_SEED_VERSION="rumpun-7-v3"
 RUMPUN_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/rumpun_seed_version"
 UNOR_INDUK_VERSION="unor-induk-v1"
 UNOR_INDUK_MARKER_FILE="${DEPLOY_STATE_DIR}/unor_induk_version"
+SOTK_HIERARCHY_VERSION="sotk-hierarchy-v1"
+SOTK_HIERARCHY_MARKER_FILE="${DEPLOY_STATE_DIR}/sotk_hierarchy_version"
 HCDP_FORUM_SEED_VERSION="hcdp-forum-v2"
 HCDP_FORUM_SEED_MARKER_FILE="${DEPLOY_STATE_DIR}/hcdp_forum_seed_version"
 MANTATYPE_CORPU_VERSION="mantatype-corpu-v1"
@@ -446,7 +448,12 @@ setup_public_stats_cache_and_cron() {
     ensure_cron_job \
         "send_idp_reminders" \
         "0 1 * * 1 ${docker_bin} exec lms_backend python manage.py send_idp_reminders >> /var/log/lms_idp_reminders.log 2>&1" \
-        "IDP & Quarterly Evaluation Reminders (Monday 08:00 WIB / 01:00 UTC)"
+        "IDP, Quarterly Evaluation, & SE LAN 9/2025 Reminders (Monday 08:00 WIB / 01:00 UTC)"
+
+    ensure_cron_job \
+        "send_se_lan_reminders" \
+        "30 1 1 * * ${docker_bin} exec lms_backend python manage.py send_idp_reminders --mode se_lan_9_2025 >> /var/log/lms_se_lan_reminders.log 2>&1" \
+        "Monthly SE LAN 9/2025 Generic Competency Acceleration Reminders (1st of month 08:30 WIB / 01:30 UTC)"
 
     # Configure logrotate for /var/log/lms_external_user_sync.log
     if [ -d /etc/logrotate.d ]; then
@@ -840,6 +847,17 @@ run_corpu_and_data_seeds() {
             printf '%s\n' "$UNOR_INDUK_VERSION" > "$UNOR_INDUK_MARKER_FILE"
         else
             print_warning "Internal Unor Induk backfill encountered a warning (continuing deployment)"
+        fi
+    fi
+    if [ -f "$SOTK_HIERARCHY_MARKER_FILE" ] && [ "$(cat "$SOTK_HIERARCHY_MARKER_FILE" 2>/dev/null || true)" = "$SOTK_HIERARCHY_VERSION" ]; then
+        print_success "SOTK OrganizationUnit hierarchy sync (${SOTK_HIERARCHY_VERSION}) already applied; skipping"
+    else
+        print_verbose "Syncing SOTK OrganizationUnit parent hierarchy..."
+        if run_compose exec -T backend python manage.py sync_sotk_hierarchy 2>&1 | tail -10; then
+            mkdir -p "$DEPLOY_STATE_DIR"
+            printf '%s\n' "$SOTK_HIERARCHY_VERSION" > "$SOTK_HIERARCHY_MARKER_FILE"
+        else
+            print_warning "SOTK hierarchy sync encountered a warning (continuing deployment)"
         fi
     fi
     if [ -f "$HCDP_FORUM_SEED_MARKER_FILE" ] && [ "$(cat "$HCDP_FORUM_SEED_MARKER_FILE" 2>/dev/null || true)" = "$HCDP_FORUM_SEED_VERSION" ]; then

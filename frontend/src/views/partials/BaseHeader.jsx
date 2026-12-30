@@ -14,6 +14,8 @@ import RoleIndicator from "../../components/RoleIndicator";
 import InAppNotificationBell from "../../components/Notification/InAppNotificationBell";
 import UserAvatar from "../../components/Common/UserAvatar";
 import './BaseHeader.css';
+import './adminProfileDropdown.css';
+import { getAdminMenuConfig } from './adminProfileMenu';
 
 // Module-level cache for trending searches across page navigations
 let cachedTrendingSearches = null;
@@ -560,23 +562,68 @@ function BaseHeader() {
         { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar" }
     ];
 
-    const adminMenuItems = [
-        { to: "/admin/dashboard/", icon: "bi bi-grid-fill", text: "Dashboard", requiresSuperAdmin: false },
-        { to: "/admin/users/", icon: "fas fa-users", text: "Kelola Pengguna", requiresSuperAdmin: false },
-        // ✨ PHASE 4: Unified content management page (replaces Review Kursus, Kurasi Testimoni, Kelola Materi)
-        { to: "/admin/content-management/", icon: "fas fa-cogs", text: "Manajemen Konten", requiresSuperAdmin: false },
-        // ✨ PHASE 4.210: Unified reports page (includes abuse reports and other system reports)
-        { to: "/admin/reports/", icon: "fas fa-file-alt", text: "Laporan Sistem", requiresSuperAdmin: false },
-        { to: "/admin/documentation/", icon: "fas fa-book", text: "Dokumentasi Sistem", requiresSuperAdmin: false },
-        // ✨ PHASE 11.1: User Feedback Management
-        { to: "/admin/feedback/", icon: "fas fa-comments", text: "Manajemen Masukan", requiresSuperAdmin: false },
-        { to: "/admin/system/", icon: "fas fa-cogs", text: "Pengaturan Sistem", requiresSuperAdmin: true },
-        { to: "/logout/", icon: "fas fa-sign-out-alt", text: "Keluar", requiresSuperAdmin: false }
-    ];
+    const { adminMenuItems } = getAdminMenuConfig(isSuperAdmin);
+    const filteredAdminMenuItems = adminMenuItems;
 
-    // ✨ PHASE X: Filter admin menu items based on super admin privileges
-    const filteredAdminMenuItems = adminMenuItems.filter(item =>
-        !item.requiresSuperAdmin || isSuperAdmin
+    const renderAdminProfileDropdownItems = (items) => (
+        items.map((item, index) => {
+            if (item.to === "/logout/") {
+                return (
+                    <li key={index} className="admin-profile-li">
+                        <button
+                            className="dropdown-item admin-profile-item admin-profile-logout"
+                            onClick={() => {
+                                setDropdownOpen(false);
+                                handleLogout();
+                            }}
+                        >
+                            <span className="admin-profile-icon">
+                                <i className={item.icon}></i>
+                            </span>
+                            <span className="admin-profile-text">{item.text}</span>
+                        </button>
+                    </li>
+                );
+            }
+            if (item.children) {
+                return (
+                    <React.Fragment key={index}>
+                        <li className="admin-profile-li px-3 pt-2 pb-1 text-uppercase text-muted" style={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.04em' }}>
+                            {item.text}
+                        </li>
+                        {item.children.map((sub) => (
+                            <li key={sub.to} className="admin-profile-li">
+                                <Link
+                                    to={sub.to}
+                                    className={`dropdown-item admin-profile-item ${isActive(sub.to) ? 'active-item active' : ''}`}
+                                    onClick={() => setDropdownOpen(false)}
+                                >
+                                    <span className="admin-profile-icon">
+                                        <i className={sub.icon}></i>
+                                    </span>
+                                    <span className="admin-profile-text">{sub.text}</span>
+                                </Link>
+                            </li>
+                        ))}
+                    </React.Fragment>
+                );
+            }
+            const isItemActive = isActive(item.to);
+            return (
+                <li key={index} className="admin-profile-li">
+                    <Link
+                        className={`dropdown-item admin-profile-item ${isItemActive ? "active-item active" : ""}`}
+                        to={item.to}
+                        onClick={() => setDropdownOpen(false)}
+                    >
+                        <span className="admin-profile-icon">
+                            <i className={item.icon}></i>
+                        </span>
+                        <span className="admin-profile-text">{item.text}</span>
+                    </Link>
+                </li>
+            );
+        })
     );
 
     // Render dropdown items
@@ -987,13 +1034,37 @@ function BaseHeader() {
                                                 {renderAdminAvatarInNav()}
                                                 <i className="fas fa-shield-alt nav-admin-role-icon"></i>
                                             </div>
-                                            {/* ✨ PHASE X: Use admin-profile-dropdown class and add header like AdminHeader */}
+                                            {/* Sinkron dengan AdminHeader: Header profil + menu ASN Corpu & Admin */}
                                             <ul className={`dropdown-menu admin-profile-dropdown ${dropdownOpen ? 'show' : ''}`}>
-                                                <li><h6 className="dropdown-header">
-                                                    <i className="fas fa-shield-alt me-2"></i>
-                                                    Panel Admin
-                                                </h6></li>
-                                                {renderDropdownItems(filteredAdminMenuItems)}
+                                                <li className="admin-profile-header">
+                                                    <div className="admin-profile-header-user">
+                                                        <div className="admin-profile-header-avatar">
+                                                            <UserAvatar
+                                                                src={profile?.image}
+                                                                name={profile?.full_name || userData?.full_name || 'Administrator'}
+                                                                userId={userData?.user_id}
+                                                                role={isSuperAdmin ? 'Super Administrator' : 'Administrator'}
+                                                                userType={profile?.user_type || userData?.user_type}
+                                                                organization={profile?.unor_nama || profile?.organization_unit_name}
+                                                                position={profile?.position_name || profile?.jabatan_name || profile?.jenis_jabatan}
+                                                                isOwnProfile={true}
+                                                                size={34}
+                                                                className="admin-profile-header-avatar-img"
+                                                            />
+                                                        </div>
+                                                        <div className="admin-profile-header-info">
+                                                            <div className="admin-profile-header-name" title={profile?.full_name || userData?.full_name || 'Administrator'}>
+                                                                {profile?.full_name || userData?.full_name || 'Administrator'}
+                                                            </div>
+                                                            <div className="admin-profile-header-role">
+                                                                <i className="fas fa-shield-alt me-1 text-warning"></i>
+                                                                <span>{isSuperAdmin ? 'Super Administrator' : 'Administrator'}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </li>
+                                                <li><hr className="admin-profile-divider" /></li>
+                                                {renderAdminProfileDropdownItems(filteredAdminMenuItems)}
                                             </ul>
                                         </div>
                                     ) : currentMenuType === 'instructor' ? (

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import Sidebar from "./Partials/Sidebar";
 import Header from "./Partials/Header";
@@ -50,8 +50,21 @@ const getDraftKey = () => {
 };
 
 function CourseCreate() {
-    // Restore initial state from localStorage if available
+    const [searchParams] = useSearchParams();
+    const gapTitle = (searchParams.get("title") || "").trim();
+    const gapDescription = (searchParams.get("description") || "").trim();
+    const gapId = (searchParams.get("gap_id") || "").trim();
+    const gapSource = (searchParams.get("gap_source") || "").trim();
+
+    // Restore initial state from localStorage if available (prioritize Gap Kursus query params if provided)
     const [courseData, setCourseData] = useState(() => {
+        if (gapTitle) {
+            return {
+                ...DEFAULT_COURSE_DATA,
+                title: gapTitle,
+                description: gapDescription ? `<p>${gapDescription}</p>` : DEFAULT_COURSE_DATA.description,
+            };
+        }
         try {
             const saved = localStorage.getItem(getDraftKey());
             if (saved) {
@@ -607,6 +620,30 @@ function CourseCreate() {
                             ) : (
                                 <form onSubmit={handleSubmit} className="form-body-modern">
                                     {/* Create course form (initial state) */}
+
+                                    {gapTitle && (
+                                        <div
+                                            className="d-flex align-items-center justify-content-between mb-3 p-2.5 px-3 rounded-3 shadow-sm"
+                                            style={{ backgroundColor: "#eff6ff", border: "1px solid #bfdbfe", borderLeft: "4px solid #2563eb" }}
+                                        >
+                                            <div className="d-flex align-items-center gap-2.5">
+                                                <div
+                                                    className="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center"
+                                                    style={{ width: "30px", height: "30px", fontSize: "13px" }}
+                                                >
+                                                    <i className="fas fa-lightbulb"></i>
+                                                </div>
+                                                <div>
+                                                    <span className="fw-bold text-primary small">
+                                                        Diisi Otomatis dari Backlog Gap Kursus ({gapSource || "Corpu"}{gapId ? ` • ${gapId}` : ""})
+                                                    </span>
+                                                    <div className="text-muted" style={{ fontSize: "12px" }}>
+                                                        Setelah kursus ini dipublikasikan, sistem akan menautkannya otomatis ke program HCDP yang cocok.
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {/* Banner Pemulihan Draf Otomatis */}
                                     {draftRestored && (

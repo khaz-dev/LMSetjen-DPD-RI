@@ -2,6 +2,7 @@ import csv
 import io
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q, Avg, Count, Sum
 from django.http import HttpResponse
 from django.utils import timezone
@@ -20,6 +21,7 @@ from api.models import Course, KirkpatrickEvaluation, EnrolledCourse, Notificati
 from .models import (
     CorpuRoleAssignment,
     CompetencyDictionary,
+    JobRumpun,
     JobCompetencyStandard,
     UnitIKU,
     HCDPPeriod,
@@ -43,6 +45,7 @@ from .serializers import (
     OrganizationUnitSimpleSerializer,
     PositionSimpleSerializer,
     CompetencyDictionarySerializer,
+    JobRumpunSerializer,
     JobCompetencyStandardSerializer,
     UnitIKUSerializer,
     CourseSimpleSerializer,
@@ -344,13 +347,16 @@ class CorpuLookupOptionsAPIView(APIView):
         positions = Position.objects.all().order_by('name')[:200]
         courses = _get_deduplicated_published_courses(limit=200)
         forum_topics = ForumTopic.objects.order_by('-id')[:100]
-        job_groups = sorted(
-            set(
-                JobCompetencyStandard.objects.filter(is_active=True)
-                .exclude(job_group='')
-                .values_list('job_group', flat=True)
-            )
+        _ensure_default_rumpuns()
+        rumpun_names = set(
+            JobRumpun.objects.filter(is_active=True).values_list('name', flat=True)
         )
+        rumpun_names.update(
+            JobCompetencyStandard.objects.filter(is_active=True)
+            .exclude(job_group='')
+            .values_list('job_group', flat=True)
+        )
+        job_groups = sorted(rumpun_names)
         job_titles = list(
             JobCompetencyStandard.objects.filter(is_active=True)
             .exclude(job_title='')
@@ -376,15 +382,147 @@ class CorpuPageNumberPagination(PageNumberPagination):
     max_page_size = 200
 
 
+OFFICIAL_DEFAULT_RUMPUNS = (
+    ('RMP-01', 'Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)', 'Jabatan fungsional dan pelaksana pendukung fungsi legislasi, analisis kebijakan, dan aspirasi daerah.', 1),
+    ('RMP-02', 'Rumpun 2 — Persidangan & Risalah Legislatif (T.02)', 'Pengelola persidangan, perisalah legislatif, dan dukungan teknis AKD.', 2),
+    ('RMP-03', 'Rumpun 3 — Perancangan & Layanan Hukum (T.03)', 'Perancang peraturan perundang-undangan, analis hukum, dan layanan produk hukum.', 3),
+    ('RMP-04', 'Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04)', 'Pranata komputer, pengelola data/sistem informasi, pranata humas, pustakawan, dan keprotokolan.', 4),
+    ('RMP-05', 'Rumpun 5 — SDM, Arsip, Layanan Umum, & Kesehatan (T.05)', 'Analis SDM aparatur, asesor, arsiparis, tata usaha, layanan umum, dan kesehatan.', 5),
+    ('RMP-06', 'Rumpun 6 — Perencanaan, Anggaran, PBJ, & Pengawasan (T.06)', 'Perencana, analis anggaran, pengelola keuangan/BMN, pengadaan barang/jasa, dan auditor/inspektorat.', 6),
+    ('RMP-07', 'Rumpun 7 — Pimpinan & Manajerial (JPT / Administrator / Kepala Kantor)', 'Pejabat Pimpinan Tinggi, Administrator, Pengawas, dan Kepala Kantor Daerah.', 7),
+)
+
+
+def _resolve_rumpun_by_name(name):
+    clean = (name or '').strip()
+    if not clean:
+        return None
+    return JobRumpun.objects.filter(name__iexact=clean).first()
+
+
+def _ensure_default_rumpuns():
+    """Mengisi Master Rumpun secara idempoten dari 7 rumpun resmi + job_group valid di SKJ."""
+    existing_names = {n.strip().lower() for n in JobRumpun.objects.values_list('name', flat=True)}
+    existing_codes = {c.strip().upper() for c in JobRumpun.objects.values_list('code', flat=True)}
+    if not existing_names:
+        for code, name, desc, order in OFFICIAL_DEFAULT_RUMPUNS:
+            JobRumpun.objects.get_or_create(
+                code=code,
+                defaults={'name': name, 'description': desc, 'display_order': order, 'is_active': True},
+            )
+            existing_names.add(name.lower())
+            existing_codes.add(code.upper())
+
+    extra_groups = (
+        JobCompetencyStandard.objects.exclude(job_group='')
+        .values_list('job_group', flat=True)
+        .distinct()
+    )
+    next_idx = JobRumpun.objects.count() + 1
+    for grp in extra_groups:
+        g_clean = (grp or '').strip()
+        if not g_clean or g_clean.lower() in existing_names:
+            continue
+        # Jangan pernah membuat rumpun pecahan 'Jabatan Administrasi <angka>'
+        if re.match(r'^jabatan\s+administrasi\s+\d+$', g_clean, re.I):
+            continue
+        code = f'RMP-{next_idx:02d}'
+        while code in existing_codes:
+            next_idx += 1
+            code = f'RMP-{next_idx:02d}'
+        JobRumpun.objects.create(
+            code=code,
+            name=g_clean[:150],
+            display_order=next_idx,
+            is_active=True,
+        )
+        existing_names.add(g_clean.lower())
+        existing_codes.add(code)
+        next_idx += 1
+
+
+class JobRumpunViewSet(viewsets.ModelViewSet):
+    """CRUD Master Rumpun Jabatan dengan Cascade Rename ke JobCompetencyStandard & CorpuRoleAssignment."""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsSuperAdminOrAdminForCorpu]
+    serializer_class = JobRumpunSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        _ensure_default_rumpuns()
+        qs = JobRumpun.objects.all().order_by('display_order', 'code', 'name')
+        is_active = self.request.query_params.get('is_active')
+        if is_active in ('true', 'false'):
+            qs = qs.filter(is_active=(is_active == 'true'))
+        return qs
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        old_name = (instance.name or '').strip()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            updated_obj = serializer.save()
+            new_name = (updated_obj.name or '').strip()
+            updated_jobs = 0
+            updated_roles = 0
+            updated_comps = 0
+            if old_name and new_name and old_name != new_name:
+                updated_jobs = JobCompetencyStandard.objects.filter(
+                    Q(rumpun=updated_obj) | Q(job_group__iexact=old_name)
+                ).update(job_group=new_name, rumpun=updated_obj)
+                updated_roles = CorpuRoleAssignment.objects.filter(
+                    Q(rumpun=updated_obj) | Q(expertise_field__iexact=old_name)
+                ).update(expertise_field=new_name, rumpun=updated_obj)
+                for comp in CompetencyDictionary.objects.filter(target_rumpuns=updated_obj):
+                    if old_name.lower() in (comp.target_position_name or '').lower():
+                        comp.target_position_name = comp.target_position_name.replace(old_name, new_name)[:200]
+                        comp.save(update_fields=['target_position_name', 'updated_at'])
+                        updated_comps += 1
+
+        data = self.get_serializer(updated_obj).data
+        data['cascade_updated_jobs'] = updated_jobs
+        data['cascade_updated_roles'] = updated_roles
+        data['cascade_updated_competencies'] = updated_comps
+        return Response(data)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        jobs_cnt = JobCompetencyStandard.objects.filter(
+            Q(rumpun=instance) | Q(rumpun__isnull=True, job_group__iexact=instance.name)
+        ).count()
+        kk_cnt = CorpuRoleAssignment.objects.filter(role_type='KELOMPOK_KEAHLIAN').filter(
+            Q(rumpun=instance) | Q(rumpun__isnull=True, expertise_field__iexact=instance.name)
+        ).count()
+        if jobs_cnt > 0 or kk_cnt > 0:
+            return Response(
+                {
+                    'detail': (
+                        f"Rumpun '{instance.name}' masih digunakan oleh {jobs_cnt} jabatan SKJ "
+                        f"dan {kk_cnt} penugasan Kelompok Keahlian. Pindahkan jabatan terlebih dahulu atau nonaktifkan rumpun."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class JobCompetencyStandardViewSet(viewsets.ModelViewSet):
     """CRUD Master Rumpun Kepakaran & Standar Kompetensi Jabatan (Persesjen 5/2023)."""
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsSuperAdminOrAdminForCorpu]
     serializer_class = JobCompetencyStandardSerializer
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     pagination_class = CorpuPageNumberPagination
 
     def get_queryset(self):
-        qs = JobCompetencyStandard.objects.all().order_by('job_group', 'job_title')
+        qs = JobCompetencyStandard.objects.select_related('rumpun').prefetch_related(
+            'competencies',
+            'recommended_courses',
+        ).order_by('job_group', 'job_title')
         job_group = (self.request.query_params.get('job_group') or '').strip()
         if job_group:
             qs = qs.filter(job_group__iexact=job_group)
@@ -410,6 +548,397 @@ class JobCompetencyStandardViewSet(viewsets.ModelViewSet):
             response.data['group_summary'] = summary
             response.data['total_all'] = total_all
         return response
+
+    @staticmethod
+    def _sync_job_indicator_relations(job_obj):
+        """Menormalkan kode indikator SKJ, menyinkronkan M2M CompetencyDictionary, & menautkan kursus terkait."""
+        rumpun_to_tcode = {
+            'RMP-01': 'T.01',
+            'RMP-02': 'T.02',
+            'RMP-03': 'T.03',
+            'RMP-04': 'T.04',
+            'RMP-05': 'T.05',
+            'RMP-06': 'T.06',
+        }
+        rumpun_code = job_obj.rumpun.code if job_obj.rumpun else ''
+        fallback_tcode = rumpun_to_tcode.get(rumpun_code, 'T.05')
+        comp_map = {c.code.upper(): c for c in CompetencyDictionary.objects.filter(is_active=True)}
+
+        levels = list(job_obj.competency_levels or [])
+        normalized_levels = []
+        matched_comps = []
+        seen_comp_ids = set()
+        levels_changed = False
+
+        for item in levels:
+            if not isinstance(item, dict):
+                continue
+            raw_code = str(item.get('code') or '').strip().upper()
+            code = fallback_tcode if raw_code == 'TEKNIS' else raw_code
+            if code != raw_code:
+                levels_changed = True
+            comp_obj = comp_map.get(code)
+            new_item = dict(item)
+            if comp_obj:
+                new_item['code'] = comp_obj.code
+                if new_item.get('name') != comp_obj.name or new_item.get('category') != comp_obj.category:
+                    new_item['name'] = comp_obj.name
+                    new_item['category'] = comp_obj.category
+                    levels_changed = True
+                if comp_obj.id not in seen_comp_ids:
+                    matched_comps.append(comp_obj)
+                    seen_comp_ids.add(comp_obj.id)
+            normalized_levels.append(new_item)
+
+        if levels_changed:
+            job_obj.competency_levels = normalized_levels
+            job_obj.save(update_fields=['competency_levels', 'updated_at'])
+
+        if matched_comps:
+            job_obj.competencies.set(matched_comps)
+            # Auto-link kursus wajib/rekomendasi jika belum ada recommended_courses
+            if not job_obj.recommended_courses.exists():
+                course_ids = list(
+                    HCDPLearningProgram.objects.filter(
+                        competency_need__competency__in=matched_comps,
+                        linked_course__isnull=False,
+                    ).values_list('linked_course_id', flat=True).distinct()[:10]
+                )
+                if course_ids:
+                    job_obj.recommended_courses.set(course_ids)
+
+    def _sync_job_rumpun(self, serializer):
+        rumpun = serializer.validated_data.get('rumpun')
+        job_group = serializer.validated_data.get('job_group')
+        extra = {}
+        if rumpun is not None:
+            extra['job_group'] = rumpun.name[:150]
+        elif job_group:
+            resolved = _resolve_rumpun_by_name(job_group)
+            if resolved:
+                extra['rumpun'] = resolved
+                extra['job_group'] = resolved.name[:150]
+        job_obj = serializer.save(**extra)
+        self._sync_job_indicator_relations(job_obj)
+        return job_obj
+
+    def perform_create(self, serializer):
+        self._sync_job_rumpun(serializer)
+
+    def perform_update(self, serializer):
+        self._sync_job_rumpun(serializer)
+
+    @action(detail=False, methods=['post'], url_path='bulk-reassign')
+    def bulk_reassign(self, request):
+        """Memindahkan beberapa jabatan SKJ sekaligus ke rumpun target."""
+        job_ids = request.data.get('job_ids') or []
+        job_group = (request.data.get('job_group') or '').strip()
+        if not isinstance(job_ids, list) or not job_ids:
+            return Response({'detail': 'Pilih minimal 1 jabatan untuk dipindahkan.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not job_group:
+            return Response({'detail': 'Rumpun tujuan wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        target_rumpun = _resolve_rumpun_by_name(job_group)
+        final_group = target_rumpun.name[:150] if target_rumpun else job_group[:150]
+        with transaction.atomic():
+            updated_count = JobCompetencyStandard.objects.filter(id__in=job_ids).update(
+                job_group=final_group,
+                rumpun=target_rumpun,
+            )
+        return Response({'updated_count': updated_count, 'job_group': final_group})
+
+    @action(detail=False, methods=['get'], url_path='import-template')
+    def import_template(self, request):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Master Jabatan SKJ'
+        ws.append(['job_title', 'job_group', 'job_code', 'summary', 'source_regulation', 'is_active'])
+        ws.append([
+            'Analis Kebijakan Ahli Muda',
+            'Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)',
+            'JF-AK-02',
+            'Melaksanakan analisis dan perumusan kebijakan di bidang legislasi dan aspirasi daerah.',
+            'Persesjen DPD RI No. 5 Tahun 2023',
+            'YA',
+        ])
+        ws2 = wb.create_sheet(title='Detail 15 Indikator SKJ')
+        ws2.append(['job_title', 'code', 'category', 'name', 'level'])
+        ws2.append(['Analis Kebijakan Ahli Muda', 'M.01', 'MANAJERIAL', 'Integritas', 3])
+        ws2.append(['Analis Kebijakan Ahli Muda', 'T.01', 'TEKNIS', 'Analisis Kebijakan, Legislasi, & Aspirasi Daerah', 4])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = 'attachment; filename="template_master_jabatan_skj.xlsx"'
+        return response
+
+    @action(detail=False, methods=['post'], url_path='import-file')
+    def import_file(self, request):
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response({'error': 'File Excel/CSV wajib diunggah.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            rows = _read_tabular_upload(uploaded)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        created_count = 0
+        updated_count = 0
+        errors = []
+        for idx, row in enumerate(rows, start=2):
+            title = (row.get('job_title') or '').strip()
+            if not title:
+                errors.append(f"Baris {idx}: kolom 'job_title' wajib diisi.")
+                continue
+            raw_group = (row.get('job_group') or '').strip()[:150]
+            resolved_rumpun = _resolve_rumpun_by_name(raw_group)
+            defaults = {
+                'job_group': resolved_rumpun.name[:150] if resolved_rumpun else raw_group,
+                'rumpun': resolved_rumpun,
+                'job_code': (row.get('job_code') or '').strip()[:50],
+                'summary': (row.get('summary') or '').strip(),
+                'source_regulation': (row.get('source_regulation') or 'Persesjen DPD RI No. 5 Tahun 2023').strip()[:200],
+                'is_active': _parse_bool(row.get('is_active'), True),
+            }
+            job_obj, created = JobCompetencyStandard.objects.update_or_create(
+                job_title=title[:255],
+                defaults=defaults,
+            )
+            self._sync_job_indicator_relations(job_obj)
+            if created:
+                created_count += 1
+            else:
+                updated_count += 1
+
+        _ensure_default_rumpuns()
+
+        indicators_updated_jobs = 0
+        if (uploaded.name or '').lower().endswith('.xlsx'):
+            try:
+                uploaded.seek(0)
+                wb_ind = openpyxl.load_workbook(uploaded, data_only=True)
+                if 'Detail 15 Indikator SKJ' in wb_ind.sheetnames:
+                    ws_ind = wb_ind['Detail 15 Indikator SKJ']
+                    ind_rows = list(ws_ind.iter_rows(values_only=True))
+                    if ind_rows:
+                        ind_headers = [str(h or '').strip().lower() for h in ind_rows[0]]
+                        grouped_inds = {}
+                        for r in ind_rows[1:]:
+                            if not any(r):
+                                continue
+                            rmap = {ind_headers[i]: (r[i] if i < len(r) else '') for i in range(len(ind_headers))}
+                            j_title = str(rmap.get('job_title') or '').strip()
+                            code = str(rmap.get('code') or '').strip()
+                            if not j_title or not code:
+                                continue
+                            try:
+                                lvl = max(1, min(5, int(rmap.get('level') or 1)))
+                            except (TypeError, ValueError):
+                                lvl = 1
+                            norm_t = ' '.join(j_title.lower().split())
+                            grouped_inds.setdefault(norm_t, []).append({
+                                'code': code,
+                                'category': str(rmap.get('category') or 'TEKNIS').strip().upper(),
+                                'name': str(rmap.get('name') or code).strip(),
+                                'level': lvl,
+                            })
+                        for norm_t, ind_list in grouped_inds.items():
+                            std_obj = JobCompetencyStandard.objects.filter(normalized_title=norm_t).first()
+                            if std_obj:
+                                std_obj.competency_levels = ind_list
+                                std_obj.save(update_fields=['competency_levels', 'updated_at'])
+                                indicators_updated_jobs += 1
+            except Exception:
+                pass
+
+        return Response({
+            'created': created_count,
+            'updated': updated_count,
+            'indicators_updated_jobs': indicators_updated_jobs,
+            'errors': errors,
+            'total_processed': created_count + updated_count,
+        })
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        qs = self.get_queryset()
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Master Jabatan SKJ'
+
+        headers = ['No', 'Nama Jabatan', 'Rumpun Kepakaran', 'Kode Jabatan', 'Jumlah Indikator SKJ', 'Ikhtisar Jabatan', 'Regulasi Sumber', 'Status']
+        header_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+        header_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
+        for col_idx, h in enumerate(headers, start=1):
+            c = ws.cell(row=1, column=col_idx, value=h)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal='center', vertical='center')
+
+        for idx, item in enumerate(qs, start=1):
+            ws.append([
+                idx,
+                item.job_title,
+                item.job_group or '-',
+                item.job_code or '-',
+                len(item.competency_levels or []),
+                item.summary or '',
+                item.source_regulation or '',
+                'Aktif' if item.is_active else 'Nonaktif',
+            ])
+
+        for i, w in enumerate([6, 40, 48, 16, 20, 50, 28, 12], start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+
+        # Sheet 2: Detail 15 Indikator SKJ per Jabatan
+        ws2 = wb.create_sheet(title='Detail 15 Indikator SKJ')
+        headers2 = ['job_title', 'code', 'category', 'name', 'level']
+        for col_idx, h in enumerate(headers2, start=1):
+            c = ws2.cell(row=1, column=col_idx, value=h)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal='center', vertical='center')
+        for item in qs:
+            for ind in (item.competency_levels or []):
+                ws2.append([
+                    item.job_title,
+                    ind.get('code', ''),
+                    ind.get('category', ''),
+                    ind.get('name', ''),
+                    ind.get('level', 1),
+                ])
+        for i, w in enumerate([40, 12, 18, 48, 10], start=1):
+            ws2.column_dimensions[get_column_letter(i)].width = w
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = 'attachment; filename="Master_Jabatan_SKJ_Rumpun.xlsx"'
+        return response
+
+    @staticmethod
+    def _collect_unmapped_simantap_titles():
+        from userauths.models import Profile
+
+        mapped_norm = set(
+            JobCompetencyStandard.objects.values_list('normalized_title', flat=True)
+        )
+        candidates = {}
+        for name in Position.objects.exclude(name='').values_list('name', flat=True).distinct():
+            clean = ' '.join((name or '').strip().split())
+            norm = clean.lower()
+            if clean and norm not in mapped_norm and norm not in candidates:
+                candidates[norm] = clean
+        for jenjang in (
+            Profile.objects.filter(user__is_active=True)
+            .exclude(asn_jenjang_jabatan__isnull=True)
+            .exclude(asn_jenjang_jabatan='')
+            .values_list('asn_jenjang_jabatan', flat=True)
+            .distinct()
+        ):
+            clean = ' '.join((jenjang or '').strip().split())
+            norm = clean.lower()
+            if clean and norm not in mapped_norm and norm not in candidates:
+                candidates[norm] = clean
+        return sorted(candidates.values(), key=lambda x: x.lower())
+
+    @action(detail=False, methods=['get'], url_path='unmapped-simantap')
+    def unmapped_simantap(self, request):
+        """Mengembalikan daftar jabatan dari SIMANTAP/Profil yang belum terpetakan di Master SKJ."""
+        from corpu.management.commands.reorganize_skj_rumpun import classify_job_title_to_rumpun
+
+        titles = self._collect_unmapped_simantap_titles()
+        items = [
+            {
+                'job_title': t,
+                'suggested_rumpun': classify_job_title_to_rumpun(t),
+            }
+            for t in titles[:100]
+        ]
+        return Response({'total_unmapped': len(titles), 'items': items})
+
+    @action(detail=False, methods=['post'], url_path='auto-classify-administrasi')
+    def auto_classify_administrasi(self, request):
+        """Memetakan otomatis jabatan berlabel Jabatan Administrasi (RMP-08) ke RMP-01..RMP-07 berdasarkan kata kunci jabatan."""
+        from corpu.management.commands.reorganize_skj_rumpun import classify_job_title_to_rumpun
+
+        candidates = list(
+            JobCompetencyStandard.objects.filter(
+                Q(rumpun__code='RMP-08') | Q(job_group__iexact='Jabatan Administrasi') | Q(rumpun__isnull=True)
+            )
+        )
+        rumpun_by_name = {r.name.strip().lower(): r for r in JobRumpun.objects.filter(is_active=True)}
+        breakdown_map = {}
+        updated_count = 0
+
+        with transaction.atomic():
+            for item in candidates:
+                suggested_name = classify_job_title_to_rumpun(item.job_title)
+                target_rumpun = rumpun_by_name.get((suggested_name or '').strip().lower())
+                if not target_rumpun or target_rumpun.code == 'RMP-08':
+                    continue
+                if item.rumpun_id != target_rumpun.id or item.job_group != target_rumpun.name:
+                    item.rumpun = target_rumpun
+                    item.job_group = target_rumpun.name[:150]
+                    item.save(update_fields=['rumpun', 'job_group', 'updated_at'])
+                    updated_count += 1
+                    key = target_rumpun.code
+                    if key not in breakdown_map:
+                        breakdown_map[key] = {'code': target_rumpun.code, 'name': target_rumpun.name, 'count': 0}
+                    breakdown_map[key]['count'] += 1
+
+        remaining = JobCompetencyStandard.objects.filter(
+            Q(rumpun__code='RMP-08') | Q(job_group__iexact='Jabatan Administrasi')
+        ).count()
+        return Response({
+            'total_scanned': len(candidates),
+            'updated_count': updated_count,
+            'remaining_in_rmp08': remaining,
+            'breakdown': sorted(breakdown_map.values(), key=lambda x: x['code']),
+        })
+
+    @action(detail=False, methods=['post'], url_path='sync-from-simantap')
+    def sync_from_simantap(self, request):
+        """Memetakan otomatis jabatan baru SIMANTAP ke Master SKJ dengan 15 indikator standar."""
+        from corpu.management.commands.reorganize_skj_rumpun import (
+            _default_skj_levels_for,
+            classify_job_title_to_rumpun,
+        )
+
+        requested_titles = request.data.get('job_titles')
+        if isinstance(requested_titles, list) and requested_titles:
+            titles = [' '.join(str(t).strip().split()) for t in requested_titles if str(t).strip()]
+        else:
+            titles = self._collect_unmapped_simantap_titles()
+
+        created_count = 0
+        with transaction.atomic():
+            for title in titles:
+                norm = title.lower()
+                if JobCompetencyStandard.objects.filter(normalized_title=norm).exists():
+                    continue
+                rumpun = classify_job_title_to_rumpun(title)
+                JobCompetencyStandard.objects.create(
+                    job_title=title[:255],
+                    job_group=rumpun[:150],
+                    summary=f'Standar Kompetensi Jabatan {title} (sinkronisasi SIMANTAP).',
+                    competency_levels=_default_skj_levels_for(title, rumpun),
+                    source_regulation='Persesjen DPD RI No. 5 Tahun 2023 (Sync SIMANTAP)',
+                    is_active=True,
+                )
+                created_count += 1
+        _ensure_default_rumpuns()
+        return Response({'created_count': created_count, 'total_checked': len(titles)})
 
 
 class CorpuRoleAssignmentViewSet(viewsets.ModelViewSet):
@@ -443,8 +972,23 @@ class CorpuRoleAssignmentViewSet(viewsets.ModelViewSet):
             )
         return qs
 
+    def _sync_role_rumpun(self, serializer, **extra):
+        rumpun = serializer.validated_data.get('rumpun')
+        exp = serializer.validated_data.get('expertise_field')
+        if rumpun is not None:
+            extra['expertise_field'] = rumpun.name[:150]
+        elif exp:
+            resolved = _resolve_rumpun_by_name(exp)
+            if resolved:
+                extra['rumpun'] = resolved
+                extra['expertise_field'] = resolved.name[:150]
+        return serializer.save(**extra)
+
     def perform_create(self, serializer):
-        serializer.save(assigned_by=self.request.user)
+        self._sync_role_rumpun(serializer, assigned_by=self.request.user)
+
+    def perform_update(self, serializer):
+        self._sync_role_rumpun(serializer)
 
 
 class CompetencyDictionaryViewSet(viewsets.ModelViewSet):
@@ -460,7 +1004,9 @@ class CompetencyDictionaryViewSet(viewsets.ModelViewSet):
         return [IsSuperAdminOrAdminForCorpu()]
 
     def get_queryset(self):
-        qs = CompetencyDictionary.objects.select_related('organization_unit', 'target_position')
+        qs = CompetencyDictionary.objects.select_related('organization_unit', 'target_position').prefetch_related(
+            'target_rumpuns', 'target_job_standards'
+        )
         category = self.request.query_params.get('category')
         if category:
             qs = qs.filter(category=category)
@@ -492,8 +1038,62 @@ class CompetencyDictionaryViewSet(viewsets.ModelViewSet):
             response.data['total_all'] = CompetencyDictionary.objects.count()
         return response
 
+    @staticmethod
+    def _sync_structured_targets(comp, has_explicit_rumpuns=False, has_explicit_jobs=False):
+        txt = (comp.target_position_name or '').strip()
+        txt_lower = txt.lower()
+        new_scope = 'BY_RUMPUN_JABATAN'
+
+        if 'seluruh asn' in txt_lower or 'seluruh jabatan asn' in txt_lower:
+            new_scope = 'ALL_ASN'
+        elif 'pejabat pengawas' in txt_lower or 'talent pool' in txt_lower:
+            new_scope = 'MANAJERIAL_LEADERS'
+            if not has_explicit_rumpuns:
+                rmp_07 = list(JobRumpun.objects.filter(code='RMP-07', is_active=True))
+                if rmp_07:
+                    comp.target_rumpuns.set(rmp_07)
+        else:
+            if not has_explicit_rumpuns and txt:
+                matched_rumpuns = [
+                    r for r in JobRumpun.objects.filter(is_active=True)
+                    if r.name.lower() in txt_lower
+                ]
+                if matched_rumpuns:
+                    comp.target_rumpuns.set(matched_rumpuns)
+            if not has_explicit_jobs and txt:
+                matched_jobs = [
+                    j for j in JobCompetencyStandard.objects.filter(is_active=True)
+                    if j.job_title.lower() in txt_lower
+                ]
+                if matched_jobs:
+                    comp.target_job_standards.set(matched_jobs)
+
+        update_fields = []
+        if comp.target_scope != new_scope:
+            comp.target_scope = new_scope
+            update_fields.append('target_scope')
+        if not txt and (comp.target_rumpuns.exists() or comp.target_job_standards.exists()):
+            combined = [r.name for r in comp.target_rumpuns.all()] + [j.job_title for j in comp.target_job_standards.all()]
+            comp.target_position_name = '; '.join(combined)[:200]
+            update_fields.append('target_position_name')
+        if update_fields:
+            comp.save(update_fields=update_fields + ['updated_at'])
+
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        comp = serializer.save(created_by=self.request.user)
+        self._sync_structured_targets(
+            comp,
+            has_explicit_rumpuns='target_rumpuns' in self.request.data,
+            has_explicit_jobs='target_job_standards' in self.request.data,
+        )
+
+    def perform_update(self, serializer):
+        comp = serializer.save()
+        self._sync_structured_targets(
+            comp,
+            has_explicit_rumpuns='target_rumpuns' in self.request.data,
+            has_explicit_jobs='target_job_standards' in self.request.data,
+        )
 
     @action(detail=False, methods=['get'], url_path='import-template')
     def import_template(self, request):
@@ -595,6 +1195,197 @@ class CompetencyDictionaryViewSet(viewsets.ModelViewSet):
 # FASE 2: HCDP TINGKAT INSTANSI (KEPKA LAN NOMOR 604/K.1/HKM.02.2/2025)
 # ==============================================================================
 
+SE_LAN_9_2025_TARGETS = (
+    {
+        'key': 'LITERASI_DIGITAL',
+        'title': 'Literasi Digital',
+        'target_pct': 50,
+        'competency_codes': ('GEN-DIG-01', 'GEN-DIG-02', 'GEN-SIS-01'),
+        'keywords': ('literasi digital', 'digital mindset', 'sistem informasi internal', 'e-office', 'keamanan informasi', 'spbe'),
+    },
+    {
+        'key': 'ADAPTASI_INOVASI',
+        'title': 'Adaptasi dan Inovasi',
+        'target_pct': 6,
+        'competency_codes': ('GEN-INO-01',),
+        'keywords': ('adaptasi', 'inovasi', 'design thinking'),
+    },
+    {
+        'key': 'RAMAH_LINGKUNGAN',
+        'title': 'Praktik Ramah Lingkungan',
+        'target_pct': 6,
+        'competency_codes': ('GEN-ENV-01',),
+        'keywords': ('ramah lingkungan', 'green practice', 'paperless', 'keberlanjutan'),
+    },
+    {
+        'key': 'LAYANAN_UNGGUL',
+        'title': 'Layanan Unggul (Prima)',
+        'target_pct': 50,
+        'competency_codes': ('GEN-LAY-01',),
+        'keywords': ('layanan unggul', 'pelayanan prima'),
+    },
+    {
+        'key': 'ANTI_KORUPSI',
+        'title': 'Anti Korupsi',
+        'target_pct': 50,
+        'competency_codes': ('GEN-AKR-01',),
+        'keywords': ('anti korupsi', 'antikorupsi', 'gratifikasi', 'berintegritas'),
+    },
+)
+
+
+def _build_se_lan_9_2025_monitoring(all_programs, active_plan_items):
+    """Menghitung capaian target kompetensi generik nasional sesuai SE Kepala LAN No. 9/K.1/HKM.02.2/2025."""
+    from api.models import Certificate
+
+    internal_users_rows = list(
+        User.objects.filter(
+            Q(is_internal=True) | Q(user_type='INTERNAL'),
+            is_active=True,
+        ).values('id', 'profile__organization_unit_id', 'profile__organization_unit__name')
+    )
+    total_asn = len(internal_users_rows)
+    user_unit_map = {}
+    unit_totals = {}
+    for row in internal_users_rows:
+        uid = row['id']
+        unit_id = row.get('profile__organization_unit_id')
+        unit_name = (row.get('profile__organization_unit__name') or 'Belum Terpetakan Unit').strip()
+        user_unit_map[uid] = (unit_id, unit_name)
+        unit_totals.setdefault(unit_name, {'unit_id': unit_id, 'unit_name': unit_name, 'total_asn': 0})
+        unit_totals[unit_name]['total_asn'] += 1
+
+    active_dict_codes = set(
+        CompetencyDictionary.objects.filter(
+            code__in=[c for t in SE_LAN_9_2025_TARGETS for c in t['competency_codes']],
+            is_active=True,
+        ).values_list('code', flat=True)
+    )
+
+    all_linked_course_ids = set()
+    programs_by_code = {}
+    for need, prog in all_programs:
+        code = need.competency.code if need.competency else ''
+        if code:
+            programs_by_code.setdefault(code, []).append(prog)
+            if prog.linked_course_id:
+                all_linked_course_ids.add(prog.linked_course_id)
+
+    cert_users_by_course = {}
+    if all_linked_course_ids:
+        for cid, uid in (
+            Certificate.objects.filter(
+                course_id__in=all_linked_course_ids,
+                is_valid=True,
+            )
+            .exclude(integrity_status='rejected')
+            .values_list('course_id', 'user_id')
+        ):
+            cert_users_by_course.setdefault(cid, set()).add(uid)
+        for cid, uid in (
+            EnrolledCourse.objects.filter(
+                course_id__in=all_linked_course_ids,
+                cached_completion_percentage__gte=100,
+            ).values_list('course_id', 'user_id')
+        ):
+            cert_users_by_course.setdefault(cid, set()).add(uid)
+
+    items = []
+    for spec in SE_LAN_9_2025_TARGETS:
+        codes = set(spec['competency_codes'])
+        keywords = spec['keywords']
+        matched_progs = []
+        for c in codes:
+            matched_progs.extend(programs_by_code.get(c, []))
+        course_ids = {p.linked_course_id for p in matched_progs if p.linked_course_id}
+
+        planned_users = set()
+        realized_users = set()
+        rpl_realized_users = set()
+        for it in active_plan_items:
+            it_code = it.get('competency__code') or ''
+            it_desc = (it.get('competency_description') or '').lower()
+            is_match = (
+                (it_code in codes)
+                or (it.get('linked_course_id') in course_ids)
+                or any(kw in it_desc for kw in keywords)
+            )
+            if not is_match:
+                continue
+            uid = it.get('idp__user_id')
+            if not uid:
+                continue
+            planned_users.add(uid)
+            if int(it.get('realized_jp') or 0) > 0:
+                realized_users.add(uid)
+                if it.get('pathway') == 'RPL':
+                    rpl_realized_users.add(uid)
+
+        for cid in course_ids:
+            realized_users.update(cert_users_by_course.get(cid, set()))
+
+        target_pct = spec['target_pct']
+        target_asn_count = round(total_asn * target_pct / 100) if total_asn > 0 else 0
+        realized_count = len(realized_users)
+        planned_count = len(planned_users)
+        realized_pct = round((realized_count / total_asn) * 100, 1) if total_asn > 0 else 0.0
+        planned_pct = round((planned_count / total_asn) * 100, 1) if total_asn > 0 else 0.0
+        gap_pct = max(0.0, round(target_pct - realized_pct, 1))
+
+        unit_planned = {}
+        unit_realized = {}
+        for uid in planned_users:
+            _, uname = user_unit_map.get(uid, (None, 'Belum Terpetakan Unit'))
+            unit_planned[uname] = unit_planned.get(uname, 0) + 1
+        for uid in realized_users:
+            _, uname = user_unit_map.get(uid, (None, 'Belum Terpetakan Unit'))
+            unit_realized[uname] = unit_realized.get(uname, 0) + 1
+
+        unit_breakdown = []
+        for uname, uinfo in unit_totals.items():
+            u_total = uinfo['total_asn']
+            if u_total <= 0:
+                continue
+            u_realized = unit_realized.get(uname, 0)
+            u_planned = unit_planned.get(uname, 0)
+            u_realized_pct = round((u_realized / u_total) * 100, 1)
+            unit_breakdown.append({
+                'unit_id': uinfo['unit_id'],
+                'unit_name': uname,
+                'total_asn': u_total,
+                'planned_asn_count': u_planned,
+                'realized_asn_count': u_realized,
+                'realized_pct': u_realized_pct,
+                'gap_pct': max(0.0, round(target_pct - u_realized_pct, 1)),
+                'is_target_met': u_realized_pct >= target_pct,
+            })
+        unit_breakdown.sort(key=lambda x: (x['realized_pct'], -x['total_asn'], x['unit_name']))
+
+        items.append({
+            'key': spec['key'],
+            'title': spec['title'],
+            'target_pct': target_pct,
+            'target_asn_count': target_asn_count,
+            'competency_codes': list(spec['competency_codes']),
+            'dictionary_ready': any(c in active_dict_codes for c in codes),
+            'hcdp_programs_count': len(matched_progs),
+            'planned_asn_count': planned_count,
+            'planned_pct': planned_pct,
+            'realized_asn_count': realized_count,
+            'rpl_realized_asn_count': len(rpl_realized_users),
+            'realized_pct': realized_pct,
+            'gap_pct': gap_pct,
+            'is_target_met': realized_pct >= target_pct,
+            'unit_breakdown': unit_breakdown,
+        })
+
+    return {
+        'regulation': 'SE Kepala LAN No. 9/K.1/HKM.02.2/2025',
+        'total_asn': total_asn,
+        'items': items,
+    }
+
+
 class HCDPPeriodViewSet(viewsets.ModelViewSet):
     """CRUD Periode HCDP 5 Tahunan + Ringkasan Formulir 1-6, Verifikasi CLO, Penetapan PPK, & Ekspor Excel."""
     authentication_classes = [JWTAuthentication]
@@ -611,6 +1402,26 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated_obj = serializer.save()
+
+        sync_to_idp = request.data.get('sync_to_idp', True)
+        if isinstance(sync_to_idp, str):
+            sync_to_idp = sync_to_idp.lower() in ('true', '1', 'yes')
+        synced_idp_periods = 0
+        if sync_to_idp and (updated_obj.executive_summary or '').strip():
+            synced_idp_periods = IDPPeriod.objects.filter(
+                hcdp_period=updated_obj
+            ).update(priority_direction=updated_obj.executive_summary.strip())
+
+        data = self.get_serializer(updated_obj).data
+        data['synced_idp_periods'] = synced_idp_periods
+        return Response(data)
 
     @action(detail=True, methods=['get'], url_path='workspace')
     def workspace(self, request, pk=None):
@@ -661,7 +1472,15 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
                 idp__period__year__gte=period.start_year,
                 idp__period__year__lte=period.end_year,
                 idp__status__in=('APPROVED_CLO', 'ACTIVE_SKP'),
-            ).values('idp__user_id', 'linked_course_id', 'competency_id', 'competency_description', 'realized_jp')
+            ).values(
+                'idp__user_id',
+                'linked_course_id',
+                'competency_id',
+                'competency__code',
+                'competency_description',
+                'pathway',
+                'realized_jp',
+            )
         )
         linked_course_ids = [p.linked_course_id for _, p in all_programs if p.linked_course_id]
         enrolled_by_course = dict(
@@ -690,11 +1509,14 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
                 'lms_enrolled': int(enrolled_by_course.get(prog.linked_course_id, 0)) if prog.linked_course_id else 0,
             }
 
+        se_lan_monitoring = _build_se_lan_9_2025_monitoring(all_programs, active_plan_items)
+
         return Response({
             'period': HCDPPeriodSerializer(period).data,
             'years': years,
             'mandates': StrategicMandateSerializer(mandates, many=True).data,
             'program_realizations': program_realizations,
+            'se_lan_9_2025_monitoring': se_lan_monitoring,
             'stats': {
                 'mandates_count': mandates.count(),
                 'total_programs': total_programs,
@@ -1049,6 +1871,172 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
         response['Content-Disposition'] = f'attachment; filename="HCDP_{period.start_year}_{period.end_year}.xlsx"'
         return response
 
+    @action(detail=True, methods=['get'], url_path='export-se-lan-9-2025')
+    def export_se_lan_9_2025(self, request, pk=None):
+        """Ekspor Laporan Capaian Kompetensi Generik Nasional (SE Kepala LAN No. 9/K.1/HKM.02.2/2025) ke Excel (.xlsx)."""
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter
+
+        period = self.get_object()
+        mandates = period.mandates.prefetch_related(
+            'competency_needs__competency',
+            'competency_needs__learning_programs',
+        )
+        all_programs = [
+            (need, prog)
+            for m in mandates
+            for need in m.competency_needs.all()
+            for prog in need.learning_programs.all()
+        ]
+        active_plan_items = list(
+            IDPPlanItem.objects.filter(
+                idp__period__year__gte=period.start_year,
+                idp__period__year__lte=period.end_year,
+                idp__status__in=('APPROVED_CLO', 'ACTIVE_SKP'),
+            ).values(
+                'idp__user_id',
+                'linked_course_id',
+                'competency_id',
+                'competency__code',
+                'competency_description',
+                'pathway',
+                'realized_jp',
+            )
+        )
+        monitoring = _build_se_lan_9_2025_monitoring(all_programs, active_plan_items)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Ringkasan SE LAN 9-2025'
+
+        header_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+        header_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
+        thin_border = Border(
+            left=Side(style='thin', color='CBD5E1'),
+            right=Side(style='thin', color='CBD5E1'),
+            top=Side(style='thin', color='CBD5E1'),
+            bottom=Side(style='thin', color='CBD5E1'),
+        )
+
+        ws.merge_cells('A1:J1')
+        ws['A1'] = 'SEKRETARIAT JENDERAL DEWAN PERWAKILAN DAERAH REPUBLIK INDONESIA'
+        ws['A1'].font = Font(name='Calibri', size=13, bold=True, color='1B365D')
+        ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
+
+        ws.merge_cells('A2:J2')
+        ws['A2'] = f'LAPORAN CAPAIAN KOMPETENSI GENERIK NASIONAL ({monitoring["regulation"]})'
+        ws['A2'].font = Font(name='Calibri', size=11, bold=True, color='0F172A')
+        ws['A2'].alignment = Alignment(horizontal='center', vertical='center')
+
+        ws.merge_cells('A3:J3')
+        ws['A3'] = f'Periode HCDP: {period.start_year}–{period.end_year}  |  Populasi ASN Internal Aktif: {monitoring["total_asn"]} Pegawai'
+        ws['A3'].font = Font(name='Calibri', size=10, italic=True, color='475569')
+        ws['A3'].alignment = Alignment(horizontal='center', vertical='center')
+
+        headers = [
+            'No',
+            'Kompetensi Generik Nasional',
+            'Kode SKJ',
+            'Target (%)',
+            'Target (ASN)',
+            'Rencana IDP (ASN)',
+            'Realisasi Total (ASN)',
+            'Realisasi RPL/MOOC (ASN)',
+            'Realisasi (%)',
+            'Status Capaian',
+        ]
+        for col_idx, h in enumerate(headers, start=1):
+            c = ws.cell(row=5, column=col_idx, value=h)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+            c.border = thin_border
+
+        for idx, item in enumerate(monitoring['items'], start=1):
+            r = 5 + idx
+            vals = [
+                idx,
+                item['title'],
+                ', '.join(item['competency_codes']),
+                f"{item['target_pct']}%",
+                item['target_asn_count'],
+                item['planned_asn_count'],
+                item['realized_asn_count'],
+                item.get('rpl_realized_asn_count', 0),
+                f"{item['realized_pct']}%",
+                'Tercapai' if item['is_target_met'] else f"Gap {item['gap_pct']}%",
+            ]
+            for col_idx, v in enumerate(vals, start=1):
+                c = ws.cell(row=r, column=col_idx, value=v)
+                c.border = thin_border
+                c.alignment = Alignment(
+                    horizontal='left' if col_idx in (2, 3) else 'center',
+                    vertical='center',
+                )
+
+        col_widths = [6, 30, 28, 13, 14, 18, 20, 22, 14, 16]
+        for i, w in enumerate(col_widths, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+
+        # Sheet 2: Drill-down per Unit Kerja
+        ws2 = wb.create_sheet(title='Detail per Unit Kerja')
+        ws2.merge_cells('A1:H1')
+        ws2['A1'] = f'DRILL-DOWN CAPAIAN PER UNIT KERJA — {monitoring["regulation"]}'
+        ws2['A1'].font = Font(name='Calibri', size=12, bold=True, color='1B365D')
+        ws2['A1'].alignment = Alignment(horizontal='center', vertical='center')
+
+        headers2 = [
+            'Kompetensi Generik',
+            'Unit Kerja',
+            'Total ASN',
+            'Rencana IDP',
+            'Realisasi (ASN)',
+            'Realisasi (%)',
+            'Target (%)',
+            'Status',
+        ]
+        for col_idx, h in enumerate(headers2, start=1):
+            c = ws2.cell(row=3, column=col_idx, value=h)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+            c.border = thin_border
+
+        row_ptr = 4
+        for item in monitoring['items']:
+            for u in item.get('unit_breakdown', []):
+                vals2 = [
+                    item['title'],
+                    u['unit_name'],
+                    u['total_asn'],
+                    u['planned_asn_count'],
+                    u['realized_asn_count'],
+                    f"{u['realized_pct']}%",
+                    f"{item['target_pct']}%",
+                    'Tercapai' if u['is_target_met'] else f"Gap {u['gap_pct']}%",
+                ]
+                for col_idx, v in enumerate(vals2, start=1):
+                    c = ws2.cell(row=row_ptr, column=col_idx, value=v)
+                    c.border = thin_border
+                    c.alignment = Alignment(
+                        horizontal='left' if col_idx in (1, 2) else 'center',
+                        vertical='center',
+                    )
+                row_ptr += 1
+
+        for i, w in enumerate([28, 42, 12, 14, 16, 14, 12, 16], start=1):
+            ws2.column_dimensions[get_column_letter(i)].width = w
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f'attachment; filename="Laporan_Capaian_SE_LAN_9_2025_{period.start_year}_{period.end_year}.xlsx"'
+        return response
+
     @action(detail=True, methods=['get'], url_path='kerangka-document')
     def kerangka_document(self, request, pk=None):
         """
@@ -1194,7 +2182,7 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
                 <div style="font-size:13pt; font-weight:bold; color:#1B365D;">SEKRETARIAT JENDERAL DEWAN PERWAKILAN DAERAH REPUBLIK INDONESIA</div>
                 <div style="font-size:12pt; font-weight:bold; margin-top:4pt;">DOKUMEN RENCANA PENGEMBANGAN KOMPETENSI TINGKAT INSTANSI (HCDP)</div>
                 <div style="font-size:11pt; font-weight:bold; margin-top:4pt;">{html_lib.escape(period.title)} ({period.start_year}–{period.end_year})</div>
-                <div style="font-size:9.5pt; color:#475569; margin-top:3pt;">Disusun Berdasarkan Keputusan Kepala LAN Nomor 604/K.1/HKM.02.2/2025</div>
+                <div style="font-size:9.5pt; color:#475569; margin-top:3pt;">Disusun Berdasarkan Keputusan Kepala LAN Nomor 604/K.1/HKM.02.2/2025 &amp; SE Kepala LAN Nomor 9/K.1/HKM.02.2/2025</div>
             </div>
 
             <table style="font-size:9.5pt; margin-bottom:14pt;">
@@ -1212,7 +2200,7 @@ class HCDPPeriodViewSet(viewsets.ModelViewSet):
             <h3>1.1 Latar Belakang, Ringkasan Eksekutif, &amp; Tujuan</h3>
             <p>{html_lib.escape(period.executive_summary or 'Dokumen HCDP ini disusun sebagai acuan strategis penyelenggaraan pengembangan kompetensi ASN Setjen DPD RI secara terintegrasi (Corporate University) selama 5 tahun.')}</p>
             <h3>1.2 Dasar Hukum</h3>
-            <p>UU Nomor 20 Tahun 2023 tentang Aparatur Sipil Negara; PP Nomor 11 Tahun 2017 jo. PP Nomor 17 Tahun 2020; Peraturan LAN Nomor 6 Tahun 2023; Persesjen DPD RI Nomor 5 Tahun 2023 tentang SKJ; dan Keputusan Kepala LAN Nomor 604/K.1/HKM.02.2/2025.</p>
+            <p>UU Nomor 20 Tahun 2023 tentang Aparatur Sipil Negara; PP Nomor 11 Tahun 2017 jo. PP Nomor 17 Tahun 2020; Peraturan LAN Nomor 6 Tahun 2023; Persesjen DPD RI Nomor 5 Tahun 2023 tentang SKJ; Keputusan Kepala LAN Nomor 604/K.1/HKM.02.2/2025; dan Surat Edaran Kepala LAN Nomor 9/K.1/HKM.02.2/2025 tentang Akselerasi Penerapan Sistem Pembelajaran Terintegrasi (Corporate University) di Instansi Pemerintah.</p>
 
             <h2>BAB II. GAMBARAN UMUM STRATEGI INSTANSI &amp; PROFIL ASN</h2>
             <h3>2.1 Susunan Organisasi, Tata Kerja, &amp; Struktur ASN Corpu</h3>
@@ -1485,6 +2473,7 @@ class HCDPLearningProgramViewSet(viewsets.ModelViewSet):
 # ==============================================================================
 
 def _build_profile_snapshot(user):
+    from userauths.models import build_position_hierarchy_summary
     profile = getattr(user, 'profile', None)
     return {
         'nama': user.full_name or user.username,
@@ -1493,6 +2482,7 @@ def _build_profile_snapshot(user):
         'jabatan': (profile.position.name if profile and profile.position else getattr(profile, 'asn_jenjang_jabatan', '') or ''),
         'unit_kerja': (profile.organization_unit.name if profile and profile.organization_unit else getattr(profile, 'unor_nama', '') or ''),
         'unit_organisasi_induk': getattr(profile, 'unor_induk_nama', '') or '',
+        'position_hierarchy_summary': build_position_hierarchy_summary(user=user, profile=profile),
         'atasan_nip': getattr(profile, 'atasan_nip', '') or '',
         'atasan_nama': getattr(profile, 'atasan_nama', '') or '',
         'atasan_jabatan': getattr(profile, 'atasan_jabatan', '') or '',
@@ -1593,6 +2583,10 @@ def _resolve_job_skj_standard(user, profile_snap=None):
             'summary': exact.summary,
             'competency_levels': exact.competency_levels or [],
             'required_trainings': exact.required_trainings or {},
+            'recommended_courses': list(
+                exact.recommended_courses.filter(platform_status='Published')
+                .values('id', 'title', 'total_jam_pelatihan')
+            ),
             'source_regulation': exact.source_regulation,
         }
 
@@ -1638,6 +2632,10 @@ def _resolve_job_skj_standard(user, profile_snap=None):
         'summary': best_obj.summary,
         'competency_levels': best_obj.competency_levels or [],
         'required_trainings': best_obj.required_trainings or {},
+        'recommended_courses': list(
+            best_obj.recommended_courses.filter(platform_status='Published')
+            .values('id', 'title', 'total_jam_pelatihan')
+        ),
         'source_regulation': best_obj.source_regulation,
     }
 
@@ -1982,26 +2980,41 @@ class EmployeeIDPMyWorkspaceAPIView(APIView):
         if selected_period:
             subordinate_pending_count = _count_supervisor_pending_idps(user, selected_period)
 
-        # Hierarchical unit lineage (Subbagian -> Bagian -> Biro Induk via profile_snapshot & name tokens)
+        # Hierarchical unit lineage via OrganizationUnit.parent chain (plus unor_induk fallback)
         effective_unit = org_unit or (idp.organization_unit if idp else None)
         relevant_unit_ids = []
         if effective_unit:
-            relevant_unit_ids.append(effective_unit.id)
-            unit_name_low = (effective_unit.name or '').lower()
-            # Match parent Bagian/Bidang/Biro by stripping Subbagian/Subbidang prefix or matching unit_organisasi_induk
+            seen_unit_ids = set()
+            curr_unit = effective_unit
+            for _ in range(12):
+                if not curr_unit or curr_unit.id in seen_unit_ids:
+                    break
+                seen_unit_ids.add(curr_unit.id)
+                relevant_unit_ids.append(curr_unit.id)
+                if not curr_unit.parent_id:
+                    break
+                curr_unit = OrganizationUnit.objects.filter(id=curr_unit.parent_id).first()
+
+            # Fallback: include unit_organisasi_induk if not already in parent chain
             induk_name = (live_profile_snapshot.get('unit_organisasi_induk') or '').strip()
             if induk_name:
                 for u_match in OrganizationUnit.objects.filter(name__iexact=induk_name)[:3]:
-                    if u_match.id not in relevant_unit_ids:
+                    if u_match.id not in seen_unit_ids:
+                        seen_unit_ids.add(u_match.id)
                         relevant_unit_ids.append(u_match.id)
-            for prefix in ('subbagian pengembangan kapasitas ', 'subbagian ', 'subbidang ', 'seksi '):
-                if unit_name_low.startswith(prefix):
-                    core_part = unit_name_low[len(prefix):].strip()
-                    if len(core_part) >= 6:
-                        for u_match in OrganizationUnit.objects.filter(name__icontains=core_part)[:5]:
-                            if u_match.id not in relevant_unit_ids:
-                                relevant_unit_ids.append(u_match.id)
-                    break
+
+            # Legacy name-token fallback only if unit still has no parent in SOTK
+            if not effective_unit.parent_id:
+                unit_name_low = (effective_unit.name or '').lower()
+                for prefix in ('subbagian pengembangan kapasitas ', 'subbagian ', 'subbidang ', 'seksi '):
+                    if unit_name_low.startswith(prefix):
+                        core_part = unit_name_low[len(prefix):].strip()
+                        if len(core_part) >= 6:
+                            for u_match in OrganizationUnit.objects.filter(name__icontains=core_part)[:5]:
+                                if u_match.id not in seen_unit_ids:
+                                    seen_unit_ids.add(u_match.id)
+                                    relevant_unit_ids.append(u_match.id)
+                        break
 
         # IKU list for selected year (always include all STRATEGIS & PROGRAM level Renstra goals + unit lineage)
         ikus_qs = UnitIKU.objects.filter(year=selected_period.year, is_active=True) if selected_period else UnitIKU.objects.none()
@@ -2011,7 +3024,11 @@ class EmployeeIDPMyWorkspaceAPIView(APIView):
             )
 
         # Technical Competency Dictionary
-        comp_qs = CompetencyDictionary.objects.filter(is_active=True).order_by('category', 'code')[:100]
+        comp_qs = (
+            CompetencyDictionary.objects.filter(is_active=True)
+            .prefetch_related('target_rumpuns', 'target_job_standards')
+            .order_by('category', 'code')[:100]
+        )
 
         # Published LMS Courses (deduplicated & excluding test courses)
         courses = _get_deduplicated_published_courses(limit=150)
@@ -2099,6 +3116,108 @@ class EmployeeIDPViewSet(viewsets.ModelViewSet):
         supervisor = _resolve_supervisor_user(request.user)
         org_unit = profile.organization_unit if profile else None
         prev_summary = _build_previous_idp_summary(request.user, period.year)
+        profile_snap = _build_profile_snapshot(request.user)
+        simantap_snap = _fetch_simantap_snapshot(request.user) or {}
+
+        # Bangun rantai unit SOTK pegawai untuk auto-prefill Bagian B
+        relevant_unit_ids = []
+        if org_unit:
+            seen_ids = set()
+            curr_u = org_unit
+            for _ in range(12):
+                if not curr_u or curr_u.id in seen_ids:
+                    break
+                seen_ids.add(curr_u.id)
+                relevant_unit_ids.append(curr_u.id)
+                if not curr_u.parent_id:
+                    break
+                curr_u = OrganizationUnit.objects.filter(id=curr_u.parent_id).first()
+
+        # 1.2 Referensi HCDP + Mandat unit terkait
+        hcdp_ref_parts = []
+        if period.hcdp_period:
+            hcdp_ref_parts.append(f"HCDP Setjen DPD RI 2025-2029 ({period.hcdp_period.title})")
+            mandate_qs = StrategicMandate.objects.filter(hcdp_period=period.hcdp_period).select_related('responsible_unit')
+            matched_mandate = (
+                mandate_qs.filter(responsible_unit_id__in=relevant_unit_ids).first()
+                if relevant_unit_ids else None
+            ) or mandate_qs.first()
+            if matched_mandate:
+                unit_lbl = matched_mandate.responsible_unit.name if matched_mandate.responsible_unit else '-'
+                hcdp_ref_parts.append(f"[Mandat HCDP] {matched_mandate.mandate_title} ({unit_lbl})")
+
+        # 2.3 -> 2.2 -> 2.1 Cascading IKU Renstra berbasis unit SOTK
+        year_ikus = list(UnitIKU.objects.filter(year=period.year, is_active=True).select_related('parent_iku'))
+        iku_by_id = {x.id: x for x in year_ikus}
+        unit_rank = {uid: idx for idx, uid in enumerate(relevant_unit_ids)}
+        kegiatan_ikus = sorted(
+            [x for x in year_ikus if x.level == 'KEGIATAN'],
+            key=lambda x: unit_rank.get(x.organization_unit_id, 999),
+        )
+        program_ikus = sorted(
+            [x for x in year_ikus if x.level == 'PROGRAM'],
+            key=lambda x: unit_rank.get(x.organization_unit_id, 999),
+        )
+        strategis_ikus = [x for x in year_ikus if x.level == 'STRATEGIS']
+
+        sk_obj = kegiatan_ikus[0] if kegiatan_ikus else None
+        sp_obj = (iku_by_id.get(sk_obj.parent_iku_id) if sk_obj and sk_obj.parent_iku_id else None) or (program_ikus[0] if program_ikus else None)
+        ss_obj = (iku_by_id.get(sp_obj.parent_iku_id) if sp_obj and sp_obj.parent_iku_id else None) or (strategis_ikus[0] if strategis_ikus else None)
+
+        # 3.2 & 5.2 dari SIMANTAP Kinerja & Talenta
+        kt = simantap_snap.get('kinerja_talenta') or {}
+        skp_info = kt.get('skp') or {}
+        eval_lines = []
+        if prev_summary and prev_summary.get('auto_eval_text'):
+            eval_lines.append(prev_summary['auto_eval_text'])
+        predikat = skp_info.get('predikat')
+        if predikat and predikat != 'Belum Dinilai':
+            nilai_skp = skp_info.get('nilai')
+            nilai_kin = kt.get('nilai_kinerja')
+            line = f"Predikat SKP Terakhir (SIMANTAP): {predikat}"
+            if nilai_skp is not None:
+                line += f" (Skor SKP {nilai_skp})"
+            if nilai_kin is not None:
+                line += f" | Nilai Kinerja SIMANTAP: {nilai_kin}"
+            eval_lines.append(line)
+
+        import re as _re
+        kotak_raw = str(kt.get('kotak_talenta') or '').strip()
+        kotak_match = _re.search(r'\d+', kotak_raw)
+        kotak_num = int(kotak_match.group(0)) if kotak_match else None
+        is_mapped_talent = bool(kt.get('is_mapped'))
+        nilai_pot = kt.get('nilai_potensial')
+        nilai_kin = kt.get('nilai_kinerja')
+
+        if not is_mapped_talent or kotak_num is None or nilai_pot is None:
+            talent_line = 'Belum Pemetaan'
+        elif kotak_num == 9:
+            talent_line = 'Talent Pool / Suksesor'
+        elif kotak_num in (7, 8):
+            talent_line = 'Kinerja Optimal'
+        else:
+            talent_line = f'Sudah Pemetaan (Kotak {kotak_num})'
+
+        # 4.2 Self-Assessment awal dari gap SIMANTAP atau SKJ teknis
+        sa_manajerial, sa_soskul, sa_teknis = [], [], []
+        for item in (simantap_snap.get('items') or []):
+            if item.get('status') is False or item.get('is_met') is False or (item.get('gap') is not None and item.get('gap') < 0):
+                cat = str(item.get('category') or item.get('jenis') or '').upper()
+                lbl = f"{item.get('name') or item.get('competency_name') or 'Kompetensi'} (Gap SIMANTAP)"
+                if 'MANAJERIAL' in cat:
+                    sa_manajerial.append(lbl)
+                elif 'SOS' in cat:
+                    sa_soskul.append(lbl)
+                else:
+                    sa_teknis.append(lbl)
+        if not sa_teknis:
+            job_skj = _resolve_job_skj_standard(request.user, profile_snap) or {}
+            teknis_lvls = [
+                tc for tc in (job_skj.get('competency_levels') or [])
+                if isinstance(tc, dict) and tc.get('name') and 'TEKNIS' in str(tc.get('category') or 'TEKNIS').upper()
+            ]
+            for tc in teknis_lvls[:2]:
+                sa_teknis.append(f"[{tc.get('code', 'SKJ')}] {tc.get('name')} (Target Level {tc.get('level', '-')})")
 
         idp, created = EmployeeIDP.objects.get_or_create(
             period=period,
@@ -2106,11 +3225,20 @@ class EmployeeIDPViewSet(viewsets.ModelViewSet):
             defaults={
                 'supervisor': supervisor,
                 'organization_unit': org_unit,
-                'profile_snapshot': _build_profile_snapshot(request.user),
+                'profile_snapshot': profile_snap,
                 'analysis_1_1_org_learning': period.priority_direction or '',
-                'analysis_1_2_hcdp_ref': period.hcdp_period.title if period.hcdp_period else '',
-                'analysis_3_2_last_eval': prev_summary['auto_eval_text'] if prev_summary else '',
-                'analysis_4_1_simantap_snapshot': _fetch_simantap_snapshot(request.user),
+                'analysis_1_2_hcdp_ref': '\n'.join(hcdp_ref_parts),
+                'analysis_2_1_strategic_goal': f"[{ss_obj.code}] {ss_obj.title}" if ss_obj else '',
+                'analysis_2_2_program_goal': f"[{sp_obj.code}] {sp_obj.title}" if sp_obj else '',
+                'analysis_2_3_activity_goal': f"[{sk_obj.code}] {sk_obj.title}" if sk_obj else '',
+                'analysis_3_2_last_eval': '\n'.join(eval_lines),
+                'analysis_4_1_simantap_snapshot': simantap_snap,
+                'analysis_4_2_self_assessment': {
+                    'manajerial': '\n'.join(sa_manajerial),
+                    'soskul': '\n'.join(sa_soskul),
+                    'teknis': '\n'.join(sa_teknis[:3]),
+                },
+                'analysis_5_2_talent_info': talent_line,
             },
         )
         if request.data.get('carry_over_unfinished') and prev_summary:
@@ -2248,6 +3376,7 @@ class EmployeeIDPViewSet(viewsets.ModelViewSet):
             if c.get('category') == 'TEKNIS'
         ]
         skj_trainings = (job_skj.get('required_trainings') or {}) if job_skj else {}
+        skj_course_ids = {c['id'] for c in (job_skj.get('recommended_courses') or []) if c.get('id')} if job_skj else set()
         context_tokens = set()
         for txt in (
             ' '.join(deficits),
@@ -2264,7 +3393,8 @@ class EmployeeIDPViewSet(viewsets.ModelViewSet):
 
         def _course_score(c):
             t = (c.get('title') or '').lower()
-            score = 2 if c['id'] in hcdp_linked_ids else 0
+            score = 5 if c['id'] in skj_course_ids else 0
+            score += 2 if c['id'] in hcdp_linked_ids else 0
             score += sum(1 for tok in context_tokens if tok in t)
             return score
 
@@ -3140,6 +4270,7 @@ class IDPVerificationViewSet(viewsets.ViewSet):
 
     def _get_role_scope(self, user):
         is_sa = is_super_admin_user(user)
+        is_admin_or_super = is_sa or getattr(user, 'role', '') == 'admin'
         roles = list(CorpuRoleAssignment.objects.filter(user=user, is_active=True))
         role_codes = {r.role_type for r in roles}
         kk_roles = [r for r in roles if r.role_type == 'KELOMPOK_KEAHLIAN']
@@ -3150,6 +4281,8 @@ class IDPVerificationViewSet(viewsets.ViewSet):
         kk_unit_ids = [r.organization_unit_id for r in kk_roles if r.organization_unit_id]
         return {
             'is_super_admin': is_sa,
+            'is_admin_or_super': is_admin_or_super,
+            'can_delete_idp': is_admin_or_super,
             'role_codes': sorted(role_codes),
             'can_verify_kk': is_sa or has_kk,
             'can_approve_clo': is_sa or has_clo,
@@ -3192,9 +4325,13 @@ class IDPVerificationViewSet(viewsets.ViewSet):
         scope = self._get_role_scope(request.user)
         skj_map = self._build_skj_job_group_map()
 
-        qs = EmployeeIDP.objects.filter(
-            status__in=('VERIFIED_SUPERVISOR', 'VERIFIED_EXPERT_GROUP', 'APPROVED_CLO', 'ACTIVE_SKP')
-        ).select_related(
+        if scope['is_admin_or_super']:
+            qs = EmployeeIDP.objects.all()
+        else:
+            qs = EmployeeIDP.objects.filter(
+                status__in=('VERIFIED_SUPERVISOR', 'VERIFIED_EXPERT_GROUP', 'APPROVED_CLO', 'ACTIVE_SKP')
+            )
+        qs = qs.select_related(
             'period', 'user', 'user__profile', 'user__profile__position', 'supervisor', 'organization_unit'
         ).prefetch_related('plan_items__linked_course', 'dialogs').order_by('-updated_at')
 
@@ -3253,6 +4390,107 @@ class IDPVerificationViewSet(viewsets.ViewSet):
             'job_groups': sorted(all_job_groups),
             'user_role_scope': scope,
         })
+
+    def _delete_employee_idps_with_cleanup(self, idp_qs, actor):
+        """Hapus permanen EmployeeIDP beserta file bukti fisik & catat log audit."""
+        import logging
+        audit_logger = logging.getLogger('corpu.audit')
+        deleted_ids = []
+        deleted_items_count = 0
+
+        with transaction.atomic():
+            targets = list(idp_qs.select_related('user', 'period').prefetch_related('plan_items'))
+            for idp in targets:
+                items = list(idp.plan_items.all())
+                deleted_items_count += len(items)
+                for it in items:
+                    if it.evidence_file:
+                        try:
+                            it.evidence_file.delete(save=False)
+                        except Exception:
+                            pass
+                audit_logger.warning(
+                    "[IDP_RESET_DELETE] actor=%s target_user=%s nip=%s period=%s status=%s plan_items=%s",
+                    getattr(actor, 'username', actor),
+                    getattr(idp.user, 'username', idp.user_id),
+                    getattr(idp.user, 'nip', ''),
+                    getattr(idp.period, 'year', idp.period_id),
+                    idp.status,
+                    len(items),
+                )
+                deleted_ids.append(idp.id)
+                idp.delete()
+
+        return {
+            'deleted_count': len(deleted_ids),
+            'deleted_items_count': deleted_items_count,
+            'deleted_ids': deleted_ids,
+        }
+
+    @action(detail=True, methods=['post'], url_path='reset-to-draft', permission_classes=[IsSuperAdminOrAdminForCorpu])
+    def reset_to_draft(self, request, pk=None):
+        """Mengembalikan status IDP ke DRAFT tanpa menghapus butir rencana belajar (khusus Admin / Super Admin)."""
+        import logging
+        audit_logger = logging.getLogger('corpu.audit')
+        idp = EmployeeIDP.objects.select_related('user', 'period').filter(id=pk).first()
+        if not idp:
+            return Response({'error': 'IDP tidak ditemukan.'}, status=status.HTTP_404_NOT_FOUND)
+        if idp.status == 'DRAFT':
+            return Response({'error': 'IDP sudah berstatus Draf.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        prev_status = idp.status
+        with transaction.atomic():
+            idp.status = 'DRAFT'
+            idp.submitted_at = None
+            idp.supervisor_approved_at = None
+            idp.expert_group_verified_at = None
+            idp.clo_approved_at = None
+            idp.save(update_fields=[
+                'status',
+                'submitted_at',
+                'supervisor_approved_at',
+                'expert_group_verified_at',
+                'clo_approved_at',
+                'updated_at',
+            ])
+            idp.plan_items.update(is_verified=False)
+            audit_logger.warning(
+                "[IDP_RESET_TO_DRAFT] actor=%s target_user=%s period=%s prev_status=%s plan_items=%s",
+                getattr(request.user, 'username', request.user),
+                getattr(idp.user, 'username', idp.user_id),
+                getattr(idp.period, 'year', idp.period_id),
+                prev_status,
+                idp.plan_items.count(),
+            )
+
+        return Response({
+            'id': idp.id,
+            'status': idp.status,
+            'previous_status': prev_status,
+            'plan_items_count': idp.plan_items.count(),
+        })
+
+    @action(detail=True, methods=['delete'], url_path='delete-idp', permission_classes=[IsSuperAdminOrAdminForCorpu])
+    def delete_idp(self, request, pk=None):
+        """Menghapus / mereset 1 IDP Pegawai pada siklus tertentu (khusus Admin / Super Admin)."""
+        idp_qs = EmployeeIDP.objects.filter(id=pk)
+        if not idp_qs.exists():
+            return Response({'error': 'IDP tidak ditemukan.'}, status=status.HTTP_404_NOT_FOUND)
+        result = self._delete_employee_idps_with_cleanup(idp_qs, request.user)
+        return Response(result)
+
+    @action(detail=False, methods=['post'], url_path='bulk-delete', permission_classes=[IsSuperAdminOrAdminForCorpu])
+    def bulk_delete(self, request):
+        """Menghapus / mereset beberapa IDP Pegawai sekaligus (khusus Admin / Super Admin)."""
+        idp_ids = request.data.get('idp_ids') or []
+        if not isinstance(idp_ids, list) or not idp_ids:
+            return Response({'error': 'Pilih minimal 1 IDP untuk dihapus.'}, status=status.HTTP_400_BAD_REQUEST)
+        clean_ids = [int(x) for x in idp_ids if str(x).isdigit()]
+        idp_qs = EmployeeIDP.objects.filter(id__in=clean_ids)
+        if not idp_qs.exists():
+            return Response({'error': 'Data IDP yang dipilih tidak ditemukan.'}, status=status.HTTP_404_NOT_FOUND)
+        result = self._delete_employee_idps_with_cleanup(idp_qs, request.user)
+        return Response(result)
 
     @action(detail=False, methods=['patch'], url_path='plan-item/(?P<item_id>[^/.]+)')
     def verify_plan_item(self, request, item_id=None):
@@ -3909,28 +5147,56 @@ class UnitIKUViewSet(viewsets.ModelViewSet):
                 | Q(title__icontains=q)
                 | Q(indicator_name__icontains=q)
                 | Q(unit_name_text__icontains=q)
+                | Q(organization_unit__name__icontains=q)
             )
         return qs
 
+    def _save_with_synced_unit_text(self, serializer, **extra):
+        if 'organization_unit' in serializer.validated_data:
+            org_unit = serializer.validated_data.get('organization_unit')
+            if org_unit is not None:
+                extra['unit_name_text'] = org_unit.name
+            elif 'unit_name_text' not in serializer.validated_data:
+                extra['unit_name_text'] = ''
+        return serializer.save(**extra)
+
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        self._save_with_synced_unit_text(serializer, created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        self._save_with_synced_unit_text(serializer)
 
     @action(detail=False, methods=['get'], url_path='import-template')
     def import_template(self, request):
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = 'IKU & Sasaran Strategis'
-        headers = ['year', 'code', 'level', 'unit_name', 'title', 'indicator_name', 'target_value']
+        headers = ['year', 'code', 'level', 'parent_iku_code', 'unit_name', 'title', 'indicator_name', 'target_value']
         ws.append(headers)
         ws.append([
             2026,
             'SS-01',
             'STRATEGIS',
-            'Sekretariat Jenderal DPD RI',
+            '',
+            'Pusat Perancangan dan Kajian Kebijakan Hukum',
             'Meningkatnya Kualitas Dukungan Legislasi, Pengawasan, dan Anggaran DPD RI',
             'Indeks Kepuasan Anggota DPD RI terhadap Dukungan Keahlian & Administrasi',
             '90%',
         ])
+        ws.append([
+            2026,
+            'SP-01',
+            'PROGRAM',
+            'SS-01',
+            'Biro Persidangan II',
+            'Tersedianya dukungan bahan dan keahlian legislasi rancangan undang-undang',
+            'Nilai kualitas dukungan bahan & keahlian legislasi RUU sesuai standar',
+            'Sesuai Standar',
+        ])
+        ref_ws = wb.create_sheet(title='Referensi Unit Kerja')
+        ref_ws.append(['unit_name'])
+        for uname in OrganizationUnit.objects.order_by('name').values_list('name', flat=True):
+            ref_ws.append([uname])
         buf = io.BytesIO()
         wb.save(buf)
         buf.seek(0)
@@ -3954,35 +5220,77 @@ class UnitIKUViewSet(viewsets.ModelViewSet):
         created_count = 0
         updated_count = 0
         errors = []
+        unmatched_units = []
+        unmatched_parents = []
         valid_levels = {'STRATEGIS', 'PROGRAM', 'KEGIATAN'}
+        level_order = {'STRATEGIS': 0, 'PROGRAM': 1, 'KEGIATAN': 2}
         unit_map = {u.name.strip().lower(): u for u in OrganizationUnit.objects.all()}
 
-        for idx, row in enumerate(rows, start=2):
-            code = row.get('code', '').strip()
-            title = row.get('title', '').strip()
+        # Urutkan agar STRATEGIS diproses sebelum PROGRAM, dan PROGRAM sebelum KEGIATAN
+        indexed_rows = list(enumerate(rows, start=2))
+        indexed_rows.sort(key=lambda item: level_order.get((item[1].get('level') or item[1].get('tingkatan') or 'KEGIATAN').strip().upper(), 2))
+
+        for idx, row in indexed_rows:
+            code = (row.get('code') or row.get('kode') or '').strip()
+            title = (row.get('title') or row.get('sasaran / program / kegiatan') or '').strip()
             if not code or not title:
                 errors.append(f"Baris {idx}: kolom 'code' dan 'title' wajib diisi.")
                 continue
 
             try:
-                year = int(row.get('year') or 2026)
+                year = int(row.get('year') or row.get('tahun') or 2026)
             except ValueError:
                 year = 2026
 
-            level = (row.get('level') or 'KEGIATAN').strip().upper()
+            level = (row.get('level') or row.get('tingkatan') or 'KEGIATAN').strip().upper()
             if level not in valid_levels:
                 level = 'KEGIATAN'
 
-            unit_name = row.get('unit_name', '').strip()
+            unit_name = (row.get('unit_name') or row.get('unit kerja') or '').strip()
             matched_unit = unit_map.get(unit_name.lower()) if unit_name else None
+            if not matched_unit:
+                if unit_name and unit_name not in unmatched_units:
+                    unmatched_units.append(unit_name)
+                errors.append(
+                    f"Baris {idx} ({code}): Unit Kerja '{unit_name or '-'}' wajib diisi dan cocok dengan master OrganizationUnit."
+                )
+                continue
+
+            parent_code = (row.get('parent_iku_code') or '').strip()
+            parent_obj = None
+            if level in ('PROGRAM', 'KEGIATAN'):
+                required_parent_level = 'STRATEGIS' if level == 'PROGRAM' else 'PROGRAM'
+                if not parent_code:
+                    errors.append(
+                        f"Baris {idx} ({code}): 'parent_iku_code' wajib diisi ({required_parent_level}) untuk tingkatan {level}."
+                    )
+                    continue
+                parent_obj = UnitIKU.objects.filter(year=year, code=parent_code).first()
+                if not parent_obj or parent_obj.code == code:
+                    label = f"{year}:{parent_code}"
+                    if label not in unmatched_parents:
+                        unmatched_parents.append(label)
+                    errors.append(
+                        f"Baris {idx} ({code}): Induk IKU '{parent_code}' tahun {year} tidak ditemukan."
+                    )
+                    continue
+                if parent_obj.level != required_parent_level:
+                    errors.append(
+                        f"Baris {idx} ({code}): Induk '{parent_code}' bertingkat {parent_obj.level}, seharusnya {required_parent_level}."
+                    )
+                    continue
+
+            indicator_name = row.get('indicator_name') if 'indicator_name' in row else row.get('indikator kinerja', '')
+            target_value = row.get('target_value') if 'target_value' in row else row.get('target', '')
 
             defaults = {
                 'level': level,
                 'organization_unit': matched_unit,
-                'unit_name_text': unit_name,
+                'unit_name_text': matched_unit.name,
+                'parent_iku': parent_obj if level != 'STRATEGIS' else None,
                 'title': title,
-                'indicator_name': row.get('indicator_name', ''),
-                'target_value': row.get('target_value', ''),
+                'indicator_name': indicator_name,
+                'target_value': target_value,
                 'is_active': True,
                 'created_by': request.user,
             }
@@ -3996,8 +5304,81 @@ class UnitIKUViewSet(viewsets.ModelViewSet):
             'created': created_count,
             'updated': updated_count,
             'errors': errors,
+            'unmatched_units': unmatched_units,
+            'unmatched_parents': unmatched_parents,
             'total_processed': created_count + updated_count,
         })
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        qs = self.get_queryset()
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Master IKU & Renstra'
+
+        headers = [
+            'No',
+            'Tahun',
+            'Kode',
+            'Tingkatan',
+            'parent_iku_code',
+            'Unit Kerja',
+            'Status Keterhubungan Unit',
+            'Sasaran / Program / Kegiatan',
+            'Indikator Kinerja',
+            'Target',
+            'Status',
+        ]
+        header_fill = PatternFill(start_color='1B365D', end_color='1B365D', fill_type='solid')
+        header_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
+        for col_idx, h in enumerate(headers, start=1):
+            c = ws.cell(row=1, column=col_idx, value=h)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal='center', vertical='center')
+
+        for idx, item in enumerate(qs, start=1):
+            if item.organization_unit:
+                unit_name = item.organization_unit.name
+                link_status = 'Terhubung Unit'
+            elif item.level == 'STRATEGIS':
+                unit_name = item.unit_name_text or 'Instansi (Setjen DPD RI)'
+                link_status = 'Level Instansi'
+            else:
+                unit_name = item.unit_name_text or 'Instansi (Setjen DPD RI)'
+                link_status = 'Teks Fallback'
+
+            ws.append([
+                idx,
+                item.year,
+                item.code,
+                item.level,
+                item.parent_iku.code if item.parent_iku else '',
+                unit_name,
+                link_status,
+                item.title,
+                item.indicator_name or '',
+                item.target_value or '',
+                'Aktif' if item.is_active else 'Nonaktif',
+            ])
+
+        for i, w in enumerate([6, 8, 12, 14, 16, 40, 24, 52, 48, 18, 10], start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        year_param = request.query_params.get('year')
+        filename = f'Master_IKU_Renstra_{year_param}.xlsx' if year_param else 'Master_IKU_Renstra.xlsx'
+        response = HttpResponse(
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
 
 class CorpuExecutiveAnalyticsAPIView(APIView):
@@ -4602,7 +5983,7 @@ class UnitRAPAPIView(APIView):
             reverse=True,
         )
 
-        # Ringkasan kepatuhan IDP per Unit Organisasi Induk (unor_induk_nama)
+        # Ringkasan kepatuhan IDP per Unit Organisasi Induk (unor_induk_nama) & Roll-up Pohon SOTK
         idp_status_by_user = {
             row['user_id']: row['status']
             for row in EmployeeIDP.objects.filter(period__year=year).values('user_id', 'status')
@@ -4610,13 +5991,38 @@ class UnitRAPAPIView(APIView):
         internal_users = User.objects.filter(
             Q(is_internal=True) | Q(user_type='INTERNAL'),
             is_active=True,
-        ).select_related('profile', 'profile__organization_unit')
+        ).select_related('profile', 'profile__organization_unit', 'profile__organization_unit__parent')
+
+        all_org_units = {
+            ou.id: ou
+            for ou in OrganizationUnit.objects.select_related('parent').all()
+        }
+        sotk_nodes = {}
+
+        def _get_sotk_chain(ou):
+            if not ou:
+                return []
+            chain = []
+            seen = set()
+            curr = ou
+            for _ in range(12):
+                if not curr or curr.id in seen:
+                    break
+                seen.add(curr.id)
+                if (curr.name or '').strip().lower() != 'sekretariat jenderal dpd ri':
+                    chain.append(curr)
+                curr = all_org_units.get(curr.parent_id) if curr.parent_id else None
+            chain.reverse()
+            return chain
+
         unor_induk_map = {}
         for usr in internal_users:
             prof = getattr(usr, 'profile', None)
+            ou = prof.organization_unit if prof else None
             induk_name = (
                 (getattr(prof, 'unor_induk_nama', '') or '').strip()
-                or (prof.organization_unit.name if prof and prof.organization_unit else '')
+                or (ou.parent.name if ou and ou.parent else '')
+                or (ou.name if ou else '')
                 or 'Unit Induk Belum Terpetakan'
             )
             if induk_name not in unor_induk_map:
@@ -4630,12 +6036,50 @@ class UnitRAPAPIView(APIView):
             entry = unor_induk_map[induk_name]
             entry['total_employees'] += 1
             st = idp_status_by_user.get(usr.id)
-            if st in ('APPROVED_CLO', 'ACTIVE_SKP'):
+            is_comp = st in ('APPROVED_CLO', 'ACTIVE_SKP')
+            is_rev = st in ('SUBMITTED_TO_SUPERVISOR', 'PERFORMANCE_DIALOG', 'VERIFIED_SUPERVISOR', 'VERIFIED_EXPERT_GROUP')
+            if is_comp:
                 entry['completed_idp_count'] += 1
-            elif st in ('SUBMITTED_TO_SUPERVISOR', 'PERFORMANCE_DIALOG', 'VERIFIED_SUPERVISOR', 'VERIFIED_EXPERT_GROUP'):
+            elif is_rev:
                 entry['in_review_idp_count'] += 1
             else:
                 entry['not_started_count'] += 1
+
+            # Roll-up ke setiap node leluhur pada pohon OrganizationUnit.parent
+            sotk_chain = _get_sotk_chain(ou)
+            for depth_idx, node_ou in enumerate(sotk_chain):
+                if node_ou.id not in sotk_nodes:
+                    parent_node_id = sotk_chain[depth_idx - 1].id if depth_idx > 0 else None
+                    sotk_nodes[node_ou.id] = {
+                        'id': node_ou.id,
+                        'name': node_ou.name,
+                        'parent_id': parent_node_id,
+                        'depth': depth_idx,
+                        'total_employees': 0,
+                        'completed_idp_count': 0,
+                        'in_review_idp_count': 0,
+                        'not_started_count': 0,
+                        'has_children': False,
+                    }
+                snode = sotk_nodes[node_ou.id]
+                snode['total_employees'] += 1
+                if is_comp:
+                    snode['completed_idp_count'] += 1
+                elif is_rev:
+                    snode['in_review_idp_count'] += 1
+                else:
+                    snode['not_started_count'] += 1
+
+        parent_ids_with_children = {n['parent_id'] for n in sotk_nodes.values() if n['parent_id']}
+        for nid, snode in sotk_nodes.items():
+            snode['has_children'] = nid in parent_ids_with_children
+            tot = snode['total_employees']
+            snode['completion_pct'] = round((snode['completed_idp_count'] / tot) * 100, 1) if tot else 0.0
+
+        sotk_hierarchy_summary = sorted(
+            sotk_nodes.values(),
+            key=lambda x: (x['depth'], -x['total_employees'], x['name']),
+        )
 
         unor_induk_summary = sorted(
             unor_induk_map.values(),
@@ -4854,6 +6298,58 @@ class UnitRAPAPIView(APIView):
                 ),
             )
 
+            # Sheet 4: Rekap Berjenjang Hierarki SOTK (Roll-up Deputi -> Biro -> Bagian -> Subbagian)
+            sotk_children_map = {}
+            for node in sotk_hierarchy_summary:
+                sotk_children_map.setdefault(node['parent_id'], []).append(node)
+            ordered_sotk = []
+
+            def _walk_sotk_export(parent_id=None):
+                for child in sotk_children_map.get(parent_id, []):
+                    ordered_sotk.append(child)
+                    _walk_sotk_export(child['id'])
+
+            _walk_sotk_export(None)
+
+            level_labels = {
+                0: 'Deputi / Inspektorat / Kantor',
+                1: 'Biro / Pusat',
+                2: 'Bagian / Bidang',
+            }
+            ws4 = wb.create_sheet('Hierarki SOTK')
+            s4_headers = ['No', 'Jenjang', 'Unit Kerja (Hierarki SOTK)', 'Total Pegawai', 'Selesai IDP', 'Proses Review', 'Belum Mulai / Draf', 'Persentase Selesai (%)']
+            s4_widths = [6, 26, 56, 15, 14, 15, 18, 22]
+            s4_rows = [
+                [
+                    idx,
+                    level_labels.get(n['depth'], 'Subbagian / Subbidang'),
+                    f"{'    ' * n['depth']}{n['name']}",
+                    n['total_employees'],
+                    n['completed_idp_count'],
+                    n['in_review_idp_count'],
+                    n['not_started_count'],
+                    n['completion_pct'],
+                ]
+                for idx, n in enumerate(ordered_sotk, start=1)
+            ]
+            top_nodes = [n for n in ordered_sotk if n['depth'] == 0]
+            s4_tot_emp = sum(n['total_employees'] for n in top_nodes)
+            s4_tot_comp = sum(n['completed_idp_count'] for n in top_nodes)
+            s4_tot_rev = sum(n['in_review_idp_count'] for n in top_nodes)
+            s4_tot_not = sum(n['not_started_count'] for n in top_nodes)
+            _style_rap_sheet(
+                ws4,
+                f'REKAP BERJENJANG HIERARKI SOTK (ROLL-UP) — TAHUN {year}',
+                f'Total Pegawai Terpetakan SOTK: {s4_tot_emp:,}  |  Selesai IDP (CLO/SKP): {s4_tot_comp:,}',
+                s4_headers, s4_widths, s4_rows,
+                numeric_cols={4, 5, 6, 7}, right_align_cols={4, 5, 6, 7, 8}, center_cols={1},
+                total_row_builder=lambda w, rn, tc: _apply_total_style(
+                    w, rn, tc, 3, f'TOTAL UNIK LEVEL UTAMA ({len(top_nodes)} UNIT)',
+                    {4: s4_tot_emp, 5: s4_tot_comp, 6: s4_tot_rev, 7: s4_tot_not, 8: round((s4_tot_comp / s4_tot_emp) * 100, 1) if s4_tot_emp else 0.0},
+                    {4, 5, 6, 7},
+                ),
+            )
+
             resp = HttpResponse(
                 content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             )
@@ -4870,6 +6366,7 @@ class UnitRAPAPIView(APIView):
             'units_summary': sorted(summary_list, key=lambda x: x['items_count'], reverse=True),
             'items': items_data[:200],
             'unor_induk_summary': unor_induk_summary,
+            'sotk_hierarchy_summary': sotk_hierarchy_summary,
             'skj_domain_summary': _compute_skj_domain_summary(items_qs, hcdp_period=hcdp_period),
         })
 
@@ -5626,21 +7123,24 @@ class CorpuCourseGapBacklogAPIView(APIView):
         for p in hcdp_gaps:
             yr_t = int((p.yearly_targets or {}).get(str(cur_yr), 0) or (p.yearly_targets or {}).get(str(cur_yr + 1), 0) or 0)
             strat_bonus = 12 if p.execution_level == 'STRATEGIS' else 5
-            score = min(100, 62 + min(26, yr_t // 2) + strat_bonus)
+            comp_code = p.competency_need.competency.code if p.competency_need.competency else ''
+            se_lan_bonus = 12 if comp_code.startswith('GEN-') else 0
+            score = min(100, 62 + min(26, yr_t // 2) + strat_bonus + se_lan_bonus)
             comp_name = p.competency_need.competency_name
+            se_lan_tag = ' • Prioritas Nasional SE LAN 9/2025' if comp_code.startswith('GEN-') else ''
             items.append({
                 'gap_id': f'HCDP-{p.id}',
                 'source': 'HCDP',
                 'source_label': 'Gap HCDP (Form 4–6)',
                 'title': comp_name,
                 'category': p.competency_need.competency_type or 'TEKNIS',
-                'detail': f"{p.get_pathway_display()} • Sasaran: {p.target_participants}",
+                'detail': f"{p.get_pathway_display()} • Sasaran: {p.target_participants}{se_lan_tag}",
                 'demand_metric': f"{yr_t} peserta target" if yr_t > 0 else p.execution_level,
                 'priority_score': score,
                 'priority_level': 'KRITIS' if score >= 85 else 'TINGGI' if score >= 70 else 'SEDANG',
                 'status': 'OPEN',
                 'status_label': 'Belum Ada Kursus LMS',
-                'action_url': '/admin/hcdp/',
+                'action_url': '/instructor/create-course/',
             })
 
         # 2. Kebutuhan Belajar IDP Pegawai (Formal tanpa kursus LMS tertaut)

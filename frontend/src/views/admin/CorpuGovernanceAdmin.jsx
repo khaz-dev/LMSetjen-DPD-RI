@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminHeader from '../partials/AdminHeader';
 import Footer from '../partials/Footer';
 import api from '../../utils/useAxios';
@@ -6,6 +7,11 @@ import Toast from '../plugin/Toast';
 import { confirmAction } from '../../utils/confirmDialog';
 import SearchableSelect from '../../components/Common/SearchableSelect';
 import { RUMPUN_JABATAN_EXAMPLES } from '../../data/idpRumpunExamples';
+import {
+    parsePriorityPoints,
+    splitPriorityTextToEditor,
+    rebuildPriorityDirection,
+} from '../../utils/priorityPoints';
 
 const ROLE_OPTIONS = [
     {
@@ -171,6 +177,7 @@ const EMPTY_JOB_FORM = {
     summary: '',
     competency_levels: [],
     required_trainings: { manajerial: '', teknis: '', fungsional: '' },
+    recommended_courses: [],
     is_active: true,
 };
 
@@ -258,15 +265,64 @@ const JOB_TEMPLATES = [
     },
 ];
 
+const VALID_GOVERNANCE_TABS = new Set(['governance', 'competencies', 'ikus', 'job-standards', 'idp-periods']);
+
+function AutoResizeTextarea({ value, onChange, className = 'form-control form-control-sm', minRows = 2, style, ...props }) {
+    const ref = useRef(null);
+
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    }, [value]);
+
+    return (
+        <textarea
+            ref={ref}
+            rows={minRows}
+            value={value}
+            onChange={(e) => {
+                e.target.style.height = 'auto';
+                e.target.style.height = `${e.target.scrollHeight}px`;
+                onChange?.(e);
+            }}
+            className={className}
+            style={{ overflowY: 'hidden', resize: 'none', ...style }}
+            {...props}
+        />
+    );
+}
+
 function CorpuGovernanceAdmin() {
     const defaultIkuYear = Math.max(2027, new Date().getFullYear());
-    const [activeTab, setActiveTab] = useState('governance');
+    const [searchParams, setSearchParams] = useSearchParams();
+    const initialTabParam = searchParams.get('tab');
+    const [activeTab, setActiveTab] = useState(
+        VALID_GOVERNANCE_TABS.has(initialTabParam) ? initialTabParam : 'governance'
+    );
+
+    useEffect(() => {
+        const paramTab = searchParams.get('tab');
+        if (VALID_GOVERNANCE_TABS.has(paramTab) && paramTab !== activeTab) {
+            setActiveTab(paramTab);
+        }
+    }, [searchParams, activeTab]);
+
+    const handleSelectTab = (tabKey, e) => {
+        setActiveTab(tabKey);
+        setSearchParams({ tab: tabKey }, { replace: true });
+        if (e?.currentTarget) {
+            e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+    };
 
     // Lookup options
     const [lookupUsers, setLookupUsers] = useState([]);
     const [orgUnits, setOrgUnits] = useState([]);
     const [lookupJobGroups, setLookupJobGroups] = useState([]);
     const [lookupJobTitles, setLookupJobTitles] = useState([]);
+    const [lookupCourses, setLookupCourses] = useState([]);
     const [customTargetRoleMode, setCustomTargetRoleMode] = useState(false);
 
     // Tab 1: Governance Roles
@@ -297,9 +353,30 @@ function CorpuGovernanceAdmin() {
 
     // Tab 3: Unit IKU & Renstra
     const [ikus, setIkus] = useState([]);
+    const [ikuParentCandidates, setIkuParentCandidates] = useState([]);
+    const [importResultModal, setImportResultModal] = useState(null);
+
+    // Tab 5: Siklus Periode IDP Tahunan
+    const [idpPeriods, setIdpPeriods] = useState([]);
+    const [hcdpPeriods, setHcdpPeriods] = useState([]);
+    const [loadingIdpPeriods, setLoadingIdpPeriods] = useState(false);
+    const [editingIdpPeriodId, setEditingIdpPeriodId] = useState(null);
+    const [sendingIdpReminderId, setSendingIdpReminderId] = useState(null);
+    const [reminderPreviewModal, setReminderPreviewModal] = useState(null);
+    const [priorityEditorMode, setPriorityEditorMode] = useState('points');
+    const [idpPeriodForm, setIdpPeriodForm] = useState({
+        year: new Date().getFullYear(),
+        title: `Siklus IDP ASN Setjen DPD RI Tahun ${new Date().getFullYear()}`,
+        hcdp_period: '',
+        priority_direction: '',
+        submission_start: '',
+        submission_end: '',
+        is_active: true,
+    });
     const [loadingIku, setLoadingIku] = useState(false);
     const [ikuYearFilter, setIkuYearFilter] = useState(defaultIkuYear);
     const [ikuLevelFilter, setIkuLevelFilter] = useState('');
+    const [ikuUnitFilter, setIkuUnitFilter] = useState('');
     const [ikuSearch, setIkuSearch] = useState('');
     const [ikuPage, setIkuPage] = useState(1);
     const [ikuPageSize, setIkuPageSize] = useState(20);
@@ -309,6 +386,7 @@ function CorpuGovernanceAdmin() {
         code: '',
         level: 'KEGIATAN',
         organization_unit: '',
+        parent_iku: '',
         title: '',
         indicator_name: '',
         target_value: '',
@@ -330,6 +408,37 @@ function CorpuGovernanceAdmin() {
     const [customJobGroupMode, setCustomJobGroupMode] = useState(false);
     const [showJobCompetencyEditor, setShowJobCompetencyEditor] = useState(false);
     const [showJobGuide, setShowJobGuide] = useState(false);
+    const [rumpunsList, setRumpunsList] = useState([]);
+    const [loadingRumpuns, setLoadingRumpuns] = useState(false);
+    const [showRumpunManager, setShowRumpunManager] = useState(false);
+    const [rumpunForm, setRumpunForm] = useState({ code: '', name: '', description: '', display_order: 8, is_active: true });
+    const [editingRumpunId, setEditingRumpunId] = useState(null);
+    const [selectedJobIds, setSelectedJobIds] = useState([]);
+    const [bulkTargetRumpun, setBulkTargetRumpun] = useState('');
+    const [unmappedSimantap, setUnmappedSimantap] = useState({ total_unmapped: 0, items: [] });
+    const [showUnmappedSimantap, setShowUnmappedSimantap] = useState(false);
+    const tabsScrollRef = useRef(null);
+    const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+    const [canScrollTabsRight, setCanScrollTabsRight] = useState(false);
+
+    const updateTabScrollButtons = useCallback(() => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        setCanScrollTabsLeft(el.scrollLeft > 4);
+        setCanScrollTabsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        updateTabScrollButtons();
+        window.addEventListener('resize', updateTabScrollButtons);
+        return () => window.removeEventListener('resize', updateTabScrollButtons);
+    }, [updateTabScrollButtons, activeTab]);
+
+    const scrollTabsBy = (delta) => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        el.scrollBy({ left: delta, behavior: 'smooth' });
+    };
 
     const [submitting, setSubmitting] = useState(false);
 
@@ -340,6 +449,7 @@ function CorpuGovernanceAdmin() {
             setOrgUnits(res.data?.organization_units || []);
             setLookupJobGroups(res.data?.job_groups || []);
             setLookupJobTitles(res.data?.job_titles || []);
+            setLookupCourses(res.data?.courses || []);
         } catch (err) {
             console.error('Failed to load Corpu lookups:', err);
         }
@@ -392,6 +502,7 @@ function CorpuGovernanceAdmin() {
             const params = new URLSearchParams();
             if (ikuYearFilter) params.append('year', ikuYearFilter);
             if (ikuLevelFilter) params.append('level', ikuLevelFilter);
+            if (ikuUnitFilter) params.append('organization_unit', ikuUnitFilter);
             if (ikuSearch) params.append('q', ikuSearch);
             const res = await api.get(`corpu/master/ikus/?${params.toString()}`);
             setIkus(Array.isArray(res.data) ? res.data : (res.data?.results || []));
@@ -401,7 +512,18 @@ function CorpuGovernanceAdmin() {
         } finally {
             setLoadingIku(false);
         }
-    }, [ikuYearFilter, ikuLevelFilter, ikuSearch]);
+    }, [ikuYearFilter, ikuLevelFilter, ikuUnitFilter, ikuSearch]);
+
+    const fetchIkuParentCandidates = useCallback(async (targetYear) => {
+        try {
+            const params = new URLSearchParams();
+            if (targetYear) params.append('year', targetYear);
+            const res = await api.get(`corpu/master/ikus/?${params.toString()}`);
+            setIkuParentCandidates(Array.isArray(res.data) ? res.data : (res.data?.results || []));
+        } catch {
+            // silent fallback
+        }
+    }, []);
 
     const fetchJobStandards = useCallback(async (targetPage = jobPage) => {
         setLoadingJobStandards(true);
@@ -430,19 +552,77 @@ function CorpuGovernanceAdmin() {
         }
     }, [jobGroupFilter, jobSearch, jobPage, jobPageSize]);
 
+    const fetchRumpuns = useCallback(async () => {
+        setLoadingRumpuns(true);
+        try {
+            const res = await api.get('corpu/master/rumpuns/');
+            const rows = Array.isArray(res.data) ? res.data : (res.data?.results || []);
+            setRumpunsList(rows);
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal memuat Master Rumpun' });
+        } finally {
+            setLoadingRumpuns(false);
+        }
+    }, []);
+
     useEffect(() => {
         fetchLookups();
         fetchRoles();
-    }, [fetchLookups, fetchRoles]);
+        fetchRumpuns();
+    }, [fetchLookups, fetchRoles, fetchRumpuns]);
+
+    const fetchUnmappedSimantap = useCallback(async () => {
+        try {
+            const res = await api.get('corpu/master/job-standards/unmapped-simantap/');
+            setUnmappedSimantap({
+                total_unmapped: res.data?.total_unmapped || 0,
+                items: res.data?.items || [],
+            });
+        } catch {
+            // silent fallback
+        }
+    }, []);
+
+    const fetchIdpPeriods = useCallback(async () => {
+        setLoadingIdpPeriods(true);
+        try {
+            const [idpRes, hcdpRes] = await Promise.all([
+                api.get('corpu/idp/periods/'),
+                api.get('corpu/hcdp/periods/'),
+            ]);
+            const idpRows = Array.isArray(idpRes.data) ? idpRes.data : (idpRes.data?.results || []);
+            const hcdpRows = Array.isArray(hcdpRes.data) ? hcdpRes.data : (hcdpRes.data?.results || []);
+            setIdpPeriods(idpRows);
+            setHcdpPeriods(hcdpRows);
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal memuat data Siklus Periode IDP' });
+        } finally {
+            setLoadingIdpPeriods(false);
+        }
+    }, []);
 
     useEffect(() => {
         if (activeTab === 'competencies') fetchCompetencies();
-        if (activeTab === 'ikus') fetchIkus();
-        if (activeTab === 'job-standards') fetchJobStandards();
-    }, [activeTab, fetchCompetencies, fetchIkus, fetchJobStandards]);
+        if (activeTab === 'ikus') {
+            fetchIkus();
+            fetchIkuParentCandidates(ikuForm.year || ikuYearFilter);
+        }
+        if (activeTab === 'job-standards') {
+            fetchJobStandards();
+            fetchRumpuns();
+            fetchUnmappedSimantap();
+        }
+        if (activeTab === 'idp-periods') {
+            fetchIdpPeriods();
+        }
+    }, [activeTab, fetchCompetencies, fetchIkus, fetchIkuParentCandidates, ikuForm.year, ikuYearFilter, fetchJobStandards, fetchRumpuns, fetchUnmappedSimantap, fetchIdpPeriods]);
 
     const rumpunOptions = useMemo(() => {
-        const set = new Set(RUMPUN_JABATAN_EXAMPLES.map((r) => r.label));
+        const set = new Set(
+            rumpunsList.length > 0
+                ? rumpunsList.filter((r) => r.is_active).map((r) => r.name.trim())
+                : RUMPUN_JABATAN_EXAMPLES.map((r) => r.label)
+        );
         lookupJobGroups.forEach((g) => {
             if (g && g.trim()) set.add(g.trim());
         });
@@ -452,17 +632,21 @@ function CorpuGovernanceAdmin() {
         const opts = Array.from(set).map((lbl) => ({ value: lbl, label: lbl }));
         opts.push({ value: '__custom__', label: '+ Ketik Rumpun Khusus (Manual)' });
         return opts;
-    }, [lookupJobGroups, rolesList]);
+    }, [rumpunsList, lookupJobGroups, rolesList]);
 
     const rumpunValuesSet = useMemo(() => {
-        const s = new Set(RUMPUN_JABATAN_EXAMPLES.map((r) => r.label));
+        const s = new Set(
+            rumpunsList.length > 0
+                ? rumpunsList.filter((r) => r.is_active).map((r) => r.name.trim())
+                : RUMPUN_JABATAN_EXAMPLES.map((r) => r.label)
+        );
         lookupJobGroups.forEach((g) => {
             if (g && g.trim()) s.add(g.trim());
         });
         return s;
-    }, [lookupJobGroups]);
+    }, [rumpunsList, lookupJobGroups]);
 
-    const { targetRoleOptions, targetRoleValuesSet } = useMemo(() => {
+    const { targetRoleOptions, knownMultiCommaTargets } = useMemo(() => {
         const commonScopes = [
             'Seluruh ASN Setjen DPD RI',
             'Seluruh Jabatan ASN Setjen DPD RI (JPT, Administrator, Pengawas, JF, & Pelaksana)',
@@ -471,19 +655,54 @@ function CorpuGovernanceAdmin() {
         ];
         const ordered = [];
         const seen = new Set();
+        const multiComma = [];
         const addOpt = (val, label) => {
             const v = (val || '').trim();
             if (!v || seen.has(v)) return;
             seen.add(v);
+            if (v.includes(',')) multiComma.push(v);
             ordered.push({ value: v, label: label || v });
         };
         commonScopes.forEach((s) => addOpt(s, `[Umum] ${s}`));
-        RUMPUN_JABATAN_EXAMPLES.forEach((r) => addOpt(r.label, `[Rumpun] ${r.label}`));
+        if (rumpunsList.length > 0) {
+            rumpunsList.filter((r) => r.is_active).forEach((r) => addOpt(r.name, `[Rumpun] ${r.name}`));
+        } else {
+            RUMPUN_JABATAN_EXAMPLES.forEach((r) => addOpt(r.label, `[Rumpun] ${r.label}`));
+        }
         lookupJobGroups.forEach((g) => addOpt(g, `[Rumpun] ${g}`));
         lookupJobTitles.forEach((jt) => addOpt(jt, jt));
-        ordered.push({ value: '__custom__', label: '+ Ketik / Gabungkan Jabatan Sasaran Manual...' });
-        return { targetRoleOptions: ordered, targetRoleValuesSet: seen };
-    }, [lookupJobGroups, lookupJobTitles]);
+        ordered.push({ value: '__custom__', label: '+ Ketik Jabatan Sasaran Manual...' });
+        return { targetRoleOptions: ordered, knownMultiCommaTargets: multiComma };
+    }, [rumpunsList, lookupJobGroups, lookupJobTitles]);
+
+    const parseTargetTags = useCallback((raw) => {
+        let rest = (raw || '').trim();
+        if (!rest) return [];
+        const tags = [];
+        const sortedKnown = [...knownMultiCommaTargets].sort((a, b) => b.length - a.length);
+        sortedKnown.forEach((known) => {
+            const idx = rest.toLowerCase().indexOf(known.toLowerCase());
+            if (idx !== -1) {
+                tags.push(known);
+                rest = `${rest.slice(0, idx)};${rest.slice(idx + known.length)}`;
+            }
+        });
+        rest.split(/[;,]+/).forEach((part) => {
+            const p = part.trim();
+            if (p && !tags.includes(p)) tags.push(p);
+        });
+        return tags;
+    }, [knownMultiCommaTargets]);
+
+    const selectedTargetTags = useMemo(
+        () => parseTargetTags(compForm.target_position_name),
+        [compForm.target_position_name, parseTargetTags]
+    );
+
+    const setTargetTags = (tags) => {
+        const clean = Array.from(new Set(tags.map((t) => (t || '').trim()).filter(Boolean)));
+        setCompForm((prev) => ({ ...prev, target_position_name: clean.join('; ') }));
+    };
 
     const userOptions = useMemo(() => {
         const list = lookupUsers.map((u) => ({
@@ -649,9 +868,13 @@ function CorpuGovernanceAdmin() {
     const handleSubmitCompetency = async (e) => {
         e.preventDefault();
         setSubmitting(true);
+        const matchedRumpunIds = rumpunsList
+            .filter((r) => selectedTargetTags.some((t) => t.toLowerCase() === r.name.trim().toLowerCase()))
+            .map((r) => r.id);
         const payload = {
             ...compForm,
             organization_unit: compForm.organization_unit || null,
+            target_rumpuns: matchedRumpunIds,
         };
         try {
             if (editingCompId) {
@@ -711,10 +934,24 @@ function CorpuGovernanceAdmin() {
     // Handlers: Unit IKU
     const handleSubmitIku = async (e) => {
         e.preventDefault();
+        if (!ikuForm.organization_unit) {
+            Toast().fire({ icon: 'warning', title: 'Unit Organisasi wajib dipilih' });
+            return;
+        }
+        if (ikuForm.level !== 'STRATEGIS' && !ikuForm.parent_iku) {
+            Toast().fire({
+                icon: 'warning',
+                title: ikuForm.level === 'PROGRAM'
+                    ? 'Induk Sasaran Strategis wajib dipilih untuk Sasaran Program'
+                    : 'Induk Sasaran Program wajib dipilih untuk Sasaran Kegiatan / IKU Unit Kerja',
+            });
+            return;
+        }
         setSubmitting(true);
         const payload = {
             ...ikuForm,
             organization_unit: ikuForm.organization_unit || null,
+            parent_iku: ikuForm.level === 'STRATEGIS' ? null : (ikuForm.parent_iku || null),
         };
         try {
             if (editingIkuId) {
@@ -729,14 +966,22 @@ function CorpuGovernanceAdmin() {
                 code: '',
                 level: 'KEGIATAN',
                 organization_unit: '',
+                parent_iku: '',
                 title: '',
                 indicator_name: '',
                 target_value: '',
             });
             setEditingIkuId(null);
             fetchIkus();
-        } catch {
-            Toast().fire({ icon: 'error', title: 'Gagal menyimpan IKU (pastikan kode unik per tahun)' });
+            fetchIkuParentCandidates(ikuYearFilter || defaultIkuYear);
+        } catch (err) {
+            const errData = err?.response?.data;
+            const errMsg =
+                errData?.parent_iku?.[0]
+                || errData?.organization_unit?.[0]
+                || errData?.detail
+                || 'Gagal menyimpan IKU (pastikan kode unik per tahun)';
+            Toast().fire({ icon: 'error', title: errMsg });
         } finally {
             setSubmitting(false);
         }
@@ -749,6 +994,7 @@ function CorpuGovernanceAdmin() {
             code: item.code || '',
             level: item.level || 'KEGIATAN',
             organization_unit: item.organization_unit ? String(item.organization_unit) : '',
+            parent_iku: item.parent_iku ? String(item.parent_iku) : '',
             title: item.title || '',
             indicator_name: item.indicator_name || '',
             target_value: item.target_value || '',
@@ -814,6 +1060,7 @@ function CorpuGovernanceAdmin() {
                 teknis: item.required_trainings?.teknis || '',
                 fungsional: item.required_trainings?.fungsional || '',
             },
+            recommended_courses: Array.isArray(item.recommended_courses) ? item.recommended_courses : [],
             is_active: item.is_active !== false,
         });
     };
@@ -855,6 +1102,269 @@ function CorpuGovernanceAdmin() {
         }
     };
 
+    const handleSubmitRumpun = async (e) => {
+        e.preventDefault();
+        setSubmitting(true);
+        try {
+            const payload = {
+                ...rumpunForm,
+                code: (rumpunForm.code || '').trim().toUpperCase(),
+                name: (rumpunForm.name || '').trim(),
+                display_order: Number(rumpunForm.display_order || 1),
+            };
+            if (editingRumpunId) {
+                const res = await api.patch(`corpu/master/rumpuns/${editingRumpunId}/`, payload);
+                const cj = res.data?.cascade_updated_jobs || 0;
+                const cr = res.data?.cascade_updated_roles || 0;
+                Toast().fire({
+                    icon: 'success',
+                    title: `Rumpun diperbarui${cj + cr > 0 ? ` (${cj} jabatan & ${cr} KK tersinkronisasi)` : ''}`,
+                });
+            } else {
+                await api.post('corpu/master/rumpuns/', payload);
+                Toast().fire({ icon: 'success', title: 'Master Rumpun baru ditambahkan' });
+            }
+            setEditingRumpunId(null);
+            setRumpunForm({ code: '', name: '', description: '', display_order: rumpunsList.length + 2, is_active: true });
+            fetchRumpuns();
+            fetchJobStandards();
+            fetchRoles();
+            fetchLookups();
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err.response?.data?.name?.[0] || err.response?.data?.code?.[0] || err.response?.data?.detail || 'Gagal menyimpan Master Rumpun' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleStartEditRumpun = (r) => {
+        setEditingRumpunId(r.id);
+        setRumpunForm({
+            code: r.code || '',
+            name: r.name || '',
+            description: r.description || '',
+            display_order: r.display_order || 1,
+            is_active: r.is_active !== false,
+        });
+    };
+
+    const handleDeleteRumpun = async (r) => {
+        const ok = await confirmAction({
+            title: `Hapus Rumpun "${r.name}"?`,
+            text: 'Hanya rumpun yang tidak memiliki jabatan SKJ maupun penugasan Kelompok Keahlian yang dapat dihapus.',
+            confirmText: 'Ya, Hapus',
+        });
+        if (!ok) return;
+        try {
+            await api.delete(`corpu/master/rumpuns/${r.id}/`);
+            Toast().fire({ icon: 'success', title: 'Master Rumpun dihapus' });
+            if (editingRumpunId === r.id) {
+                setEditingRumpunId(null);
+                setRumpunForm({ code: '', name: '', description: '', display_order: 8, is_active: true });
+            }
+            fetchRumpuns();
+            fetchLookups();
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err.response?.data?.detail || 'Gagal menghapus Master Rumpun' });
+        }
+    };
+
+    const handleBulkReassign = async () => {
+        if (selectedJobIds.length === 0 || !bulkTargetRumpun) return;
+        setSubmitting(true);
+        try {
+            const res = await api.post('corpu/master/job-standards/bulk-reassign/', {
+                job_ids: selectedJobIds,
+                job_group: bulkTargetRumpun,
+            });
+            Toast().fire({
+                icon: 'success',
+                title: `${res.data?.updated_count || selectedJobIds.length} jabatan dipindahkan ke "${bulkTargetRumpun}"`,
+            });
+            setSelectedJobIds([]);
+            setBulkTargetRumpun('');
+            fetchJobStandards();
+            fetchRumpuns();
+            fetchLookups();
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err.response?.data?.detail || 'Gagal memindahkan rumpun jabatan secara massal' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleSyncFromSimantap = async (titles = null) => {
+        setSubmitting(true);
+        try {
+            const payload = Array.isArray(titles) && titles.length > 0 ? { job_titles: titles } : {};
+            const res = await api.post('corpu/master/job-standards/sync-from-simantap/', payload);
+            Toast().fire({
+                icon: 'success',
+                title: `${res.data?.created_count || 0} jabatan SIMANTAP berhasil dipetakan ke Master SKJ (15 indikator otomatis).`,
+            });
+            fetchJobStandards();
+            fetchRumpuns();
+            fetchLookups();
+            fetchUnmappedSimantap();
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err.response?.data?.detail || 'Gagal sinkronisasi jabatan SIMANTAP' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    // Handlers: Siklus Periode IDP Tahunan
+    const resetIdpPeriodForm = () => {
+        const nextYr = idpPeriods.length > 0 ? Math.max(...idpPeriods.map((p) => Number(p.year || 0))) + 1 : new Date().getFullYear();
+        const defaultHcdp = hcdpPeriods[0];
+        setEditingIdpPeriodId(null);
+        setIdpPeriodForm({
+            year: nextYr,
+            title: `Siklus IDP ASN Setjen DPD RI Tahun ${nextYr}`,
+            hcdp_period: defaultHcdp ? String(defaultHcdp.id) : '',
+            priority_direction: defaultHcdp?.executive_summary || '',
+            submission_start: '',
+            submission_end: '',
+            is_active: true,
+        });
+    };
+
+    const handleSubmitIdpPeriod = async (e) => {
+        e.preventDefault();
+        setSubmitting(true);
+        const { prefix: pPrefix, items: pItems } = splitPriorityTextToEditor(idpPeriodForm.priority_direction);
+        const cleanedPriority = priorityEditorMode === 'points'
+            ? rebuildPriorityDirection(pPrefix, pItems, true)
+            : idpPeriodForm.priority_direction;
+        const payload = {
+            ...idpPeriodForm,
+            priority_direction: cleanedPriority,
+            year: Number(idpPeriodForm.year),
+            hcdp_period: idpPeriodForm.hcdp_period ? Number(idpPeriodForm.hcdp_period) : null,
+            submission_start: idpPeriodForm.submission_start || null,
+            submission_end: idpPeriodForm.submission_end || null,
+        };
+        try {
+            if (editingIdpPeriodId) {
+                await api.patch(`corpu/idp/periods/${editingIdpPeriodId}/`, payload);
+                Toast().fire({ icon: 'success', title: `Siklus IDP Tahun ${payload.year} diperbarui` });
+            } else {
+                await api.post('corpu/idp/periods/', payload);
+                Toast().fire({ icon: 'success', title: `Siklus IDP Tahun ${payload.year} berhasil dibuat` });
+            }
+            resetIdpPeriodForm();
+            fetchIdpPeriods();
+        } catch (err) {
+            const errData = err?.response?.data;
+            const errMsg = errData?.year?.[0] || errData?.detail || 'Gagal menyimpan Siklus Periode IDP';
+            Toast().fire({ icon: 'error', title: errMsg });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleStartEditIdpPeriod = (item) => {
+        setEditingIdpPeriodId(item.id);
+        setIdpPeriodForm({
+            year: item.year || new Date().getFullYear(),
+            title: item.title || '',
+            hcdp_period: item.hcdp_period ? String(item.hcdp_period) : '',
+            priority_direction: item.priority_direction || '',
+            submission_start: item.submission_start || '',
+            submission_end: item.submission_end || '',
+            is_active: item.is_active !== false,
+        });
+    };
+
+    const handleToggleIdpPeriodActive = async (item) => {
+        try {
+            await api.patch(`corpu/idp/periods/${item.id}/`, { is_active: !item.is_active });
+            Toast().fire({
+                icon: 'success',
+                title: `Siklus ${item.year} ${!item.is_active ? 'diaktifkan' : 'diarsipkan'}`,
+            });
+            fetchIdpPeriods();
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal mengubah status siklus IDP' });
+        }
+    };
+
+    const handleDeleteIdpPeriod = async (item) => {
+        const ok = await confirmAction({
+            title: `Hapus Siklus IDP Tahun ${item.year}?`,
+            text: 'Jika sudah ada data IDP pegawai pada tahun ini, sebaiknya arsipkan (nonaktifkan) saja daripada dihapus.',
+            confirmText: 'Ya, Hapus',
+        });
+        if (!ok) return;
+        try {
+            await api.delete(`corpu/idp/periods/${item.id}/`);
+            Toast().fire({ icon: 'success', title: `Siklus IDP ${item.year} dihapus` });
+            if (editingIdpPeriodId === item.id) resetIdpPeriodForm();
+            fetchIdpPeriods();
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal menghapus siklus IDP (mungkin masih memiliki data IDP pegawai)' });
+        }
+    };
+
+    const computeReminderTotal = (d = {}) => (
+        (d.submission_reminded || 0)
+        + (d.skp_activation_reminded || 0)
+        + (d.supervisor_reminded || 0)
+        + (d.quarterly_employee_reminded || 0)
+        + (d.quarterly_supervisor_reminded || 0)
+        + (d.hcdp_eval_reminded || 0)
+        + (d.kk_reminded || 0)
+        + (d.clo_reminded || 0)
+        + (d.evidence_reminded || 0)
+        + (d.se_lan_reminded || 0)
+    );
+
+    const handleSendIdpReminders = async (item, selectedMode = 'all') => {
+        setSendingIdpReminderId(item.id);
+        try {
+            const res = await api.post('corpu/idp/periods/send-reminders/', {
+                year: item.year,
+                mode: selectedMode,
+                dry_run: true,
+            });
+            const d = res.data || {};
+            setReminderPreviewModal({
+                item,
+                mode: selectedMode,
+                summary: d,
+                totalWouldSend: computeReminderTotal(d),
+            });
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err?.response?.data?.detail || 'Gagal memuat pratinjau pengingat IDP' });
+        } finally {
+            setSendingIdpReminderId(null);
+        }
+    };
+
+    const handleConfirmSendReminders = async () => {
+        if (!reminderPreviewModal?.item) return;
+        const { item, mode = 'all' } = reminderPreviewModal;
+        setSendingIdpReminderId(item.id);
+        try {
+            const res = await api.post('corpu/idp/periods/send-reminders/', {
+                year: item.year,
+                mode,
+                dry_run: false,
+            });
+            const d = res.data || {};
+            const totalSent = computeReminderTotal(d);
+            setReminderPreviewModal(null);
+            Toast().fire({
+                icon: 'success',
+                title: `Pengingat ${item.year}: ${totalSent} notifikasi berhasil dikirim`,
+            });
+        } catch (err) {
+            Toast().fire({ icon: 'error', title: err?.response?.data?.detail || 'Gagal mengirim pengingat IDP' });
+        } finally {
+            setSendingIdpReminderId(null);
+        }
+    };
+
     // Shared Excel/CSV Template Download & Import
     const handleDownloadTemplate = async (endpoint, filename) => {
         try {
@@ -881,11 +1391,30 @@ function CorpuGovernanceAdmin() {
             const res = await api.post(endpoint, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
-            const { created, updated, errors } = res.data;
+            const { created = 0, updated = 0, errors = [], unmatched_units = [], unmatched_parents = [] } = res.data;
+            const hasWarnings = Boolean(errors?.length || unmatched_units?.length || unmatched_parents?.length);
+            const parts = [`Impor selesai: ${created} baru, ${updated} diperbarui`];
+            if (errors?.length) parts.push(`${errors.length} baris dilewati`);
+            if (unmatched_units?.length) {
+                parts.push(`${unmatched_units.length} unit tidak cocok master (${unmatched_units.slice(0, 3).join(', ')})`);
+            }
+            if (unmatched_parents?.length) {
+                parts.push(`${unmatched_parents.length} induk IKU tidak ditemukan (${unmatched_parents.slice(0, 3).join(', ')})`);
+            }
             Toast().fire({
-                icon: errors?.length ? 'warning' : 'success',
-                title: `Impor selesai: ${created} baru, ${updated} diperbarui${errors?.length ? ` (${errors.length} baris dilewati)` : ''}`,
+                icon: hasWarnings ? 'warning' : 'success',
+                title: parts.join(' — '),
             });
+            if (hasWarnings) {
+                setImportResultModal({
+                    filename: file.name,
+                    created,
+                    updated,
+                    errors: Array.isArray(errors) ? errors : [],
+                    unmatched_units: Array.isArray(unmatched_units) ? unmatched_units : [],
+                    unmatched_parents: Array.isArray(unmatched_parents) ? unmatched_parents : [],
+                });
+            }
             onSuccess();
         } catch (err) {
             Toast().fire({ icon: 'error', title: err?.response?.data?.error || 'Gagal mengimpor file' });
@@ -909,45 +1438,58 @@ function CorpuGovernanceAdmin() {
                         </p>
                     </div>
 
-                    {/* Navigation Tabs */}
-                    <ul className="nav nav-tabs mb-3">
-                        <li className="nav-item">
+                    {/* Navigation Tabs (1-Line Scrollable + Arrow Indicators) */}
+                    <div className="d-flex align-items-center gap-1 mb-3">
+                        {canScrollTabsLeft && (
                             <button
-                                className={`nav-link ${activeTab === 'governance' ? 'active fw-semibold' : ''}`}
-                                onClick={() => setActiveTab('governance')}
+                                type="button"
+                                className="btn btn-outline-primary btn-sm flex-shrink-0 py-1 px-2"
+                                onClick={() => scrollTabsBy(-240)}
+                                title="Geser ke tab sebelumnya"
+                                aria-label="Geser tab ke kiri"
                             >
-                                <i className="fas fa-user-shield me-2"></i>
-                                Corpu Governance (Dewan Pengarah, CLO, Kelompok Keahlian)
+                                <i className="fas fa-chevron-left"></i>
                             </button>
-                        </li>
-                        <li className="nav-item">
+                        )}
+                        <ul
+                            ref={tabsScrollRef}
+                            onScroll={updateTabScrollButtons}
+                            className="nav nav-tabs flex-nowrap flex-grow-1 mb-0"
+                            style={{ overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                        >
+                            {[
+                                { key: 'governance', icon: 'fa-user-shield', shortLabel: 'Corpu Governance', fullSuffix: ' (Dewan Pengarah, CLO, Kelompok Keahlian)' },
+                                { key: 'competencies', icon: 'fa-book-open', shortLabel: 'Master Kamus Kompetensi', fullSuffix: ' (SKJ)' },
+                                { key: 'ikus', icon: 'fa-bullseye', shortLabel: 'Master IKU & Sasaran Strategis', fullSuffix: ' (Renstra)' },
+                                { key: 'job-standards', icon: 'fa-layer-group', shortLabel: 'Master Rumpun & SKJ Jabatan', fullSuffix: ' (Pemetaan)' },
+                                { key: 'idp-periods', icon: 'fa-calendar-check', shortLabel: 'Siklus Periode IDP', fullSuffix: ' (Tahunan)' },
+                            ].map((t) => (
+                                <li key={t.key} className="nav-item flex-shrink-0">
+                                    <button
+                                        type="button"
+                                        className={`nav-link text-nowrap ${activeTab === t.key ? 'active fw-semibold' : ''}`}
+                                        onClick={(e) => handleSelectTab(t.key, e)}
+                                    >
+                                        <i className={`fas ${t.icon} me-2`}></i>
+                                        <span>{t.shortLabel}</span>
+                                        <span className="d-none d-xl-inline">{t.fullSuffix}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                        {canScrollTabsRight && (
                             <button
-                                className={`nav-link ${activeTab === 'competencies' ? 'active fw-semibold' : ''}`}
-                                onClick={() => setActiveTab('competencies')}
+                                type="button"
+                                className="btn btn-outline-primary btn-sm flex-shrink-0 py-1 px-2 d-inline-flex align-items-center gap-1"
+                                onClick={() => scrollTabsBy(240)}
+                                title="Ada tab lain di sebelah kanan — klik untuk menggeser"
+                                aria-label="Geser tab ke kanan"
                             >
-                                <i className="fas fa-book-open me-2"></i>
-                                Master Kamus Kompetensi (SKJ)
+                                <span className="d-none d-sm-inline" style={{ fontSize: '0.72rem' }}>Tab Lain</span>
+                                <i className="fas fa-chevron-right"></i>
                             </button>
-                        </li>
-                        <li className="nav-item">
-                            <button
-                                className={`nav-link ${activeTab === 'ikus' ? 'active fw-semibold' : ''}`}
-                                onClick={() => setActiveTab('ikus')}
-                            >
-                                <i className="fas fa-bullseye me-2"></i>
-                                Master IKU &amp; Sasaran Strategis (Renstra)
-                            </button>
-                        </li>
-                        <li className="nav-item">
-                            <button
-                                className={`nav-link ${activeTab === 'job-standards' ? 'active fw-semibold' : ''}`}
-                                onClick={() => setActiveTab('job-standards')}
-                            >
-                                <i className="fas fa-layer-group me-2"></i>
-                                Master Rumpun &amp; Pemetaan SKJ Jabatan
-                            </button>
-                        </li>
-                    </ul>
+                        )}
+                    </div>
 
                     {/* TAB 1: CORPU GOVERNANCE */}
                     {activeTab === 'governance' && (
@@ -1393,7 +1935,7 @@ function CorpuGovernanceAdmin() {
                                             <p className="text-muted mb-2">
                                                 Unggah daftar Standar Kompetensi Jabatan (SKJ) dari file <code>.xlsx</code> atau <code>.csv</code> sesuai kolom pada template resmi.
                                             </p>
-                                            <div className="d-flex flex-wrap gap-2">
+                                            <div className="d-flex flex-wrap gap-2 justify-content-end">
                                                 <button
                                                     type="button"
                                                     className="btn btn-outline-success btn-sm"
@@ -1509,49 +2051,84 @@ function CorpuGovernanceAdmin() {
                                                 </div>
                                                 <div className="mb-2">
                                                     <div className="d-flex justify-content-between align-items-center mb-1">
-                                                        <label className="form-label fw-semibold mb-0">4. Jabatan Sasaran</label>
+                                                        <label className="form-label fw-semibold mb-0">4. Jabatan Sasaran (Multi-Pilih)</label>
                                                         <button
                                                             type="button"
                                                             className="btn btn-link btn-sm p-0 text-decoration-none"
                                                             style={{ fontSize: '0.7rem' }}
                                                             onClick={() => setCustomTargetRoleMode((prev) => !prev)}
                                                         >
-                                                            {customTargetRoleMode ? 'Mode Pilih Tunggal' : '+ Gabung / Edit Manual'}
+                                                            {customTargetRoleMode ? 'Tutup Ketik Manual' : '+ Ketik Manual'}
                                                         </button>
                                                     </div>
+                                                    {selectedTargetTags.length > 0 && (
+                                                        <div className="d-flex flex-wrap gap-1 mb-1">
+                                                            {selectedTargetTags.map((tag) => (
+                                                                <span
+                                                                    key={tag}
+                                                                    className="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1"
+                                                                    style={{ fontSize: '0.7rem', whiteSpace: 'normal', textAlign: 'left' }}
+                                                                >
+                                                                    <span>{tag}</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn-close"
+                                                                        style={{ fontSize: '0.52rem' }}
+                                                                        aria-label={`Hapus ${tag}`}
+                                                                        onClick={() => setTargetTags(selectedTargetTags.filter((t) => t !== tag))}
+                                                                    />
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    )}
                                                     <SearchableSelect
                                                         options={targetRoleOptions}
-                                                        value={
-                                                            customTargetRoleMode || (compForm.target_position_name && !targetRoleValuesSet.has(compForm.target_position_name))
-                                                                ? '__custom__'
-                                                                : compForm.target_position_name
-                                                        }
+                                                        value=""
                                                         onChange={(val) => {
+                                                            if (!val) return;
                                                             if (val === '__custom__') {
                                                                 setCustomTargetRoleMode(true);
                                                                 return;
                                                             }
-                                                            if (customTargetRoleMode && compForm.target_position_name.trim()) {
-                                                                const existingParts = compForm.target_position_name.split(',').map((s) => s.trim()).filter(Boolean);
-                                                                if (!existingParts.includes(val)) {
-                                                                    setCompForm({
-                                                                        ...compForm,
-                                                                        target_position_name: [...existingParts, val].join(', '),
-                                                                    });
-                                                                }
-                                                            } else {
-                                                                setCustomTargetRoleMode(false);
-                                                                setCompForm({ ...compForm, target_position_name: val });
-                                                            }
+                                                            setCustomTargetRoleMode(false);
+                                                            setTargetTags([...selectedTargetTags, val]);
                                                         }}
-                                                        placeholder="-- Pilih Jabatan / Rumpun / Lingkup ASN --"
-                                                        searchPlaceholder="Cari nama jabatan, rumpun, atau ketik manual..."
+                                                        placeholder="+ Pilih / Tambah Rumpun / Jabatan Sasaran..."
+                                                        searchPlaceholder="Cari nama jabatan, rumpun, atau lingkup ASN..."
                                                     />
-                                                    {(customTargetRoleMode || (compForm.target_position_name && !targetRoleValuesSet.has(compForm.target_position_name))) && (
+                                                    <div className="d-flex flex-wrap gap-1 mt-1">
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                            style={{ fontSize: '0.68rem' }}
+                                                            onClick={() => setTargetTags(['Seluruh ASN Setjen DPD RI'])}
+                                                        >
+                                                            + Seluruh ASN
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                            style={{ fontSize: '0.68rem' }}
+                                                            onClick={() => setTargetTags(['Pejabat Pengawas, Pejabat Administrator, JPT Pratama, Talent Pool'])}
+                                                        >
+                                                            + Pejabat &amp; Talent Pool
+                                                        </button>
+                                                        {selectedTargetTags.length > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-outline-danger btn-sm py-0 px-2"
+                                                                style={{ fontSize: '0.68rem' }}
+                                                                onClick={() => setTargetTags([])}
+                                                            >
+                                                                Kosongkan
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    {customTargetRoleMode && (
                                                         <input
                                                             type="text"
                                                             className="form-control form-control-sm mt-1"
-                                                            placeholder="Ketik manual atau pilih dari daftar di atas untuk digabungkan..."
+                                                            placeholder="Ketik manual jabatan sasaran (pisahkan dengan ;)..."
                                                             value={compForm.target_position_name}
                                                             onChange={(e) => setCompForm({ ...compForm, target_position_name: e.target.value })}
                                                         />
@@ -1595,23 +2172,21 @@ function CorpuGovernanceAdmin() {
                                                 </div>
                                                 <div className="mb-2">
                                                     <label className="form-label fw-semibold mb-1">8. Deskripsi Ringkas</label>
-                                                    <textarea
-                                                        rows="2"
-                                                        className="form-control form-control-sm"
+                                                    <AutoResizeTextarea
+                                                        minRows={2}
                                                         placeholder="Penjelasan cakupan kompetensi..."
                                                         value={compForm.description}
                                                         onChange={(e) => setCompForm({ ...compForm, description: e.target.value })}
-                                                    ></textarea>
+                                                    />
                                                 </div>
                                                 <div className="mb-2">
                                                     <label className="form-label fw-semibold mb-1">9. Indikator Perilaku (Opsional)</label>
-                                                    <textarea
-                                                        rows="2"
-                                                        className="form-control form-control-sm"
+                                                    <AutoResizeTextarea
+                                                        minRows={2}
                                                         placeholder="Misal: Level 3: Mampu menyusun draf regulasi mandiri..."
                                                         value={compForm.indicators}
                                                         onChange={(e) => setCompForm({ ...compForm, indicators: e.target.value })}
-                                                    ></textarea>
+                                                    />
                                                 </div>
                                                 <div className="form-check mb-3">
                                                     <input
@@ -1708,7 +2283,22 @@ function CorpuGovernanceAdmin() {
                                                                     )}
                                                                 </td>
                                                                 <td><span className="badge bg-light text-dark border">{c.category_display}</span></td>
-                                                                <td>{c.target_position_display || c.target_position_name || '-'}</td>
+                                                                <td>
+                                                                    <div>{c.target_position_display || c.target_position_name || '-'}</div>
+                                                                    <div className="d-flex flex-wrap gap-1 mt-1">
+                                                                        {(c.target_rumpun_codes || []).length > 0 ? (
+                                                                            c.target_rumpun_codes.map((rc) => (
+                                                                                <span key={rc} className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '0.64rem' }}>
+                                                                                    <i className="fas fa-link me-1"></i>{rc}
+                                                                                </span>
+                                                                            ))
+                                                                        ) : c.target_scope === 'ALL_ASN' ? (
+                                                                            <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle" style={{ fontSize: '0.64rem' }}>
+                                                                                <i className="fas fa-globe me-1"></i>Semua Rumpun (ALL_ASN)
+                                                                            </span>
+                                                                        ) : null}
+                                                                    </div>
+                                                                </td>
                                                                 <td className="text-nowrap">Lv {c.min_level}–{c.max_level}</td>
                                                                 <td className="text-end text-nowrap">
                                                                     <button
@@ -1854,10 +2444,10 @@ function CorpuGovernanceAdmin() {
                                     <div className="card border-0 shadow-sm mb-3">
                                         <div className="card-header bg-white fw-semibold">
                                             <i className="fas fa-file-excel text-success me-2"></i>
-                                            Impor IKU / Renstra (Excel / CSV)
+                                            Impor / Ekspor IKU / Renstra (Excel / CSV)
                                         </div>
                                         <div className="card-body small">
-                                            <div className="d-flex flex-wrap gap-2">
+                                            <div className="d-flex flex-wrap gap-2 justify-content-end">
                                                 <button
                                                     type="button"
                                                     className="btn btn-outline-success btn-sm"
@@ -1874,6 +2464,24 @@ function CorpuGovernanceAdmin() {
                                                         onChange={(e) => handleImportFile(e, 'corpu/master/ikus/import-file/', fetchIkus)}
                                                     />
                                                 </label>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-primary btn-sm"
+                                                    onClick={() => {
+                                                        const p = new URLSearchParams();
+                                                        if (ikuYearFilter) p.append('year', ikuYearFilter);
+                                                        if (ikuLevelFilter) p.append('level', ikuLevelFilter);
+                                                        if (ikuUnitFilter) p.append('organization_unit', ikuUnitFilter);
+                                                        if (ikuSearch.trim()) p.append('q', ikuSearch.trim());
+                                                        const qs = p.toString();
+                                                        handleDownloadTemplate(
+                                                            `corpu/master/ikus/export-excel/${qs ? `?${qs}` : ''}`,
+                                                            ikuYearFilter ? `Master_IKU_Renstra_${ikuYearFilter}.xlsx` : 'Master_IKU_Renstra.xlsx',
+                                                        );
+                                                    }}
+                                                >
+                                                    <i className="fas fa-file-export me-1"></i> Ekspor Excel
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
@@ -1896,6 +2504,7 @@ function CorpuGovernanceAdmin() {
                                                             code: '',
                                                             level: 'KEGIATAN',
                                                             organization_unit: '',
+                                                            parent_iku: '',
                                                             title: '',
                                                             indicator_name: '',
                                                             target_value: '',
@@ -1968,7 +2577,7 @@ function CorpuGovernanceAdmin() {
                                                     <select
                                                         className="form-select form-select-sm"
                                                         value={ikuForm.level}
-                                                        onChange={(e) => setIkuForm({ ...ikuForm, level: e.target.value })}
+                                                        onChange={(e) => setIkuForm({ ...ikuForm, level: e.target.value, parent_iku: '' })}
                                                     >
                                                         {IKU_LEVELS.map((l) => (
                                                             <option key={l.value} value={l.value}>{l.label}</option>
@@ -1976,25 +2585,54 @@ function CorpuGovernanceAdmin() {
                                                     </select>
                                                 </div>
                                                 <div className="mb-2">
-                                                    <label className="form-label fw-semibold mb-1">Unit Organisasi (Opsional)</label>
+                                                    <label className="form-label fw-semibold mb-1">
+                                                        Unit Organisasi <span className="text-danger">* (Wajib)</span>
+                                                    </label>
                                                     <SearchableSelect
                                                         options={orgUnitOptions}
                                                         value={ikuForm.organization_unit}
                                                         onChange={(val) => setIkuForm({ ...ikuForm, organization_unit: val })}
-                                                        placeholder="-- Instansi (Setjen DPD RI) --"
+                                                        allowEmpty={false}
+                                                        placeholder="-- Pilih Unit Organisasi --"
                                                         searchPlaceholder="Cari unit kerja..."
                                                     />
                                                 </div>
+                                                {ikuForm.level !== 'STRATEGIS' && (
+                                                    <div className="mb-2">
+                                                        <label className="form-label fw-semibold mb-1">
+                                                            Induk / Cascading IKU{' '}
+                                                            <span className="text-danger">
+                                                                * (Wajib — {ikuForm.level === 'PROGRAM' ? 'Sasaran Strategis' : 'Sasaran Program'})
+                                                            </span>
+                                                        </label>
+                                                        <SearchableSelect
+                                                            options={ikuParentCandidates
+                                                                .filter((cand) => {
+                                                                    if (editingIkuId && String(cand.id) === String(editingIkuId)) return false;
+                                                                    if (ikuForm.level === 'PROGRAM') return cand.level === 'STRATEGIS';
+                                                                    return cand.level === 'PROGRAM';
+                                                                })
+                                                                .map((cand) => ({
+                                                                    value: String(cand.id),
+                                                                    label: `[${cand.code}] ${cand.title}`,
+                                                                }))}
+                                                            value={ikuForm.parent_iku}
+                                                            onChange={(val) => setIkuForm({ ...ikuForm, parent_iku: val })}
+                                                            allowEmpty={false}
+                                                            placeholder={ikuForm.level === 'PROGRAM' ? '-- Pilih Sasaran Strategis Induk --' : '-- Pilih Sasaran Program Induk --'}
+                                                            searchPlaceholder="Cari kode atau sasaran induk..."
+                                                        />
+                                                    </div>
+                                                )}
                                                 <div className="mb-2">
                                                     <label className="form-label fw-semibold mb-1">Sasaran / Program / Kegiatan</label>
-                                                    <textarea
-                                                        rows="2"
-                                                        className="form-control form-control-sm"
+                                                    <AutoResizeTextarea
+                                                        minRows={2}
                                                         placeholder="Uraian sasaran strategis/program/kegiatan..."
                                                         value={ikuForm.title}
                                                         onChange={(e) => setIkuForm({ ...ikuForm, title: e.target.value })}
                                                         required
-                                                    ></textarea>
+                                                    />
                                                 </div>
                                                 <div className="mb-2">
                                                     <label className="form-label fw-semibold mb-1">Indikator Kinerja</label>
@@ -2030,6 +2668,15 @@ function CorpuGovernanceAdmin() {
                                         <div className="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center">
                                             <span className="fw-semibold">Daftar IKU &amp; Sasaran Strategis ({ikus.length})</span>
                                             <div className="d-flex flex-wrap gap-2 ms-auto justify-content-end align-items-center" style={{ maxWidth: '100%' }}>
+                                                <div style={{ minWidth: '210px', maxWidth: '260px' }}>
+                                                    <SearchableSelect
+                                                        options={orgUnitOptions}
+                                                        value={ikuUnitFilter}
+                                                        onChange={(val) => setIkuUnitFilter(val)}
+                                                        placeholder="Semua Unit Kerja"
+                                                        searchPlaceholder="Filter unit kerja..."
+                                                    />
+                                                </div>
                                                 <select
                                                     className="form-select form-select-sm"
                                                     style={{ width: 'auto', maxWidth: '100%' }}
@@ -2082,9 +2729,29 @@ function CorpuGovernanceAdmin() {
                                                                 <td className="text-muted">{((ikuPage - 1) * ikuPageSize) + idx + 1}</td>
                                                                 <td className="font-monospace fw-semibold">{i.code}</td>
                                                                 <td><span className="badge bg-info-subtle text-info">{i.level}</span></td>
-                                                                <td>{i.organization_unit_name || 'Instansi'}</td>
+                                                                <td>
+                                                                    <div>{i.organization_unit_name || 'Instansi'}</div>
+                                                                    {i.organization_unit ? (
+                                                                        <span className="badge bg-success-subtle text-success mt-1" style={{ fontSize: '0.67rem' }}>
+                                                                            <i className="fas fa-link me-1"></i>Terhubung Unit
+                                                                        </span>
+                                                                    ) : i.level === 'STRATEGIS' ? (
+                                                                        <span className="badge bg-secondary-subtle text-secondary mt-1" style={{ fontSize: '0.67rem' }}>
+                                                                            Level Instansi
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="badge bg-warning-subtle text-warning-emphasis mt-1" style={{ fontSize: '0.67rem' }}>
+                                                                            <i className="fas fa-exclamation-triangle me-1"></i>Teks Fallback
+                                                                        </span>
+                                                                    )}
+                                                                </td>
                                                                 <td>
                                                                     <div className="fw-semibold">{i.title}</div>
+                                                                    {i.parent_iku_code && (
+                                                                        <div className="text-primary mt-1" style={{ fontSize: '0.72rem' }}>
+                                                                            <i className="fas fa-level-up-alt me-1"></i>Induk: <span className="font-monospace fw-semibold">{i.parent_iku_code}</span>
+                                                                        </div>
+                                                                    )}
                                                                     {i.indicator_name && (
                                                                         <div className="text-muted" style={{ fontSize: '0.73rem' }}>
                                                                             IKU: {i.indicator_name}
@@ -2175,15 +2842,38 @@ function CorpuGovernanceAdmin() {
                                         <i className="fas fa-layer-group text-primary me-1"></i>
                                         Panduan Master Rumpun &amp; Pemetaan SKJ Jabatan (Persesjen 5/2023)
                                     </div>
-                                    <button
-                                        type="button"
-                                        className="btn btn-outline-primary btn-sm py-0 px-2"
-                                        style={{ fontSize: '0.74rem' }}
-                                        onClick={() => setShowJobGuide((prev) => !prev)}
-                                    >
-                                        <i className="fas fa-info-circle me-1"></i>
-                                        {showJobGuide ? 'Sembunyikan Panduan Kolom' : 'Lihat Panduan Kolom & Dampak ke IDP'}
-                                    </button>
+                                    <div className="d-flex flex-wrap gap-1">
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm py-0 px-2 ${showRumpunManager ? 'btn-primary' : 'btn-outline-primary'}`}
+                                            style={{ fontSize: '0.74rem' }}
+                                            onClick={() => setShowRumpunManager((prev) => !prev)}
+                                        >
+                                            <i className="fas fa-sliders-h me-1"></i>
+                                            {showRumpunManager ? 'Tutup Kelola Master Rumpun' : 'Kelola Master Rumpun (Tambah / Edit)'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm py-0 px-2 ${showUnmappedSimantap ? 'btn-warning' : 'btn-outline-warning text-dark'}`}
+                                            style={{ fontSize: '0.74rem' }}
+                                            onClick={() => setShowUnmappedSimantap((prev) => !prev)}
+                                        >
+                                            <i className="fas fa-sync-alt me-1"></i>
+                                            Sinkronisasi SIMANTAP
+                                            {unmappedSimantap.total_unmapped > 0 && (
+                                                <span className="badge bg-danger text-white ms-1">{unmappedSimantap.total_unmapped}</span>
+                                            )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-primary btn-sm py-0 px-2"
+                                            style={{ fontSize: '0.74rem' }}
+                                            onClick={() => setShowJobGuide((prev) => !prev)}
+                                        >
+                                            <i className="fas fa-info-circle me-1"></i>
+                                            {showJobGuide ? 'Sembunyikan Panduan Kolom' : 'Lihat Panduan Kolom & Dampak ke IDP'}
+                                        </button>
+                                    </div>
                                 </div>
                                 <div className="mt-1" style={{ fontSize: '0.77rem' }}>
                                     Kelola seluruh jabatan Setjen DPD RI ke dalam <strong>7 Rumpun Kepakaran Resmi</strong> beserta target level SKJ (<code>M.01–M.08, SK.01, T.01–T.06</code>). Data ini otomatis mengisi dropdown Rumpun di Tab <strong>Corpu Governance</strong> serta menjadi acuan <strong>Bagian A IDP &amp; Rekomendasi Manta AI</strong>.
@@ -2211,6 +2901,294 @@ function CorpuGovernanceAdmin() {
                                     </div>
                                 )}
                             </div>
+
+                            {/* Panel Sinkronisasi Jabatan Baru SIMANTAP */}
+                            {showUnmappedSimantap && (
+                                <div className="card border-warning-subtle shadow-sm mb-3">
+                                    <div className="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                                        <span className="fw-semibold small text-dark">
+                                            <i className="fas fa-sync-alt text-warning me-1"></i>
+                                            Jabatan SIMANTAP / Profil Pegawai Belum Terpetakan ke Master SKJ ({unmappedSimantap.total_unmapped})
+                                        </span>
+                                        {unmappedSimantap.total_unmapped > 0 && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-warning btn-sm py-0 px-2 fw-semibold"
+                                                style={{ fontSize: '0.74rem' }}
+                                                disabled={submitting}
+                                                onClick={() => handleSyncFromSimantap()}
+                                            >
+                                                <i className="fas fa-magic me-1"></i>
+                                                Auto-Petakan Semua ({unmappedSimantap.total_unmapped} Jabatan)
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="card-body small">
+                                        {unmappedSimantap.total_unmapped === 0 ? (
+                                            <div className="text-success">
+                                                <i className="fas fa-check-circle me-1"></i>
+                                                Seluruh jabatan aktif dari SIMANTAP / Profil Pegawai sudah terpetakan ke Master SKJ.
+                                            </div>
+                                        ) : (
+                                            <div className="table-responsive" style={{ maxHeight: '240px' }}>
+                                                <table className="table table-sm table-hover align-middle mb-0">
+                                                    <thead className="table-light sticky-top">
+                                                        <tr>
+                                                            <th>Nama Jabatan (SIMANTAP)</th>
+                                                            <th>Rekomendasi Rumpun Otomatis</th>
+                                                            <th className="text-end">Aksi</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {unmappedSimantap.items.map((u) => (
+                                                            <tr key={u.job_title}>
+                                                                <td className="fw-semibold">{u.job_title}</td>
+                                                                <td className="text-muted">{u.suggested_rumpun}</td>
+                                                                <td className="text-end text-nowrap">
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-primary btn-sm py-0 px-2 me-1"
+                                                                        onClick={() => {
+                                                                            setEditingJobId(null);
+                                                                            setCustomJobGroupMode(false);
+                                                                            setShowJobCompetencyEditor(true);
+                                                                            setJobForm({
+                                                                                ...EMPTY_JOB_FORM,
+                                                                                job_title: u.job_title,
+                                                                                job_group: u.suggested_rumpun,
+                                                                                competency_levels: buildDefaultSkjIndicators(u.job_title, u.suggested_rumpun),
+                                                                            });
+                                                                            Toast().fire({ icon: 'info', title: `"${u.job_title}" dimuat ke form.` });
+                                                                        }}
+                                                                    >
+                                                                        Muat ke Form
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-warning btn-sm py-0 px-2"
+                                                                        disabled={submitting}
+                                                                        onClick={() => handleSyncFromSimantap([u.job_title])}
+                                                                    >
+                                                                        Petakan
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Panel Kelola Master Rumpun (Tambah / Edit / Cascade Rename) */}
+                            {showRumpunManager && (
+                                <div className="card border-primary-subtle shadow-sm mb-3">
+                                    <div className="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                                        <span className="fw-semibold small text-dark">
+                                            <i className="fas fa-folder-tree text-primary me-1"></i>
+                                            Kelola Master Rumpun Jabatan ({rumpunsList.length} Rumpun)
+                                        </span>
+                                        <div className="d-flex flex-wrap align-items-center gap-2">
+                                            {(rumpunsList.find((rm) => rm.code === 'RMP-08')?.jobs_count || 0) > 0 && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-info btn-sm py-0 px-2"
+                                                    style={{ fontSize: '0.72rem' }}
+                                                    disabled={submitting}
+                                                    onClick={async () => {
+                                                        const rmp08Count = rumpunsList.find((rm) => rm.code === 'RMP-08')?.jobs_count || 0;
+                                                        const ok = await confirmAction({
+                                                            title: 'Auto-Klasifikasi Jabatan Administrasi (RMP-08)?',
+                                                            text: `Sebanyak ${rmp08Count} jabatan di RMP-08 akan dipindai dan dipetakan otomatis ke RMP-01 s/d RMP-07 berdasarkan kata kunci nama jabatannya.`,
+                                                            confirmText: 'Ya, Klasifikasikan',
+                                                        });
+                                                        if (!ok) return;
+                                                        setSubmitting(true);
+                                                        try {
+                                                            const res = await api.post('corpu/master/job-standards/auto-classify-administrasi/');
+                                                            const { updated_count = 0, remaining_in_rmp08 = 0 } = res.data || {};
+                                                            Toast().fire({
+                                                                icon: 'success',
+                                                                title: `Auto-klasifikasi selesai: ${updated_count} jabatan dipetakan (sisa di RMP-08: ${remaining_in_rmp08})`,
+                                                            });
+                                                            fetchRumpuns();
+                                                            fetchJobStandards();
+                                                            fetchLookups();
+                                                        } catch (err) {
+                                                            Toast().fire({ icon: 'error', title: err?.response?.data?.detail || 'Gagal menjalankan auto-klasifikasi' });
+                                                        } finally {
+                                                            setSubmitting(false);
+                                                        }
+                                                    }}
+                                                    title="Petakan otomatis jabatan umum RMP-08 ke RMP-01..RMP-07 berdasarkan kata kunci nama jabatan"
+                                                >
+                                                    <i className="fas fa-magic me-1"></i> Auto-Klasifikasi RMP-08
+                                                </button>
+                                            )}
+                                            {editingRumpunId && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                    style={{ fontSize: '0.72rem' }}
+                                                    onClick={() => {
+                                                        setEditingRumpunId(null);
+                                                        setRumpunForm({ code: '', name: '', description: '', display_order: rumpunsList.length + 1, is_active: true });
+                                                    }}
+                                                >
+                                                    Batal Edit Rumpun
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <div className="card-body small">
+                                        <div className="row g-3">
+                                            <div className="col-lg-4">
+                                                <form onSubmit={handleSubmitRumpun} className="p-2 rounded bg-light border">
+                                                    <div className="fw-semibold mb-2 text-primary">
+                                                        {editingRumpunId ? 'Edit Master Rumpun (Auto-Sync Jabatan & KK)' : 'Tambah Master Rumpun Baru'}
+                                                    </div>
+                                                    <div className="row g-2 mb-2">
+                                                        <div className="col-5">
+                                                            <label className="form-label fw-semibold mb-1">Kode</label>
+                                                            <input
+                                                                type="text"
+                                                                className="form-control form-control-sm"
+                                                                placeholder="RMP-08"
+                                                                value={rumpunForm.code}
+                                                                onChange={(e) => setRumpunForm({ ...rumpunForm, code: e.target.value })}
+                                                                required
+                                                            />
+                                                        </div>
+                                                        <div className="col-4">
+                                                            <label className="form-label fw-semibold mb-1">Urutan</label>
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                className="form-control form-control-sm"
+                                                                value={rumpunForm.display_order}
+                                                                onChange={(e) => setRumpunForm({ ...rumpunForm, display_order: e.target.value })}
+                                                            />
+                                                        </div>
+                                                        <div className="col-3 d-flex align-items-end">
+                                                            <div className="form-check mb-1">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="form-check-input"
+                                                                    id="rumpunActiveChk"
+                                                                    checked={rumpunForm.is_active}
+                                                                    onChange={(e) => setRumpunForm({ ...rumpunForm, is_active: e.target.checked })}
+                                                                />
+                                                                <label className="form-check-label" htmlFor="rumpunActiveChk">Aktif</label>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div className="mb-2">
+                                                        <label className="form-label fw-semibold mb-1">Nama Rumpun</label>
+                                                        <input
+                                                            type="text"
+                                                            className="form-control form-control-sm"
+                                                            placeholder="Rumpun 8 — ..."
+                                                            value={rumpunForm.name}
+                                                            onChange={(e) => setRumpunForm({ ...rumpunForm, name: e.target.value })}
+                                                            required
+                                                        />
+                                                        {editingRumpunId && (
+                                                            <div className="text-info mt-1" style={{ fontSize: '0.68rem' }}>
+                                                                Mengubah nama akan otomatis memperbarui seluruh Jabatan SKJ &amp; Kelompok Keahlian terkait.
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="mb-2">
+                                                        <label className="form-label fw-semibold mb-1">Deskripsi (Opsional)</label>
+                                                        <AutoResizeTextarea
+                                                            minRows={2}
+                                                            placeholder="Ruang lingkup kepakaran rumpun..."
+                                                            value={rumpunForm.description}
+                                                            onChange={(e) => setRumpunForm({ ...rumpunForm, description: e.target.value })}
+                                                        />
+                                                    </div>
+                                                    <button type="submit" className="btn btn-primary btn-sm w-100 fw-semibold" disabled={submitting}>
+                                                        <i className="fas fa-save me-1"></i>
+                                                        {editingRumpunId ? 'Simpan & Sinkronkan Rumpun' : 'Tambah Rumpun'}
+                                                    </button>
+                                                </form>
+                                            </div>
+                                            <div className="col-lg-8">
+                                                <div className="table-responsive" style={{ maxHeight: '280px' }}>
+                                                    <table className="table table-sm table-hover align-middle mb-0">
+                                                        <thead className="table-light sticky-top">
+                                                            <tr>
+                                                                <th>Kode</th>
+                                                                <th>Nama Rumpun</th>
+                                                                <th className="text-center">Jabatan SKJ</th>
+                                                                <th className="text-center">Kompetensi</th>
+                                                                <th className="text-center">KK</th>
+                                                                <th className="text-center">Status</th>
+                                                                <th className="text-end">Aksi</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {loadingRumpuns ? (
+                                                                <tr><td colSpan="7" className="text-center py-3">Memuat Master Rumpun...</td></tr>
+                                                            ) : rumpunsList.map((r) => (
+                                                                <tr key={r.id} className={editingRumpunId === r.id ? 'table-warning' : ''}>
+                                                                    <td className="font-monospace fw-semibold">{r.code}</td>
+                                                                    <td>
+                                                                        <div className="fw-semibold text-dark">{r.name}</div>
+                                                                        {r.description && <div className="text-muted" style={{ fontSize: '0.69rem' }}>{r.description}</div>}
+                                                                    </td>
+                                                                    <td className="text-center"><span className="badge bg-light text-dark border">{r.jobs_count || 0}</span></td>
+                                                                    <td className="text-center">
+                                                                        <span
+                                                                            className={`badge ${(r.competencies_count || 0) > 0 ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-muted border'}`}
+                                                                            title="Kompetensi Kamus tertaut langsung ke rumpun ini (selain 19 Kompetensi Umum ALL_ASN)"
+                                                                        >
+                                                                            {r.competencies_count || 0} + Umum
+                                                                        </span>
+                                                                    </td>
+                                                                    <td className="text-center"><span className="badge bg-light text-dark border">{r.kk_count || 0}</span></td>
+                                                                    <td className="text-center">
+                                                                        <span className={`badge ${r.is_active ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
+                                                                            {r.is_active ? 'Aktif' : 'Nonaktif'}
+                                                                        </span>
+                                                                        {((r.jobs_count || 0) > 0 || (r.competencies_count || 0) > 0 || (r.kk_count || 0) > 0) && (
+                                                                            <div className="mt-1">
+                                                                                <span className="badge bg-primary-subtle text-primary" style={{ fontSize: '0.62rem' }}>
+                                                                                    <i className="fas fa-link me-1"></i>Terhubung
+                                                                                </span>
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+                                                                    <td className="text-end text-nowrap">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn btn-outline-primary btn-sm py-0 px-2 me-1"
+                                                                            onClick={() => handleStartEditRumpun(r)}
+                                                                            title="Edit / Rename Rumpun"
+                                                                        >
+                                                                            <i className="fas fa-edit"></i>
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="btn btn-outline-danger btn-sm py-0 px-2"
+                                                                            onClick={() => handleDeleteRumpun(r)}
+                                                                            title="Hapus Rumpun"
+                                                                        >
+                                                                            <i className="fas fa-trash"></i>
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Ringkasan Distribusi 7 Rumpun */}
                             {jobGroupSummary.length > 0 && (
@@ -2241,6 +3219,56 @@ function CorpuGovernanceAdmin() {
 
                             <div className="row g-3">
                                 <div className="col-lg-4">
+                                    <div className="card border-0 shadow-sm mb-3">
+                                        <div className="card-header bg-white fw-semibold">
+                                            <i className="fas fa-file-excel text-success me-2"></i>
+                                            Impor / Ekspor Excel Master Jabatan SKJ
+                                        </div>
+                                        <div className="card-body small">
+                                            <p className="text-muted mb-2">
+                                                Unggah atau ekspor pemetaan jabatan, rumpun, &amp; <strong>Sheet 2 (Detail 15 Indikator SKJ)</strong> dari file <code>.xlsx</code> / <code>.csv</code>.
+                                            </p>
+                                            <div className="d-flex flex-wrap gap-2 justify-content-end">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-success btn-sm"
+                                                    onClick={() => handleDownloadTemplate('corpu/master/job-standards/import-template/', 'template_master_jabatan_skj.xlsx')}
+                                                >
+                                                    <i className="fas fa-download me-1"></i> Unduh Template
+                                                </button>
+                                                <label className="btn btn-success btn-sm mb-0">
+                                                    <i className="fas fa-upload me-1"></i> Impor File
+                                                    <input
+                                                        type="file"
+                                                        accept=".xlsx,.csv"
+                                                        hidden
+                                                        onChange={(e) => handleImportFile(e, 'corpu/master/job-standards/import-file/', () => {
+                                                            fetchJobStandards();
+                                                            fetchRumpuns();
+                                                            fetchLookups();
+                                                        })}
+                                                    />
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-primary btn-sm"
+                                                    onClick={() => {
+                                                        const p = new URLSearchParams();
+                                                        if (jobGroupFilter) p.append('job_group', jobGroupFilter);
+                                                        if (jobSearch.trim()) p.append('q', jobSearch.trim());
+                                                        const qs = p.toString();
+                                                        handleDownloadTemplate(
+                                                            `corpu/master/job-standards/export-excel/${qs ? `?${qs}` : ''}`,
+                                                            'Master_Jabatan_SKJ_Rumpun.xlsx',
+                                                        );
+                                                    }}
+                                                >
+                                                    <i className="fas fa-file-export me-1"></i> Ekspor Excel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div className="card border-0 shadow-sm">
                                         <div className="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
                                             <span>
@@ -2364,13 +3392,12 @@ function CorpuGovernanceAdmin() {
                                                 </div>
                                                 <div className="mb-2">
                                                     <label className="form-label fw-semibold mb-1">5. Ikhtisar Jabatan (Opsional)</label>
-                                                    <textarea
-                                                        rows="2"
-                                                        className="form-control form-control-sm"
+                                                    <AutoResizeTextarea
+                                                        minRows={2}
                                                         placeholder="Ringkasan tugas pokok jabatan yang akan tampil sebagai acuan di Bagian A IDP..."
                                                         value={jobForm.summary}
                                                         onChange={(e) => setJobForm({ ...jobForm, summary: e.target.value })}
-                                                    ></textarea>
+                                                    />
                                                 </div>
 
                                                 {/* 6. Target Level SKJ & Persyaratan Pelatihan */}
@@ -2409,8 +3436,14 @@ function CorpuGovernanceAdmin() {
                                                                 <div className="bg-white border rounded p-1 mb-2" style={{ maxHeight: '180px', overflowY: 'auto' }}>
                                                                     {jobForm.competency_levels.map((cl, idx) => (
                                                                         <div key={`${cl.code}-${idx}`} className="d-flex align-items-center justify-content-between gap-1 py-1 px-1 border-bottom" style={{ fontSize: '0.71rem' }}>
-                                                                            <div className="text-truncate" title={`${cl.code} ${cl.name}`}>
-                                                                                <strong className="text-primary">{cl.code}</strong> {cl.name}
+                                                                            <div className="text-truncate d-flex align-items-center gap-1" title={`${cl.code} ${cl.name}`}>
+                                                                                <strong className="text-primary">{cl.code}</strong>
+                                                                                <span className="text-truncate">{cl.name}</span>
+                                                                                {cl.code && cl.code !== 'TEKNIS' && (
+                                                                                    <span className="badge bg-success-subtle text-success flex-shrink-0" style={{ fontSize: '0.58rem' }} title="Terhubung ke Kamus Kompetensi">
+                                                                                        <i className="fas fa-link"></i>
+                                                                                    </span>
+                                                                                )}
                                                                             </div>
                                                                             <select
                                                                                 className="form-select form-select-sm py-0 px-1"
@@ -2432,6 +3465,52 @@ function CorpuGovernanceAdmin() {
                                                                     ))}
                                                                 </div>
                                                             )}
+                                                            <div className="mb-2">
+                                                                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.71rem' }}>
+                                                                    <i className="fas fa-graduation-cap text-success me-1"></i>
+                                                                    Kursus LMS Terkait (Terhubung ke Master Kursus)
+                                                                </label>
+                                                                <SearchableSelect
+                                                                    options={lookupCourses
+                                                                        .filter((c) => !(jobForm.recommended_courses || []).includes(c.id))
+                                                                        .map((c) => ({ value: String(c.id), label: c.title }))}
+                                                                    value=""
+                                                                    onChange={(val) => {
+                                                                        if (!val) return;
+                                                                        const cid = Number(val);
+                                                                        setJobForm((prev) => ({
+                                                                            ...prev,
+                                                                            recommended_courses: Array.from(new Set([...(prev.recommended_courses || []), cid])),
+                                                                        }));
+                                                                    }}
+                                                                    placeholder="+ Tautkan Kursus LMS..."
+                                                                    searchPlaceholder="Cari judul kursus LMS..."
+                                                                />
+                                                                {(jobForm.recommended_courses || []).length > 0 && (
+                                                                    <div className="d-flex flex-wrap gap-1 mt-1">
+                                                                        {jobForm.recommended_courses.map((cid) => {
+                                                                            const courseObj = lookupCourses.find((c) => c.id === cid);
+                                                                            return (
+                                                                                <span key={cid} className="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1" style={{ fontSize: '0.67rem' }}>
+                                                                                    <span className="text-truncate" style={{ maxWidth: '210px' }}>
+                                                                                        {courseObj ? courseObj.title : `Kursus #${cid}`}
+                                                                                    </span>
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="btn-close"
+                                                                                        style={{ fontSize: '0.5rem' }}
+                                                                                        aria-label="Hapus kursus"
+                                                                                        onClick={() => setJobForm((prev) => ({
+                                                                                            ...prev,
+                                                                                            recommended_courses: (prev.recommended_courses || []).filter((id) => id !== cid),
+                                                                                        }))}
+                                                                                    />
+                                                                                </span>
+                                                                            );
+                                                                        })}
+                                                                    </div>
+                                                                )}
+                                                            </div>
                                                             <div className="mb-1">
                                                                 <input
                                                                     type="text"
@@ -2524,11 +3603,62 @@ function CorpuGovernanceAdmin() {
                                             </div>
                                         </div>
                                         <div className="card-body p-0">
+                                            {selectedJobIds.length > 0 && (
+                                                <div className="bg-primary-subtle border-bottom px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                                                    <span className="fw-semibold text-primary">
+                                                        <i className="fas fa-check-square me-1"></i>
+                                                        {selectedJobIds.length} jabatan terpilih untuk dipindahkan rumpunnya:
+                                                    </span>
+                                                    <div className="d-flex flex-wrap align-items-center gap-2">
+                                                        <select
+                                                            className="form-select form-select-sm"
+                                                            style={{ minWidth: '250px' }}
+                                                            value={bulkTargetRumpun}
+                                                            onChange={(e) => setBulkTargetRumpun(e.target.value)}
+                                                        >
+                                                            <option value="">-- Pilih Rumpun Tujuan --</option>
+                                                            {Array.from(rumpunValuesSet).map((g) => (
+                                                                <option key={g} value={g}>{g}</option>
+                                                            ))}
+                                                        </select>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-primary btn-sm"
+                                                            disabled={!bulkTargetRumpun || submitting}
+                                                            onClick={handleBulkReassign}
+                                                        >
+                                                            Pindahkan ({selectedJobIds.length})
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-outline-secondary btn-sm"
+                                                            onClick={() => setSelectedJobIds([])}
+                                                        >
+                                                            Batal
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
                                             <div className="table-responsive">
                                                 <table className="table table-hover align-middle mb-0 small">
                                                     <thead className="table-light">
                                                         <tr>
-                                                            <th style={{ width: '52px' }}>No.</th>
+                                                            <th style={{ width: '36px' }} className="text-center">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="form-check-input"
+                                                                    checked={jobStandards.length > 0 && jobStandards.every((j) => selectedJobIds.includes(j.id))}
+                                                                    onChange={(e) => {
+                                                                        if (e.target.checked) {
+                                                                            setSelectedJobIds(jobStandards.map((j) => j.id));
+                                                                        } else {
+                                                                            setSelectedJobIds([]);
+                                                                        }
+                                                                    }}
+                                                                    title="Pilih semua jabatan di halaman ini"
+                                                                />
+                                                            </th>
+                                                            <th style={{ width: '48px' }}>No.</th>
                                                             <th>Nama Jabatan</th>
                                                             <th style={{ minWidth: '240px' }}>Rumpun Kepakaran (Ubah Cepat)</th>
                                                             <th>Kompetensi SKJ</th>
@@ -2538,11 +3668,25 @@ function CorpuGovernanceAdmin() {
                                                     </thead>
                                                     <tbody>
                                                         {loadingJobStandards ? (
-                                                            <tr><td colSpan="6" className="text-center py-4">Memuat data...</td></tr>
+                                                            <tr><td colSpan="7" className="text-center py-4">Memuat data...</td></tr>
                                                         ) : jobStandards.length === 0 ? (
-                                                            <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada pemetaan SKJ jabatan yang sesuai filter.</td></tr>
+                                                            <tr><td colSpan="7" className="text-center py-4 text-muted">Belum ada pemetaan SKJ jabatan yang sesuai filter.</td></tr>
                                                         ) : jobStandards.map((item, idx) => (
                                                             <tr key={item.id} className={editingJobId === item.id ? 'table-warning' : ''}>
+                                                                <td className="text-center">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        className="form-check-input"
+                                                                        checked={selectedJobIds.includes(item.id)}
+                                                                        onChange={(e) => {
+                                                                            if (e.target.checked) {
+                                                                                setSelectedJobIds((prev) => Array.from(new Set([...prev, item.id])));
+                                                                            } else {
+                                                                                setSelectedJobIds((prev) => prev.filter((id) => id !== item.id));
+                                                                            }
+                                                                        }}
+                                                                    />
+                                                                </td>
                                                                 <td className="text-muted">{((jobPage - 1) * jobPageSize) + idx + 1}</td>
                                                                 <td>
                                                                     <div className="fw-semibold">{item.job_title}</div>
@@ -2569,8 +3713,16 @@ function CorpuGovernanceAdmin() {
                                                                         title="Klik untuk melihat / mengubah 15 indikator SKJ jabatan ini"
                                                                         onClick={() => handleStartEditJobStandard(item, true)}
                                                                     >
-                                                                        {(item.competency_levels || []).length} Indikator
+                                                                        {(item.linked_competencies_count || 0)}/{(item.competency_levels || []).length} Terhubung
                                                                     </button>
+                                                                    {(item.recommended_courses || []).length > 0 && (
+                                                                        <div className="mt-1">
+                                                                            <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '0.64rem' }}>
+                                                                                <i className="fas fa-graduation-cap me-1"></i>
+                                                                                {item.recommended_courses.length} Kursus LMS
+                                                                            </span>
+                                                                        </div>
+                                                                    )}
                                                                 </td>
                                                                 <td>
                                                                     <span className={`badge ${item.is_active ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
@@ -2649,8 +3801,587 @@ function CorpuGovernanceAdmin() {
                             </div>
                         </div>
                     )}
+
+                    {/* TAB 5: SIKLUS PERIODE IDP TAHUNAN */}
+                    {activeTab === 'idp-periods' && (
+                        <div>
+                            <div className="alert alert-primary bg-primary-subtle border-primary-subtle py-2 px-3 mb-3 small text-dark">
+                                <i className="fas fa-calendar-check text-primary me-1"></i>
+                                <strong>Siklus Periode IDP Tahunan:</strong> Kelola tahun siklus penyusunan IDP ASN, tautan ke dokumen <strong>HCDP 5 Tahunan</strong>, arah prioritas pembelajaran tahun berjalan, jadwal pengajuan, serta status aktif/arsip.
+                            </div>
+
+                            <div className="row g-3">
+                                <div className="col-lg-4">
+                                    <div className="card border-0 shadow-sm">
+                                        <div className="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+                                            <span>
+                                                <i className={`fas ${editingIdpPeriodId ? 'fa-edit text-warning' : 'fa-plus-circle text-primary'} me-2`}></i>
+                                                {editingIdpPeriodId ? 'Edit Siklus Periode IDP' : 'Tambah Siklus Periode IDP'}
+                                            </span>
+                                            {editingIdpPeriodId && (
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                    style={{ fontSize: '0.72rem' }}
+                                                    onClick={resetIdpPeriodForm}
+                                                >
+                                                    Batal Edit
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="card-body small">
+                                            <form onSubmit={handleSubmitIdpPeriod}>
+                                                <div className="row g-2 mb-2">
+                                                    <div className="col-4">
+                                                        <label className="form-label fw-semibold mb-1">Tahun</label>
+                                                        <input
+                                                            type="number"
+                                                            className="form-control form-control-sm"
+                                                            value={idpPeriodForm.year}
+                                                            onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, year: Number(e.target.value) })}
+                                                            required
+                                                        />
+                                                    </div>
+                                                    <div className="col-8">
+                                                        <label className="form-label fw-semibold mb-1">Judul Siklus</label>
+                                                        <input
+                                                            type="text"
+                                                            className="form-control form-control-sm"
+                                                            placeholder="Siklus IDP ASN Setjen DPD RI Tahun 2028"
+                                                            value={idpPeriodForm.title}
+                                                            onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, title: e.target.value })}
+                                                            required
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="mb-2">
+                                                    <label className="form-label fw-semibold mb-1">Dokumen Induk HCDP (5 Tahunan)</label>
+                                                    <select
+                                                        className="form-select form-select-sm"
+                                                        value={idpPeriodForm.hcdp_period}
+                                                        onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, hcdp_period: e.target.value })}
+                                                    >
+                                                        <option value="">-- Pilih Dokumen HCDP --</option>
+                                                        {hcdpPeriods.map((hp) => (
+                                                            <option key={hp.id} value={hp.id}>
+                                                                {hp.title} ({hp.start_year}–{hp.end_year})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div className="mb-2">
+                                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                                                        <label className="form-label fw-semibold mb-0">Arah Prioritas Pembelajaran Instansi</label>
+                                                        <div className="d-flex align-items-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-outline-secondary btn-sm py-0 px-1"
+                                                                style={{ fontSize: '0.67rem' }}
+                                                                onClick={() => setPriorityEditorMode((m) => (m === 'points' ? 'raw' : 'points'))}
+                                                                title="Ganti antara editor poin (1), (2), dst. atau teks penuh"
+                                                            >
+                                                                {priorityEditorMode === 'points' ? 'Mode Teks' : 'Mode Poin'}
+                                                            </button>
+                                                            {idpPeriodForm.hcdp_period && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-link btn-sm p-0 text-decoration-none"
+                                                                    style={{ fontSize: '0.72rem' }}
+                                                                    onClick={() => {
+                                                                        const hp = hcdpPeriods.find((x) => String(x.id) === String(idpPeriodForm.hcdp_period));
+                                                                        if (hp?.executive_summary) {
+                                                                            setIdpPeriodForm((prev) => ({ ...prev, priority_direction: hp.executive_summary }));
+                                                                            Toast().fire({ icon: 'info', title: 'Disalin dari Ringkasan Eksekutif HCDP 5 Tahunan' });
+                                                                        } else {
+                                                                            Toast().fire({ icon: 'warning', title: 'Dokumen HCDP terpilih belum memiliki Ringkasan Eksekutif' });
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    <i className="fas fa-copy me-1"></i>Salin dari HCDP
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {priorityEditorMode === 'points' ? (
+                                                        (() => {
+                                                            const { prefix, items } = splitPriorityTextToEditor(idpPeriodForm.priority_direction);
+                                                            return (
+                                                                <div className="p-2 rounded bg-light border">
+                                                                    <div className="mb-2">
+                                                                        <label className="form-label mb-1 text-muted" style={{ fontSize: '0.7rem' }}>
+                                                                            Kalimat Pengantar (Opsional):
+                                                                        </label>
+                                                                        <input
+                                                                            type="text"
+                                                                            className="form-control form-control-sm"
+                                                                            placeholder={`Misal: Arah Pembelajaran HCDP ${idpPeriodForm.year}:`}
+                                                                            value={prefix}
+                                                                            onChange={(e) => {
+                                                                                setIdpPeriodForm((prev) => ({
+                                                                                    ...prev,
+                                                                                    priority_direction: rebuildPriorityDirection(e.target.value, items),
+                                                                                }));
+                                                                            }}
+                                                                        />
+                                                                    </div>
+                                                                    {items.map((pt, ptIdx) => (
+                                                                        <div key={ptIdx} className="input-group input-group-sm mb-1">
+                                                                            <span className="input-group-text fw-semibold text-primary">({ptIdx + 1})</span>
+                                                                            <input
+                                                                                type="text"
+                                                                                className="form-control"
+                                                                                placeholder={`Poin prioritas ke-${ptIdx + 1}...`}
+                                                                                value={pt}
+                                                                                onChange={(e) => {
+                                                                                    const nextItems = [...items];
+                                                                                    nextItems[ptIdx] = e.target.value;
+                                                                                    setIdpPeriodForm((prev) => ({
+                                                                                        ...prev,
+                                                                                        priority_direction: rebuildPriorityDirection(prefix, nextItems),
+                                                                                    }));
+                                                                                }}
+                                                                            />
+                                                                            {items.length > 1 && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-outline-danger"
+                                                                                    title="Hapus poin"
+                                                                                    onClick={() => {
+                                                                                        const nextItems = items.filter((_, idx) => idx !== ptIdx);
+                                                                                        setIdpPeriodForm((prev) => ({
+                                                                                            ...prev,
+                                                                                            priority_direction: rebuildPriorityDirection(prefix, nextItems),
+                                                                                        }));
+                                                                                    }}
+                                                                                >
+                                                                                    <i className="fas fa-times"></i>
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    ))}
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-primary btn-sm w-100 mt-1"
+                                                                        style={{ fontSize: '0.71rem' }}
+                                                                        onClick={() => {
+                                                                            const nextItems = [...items, ''];
+                                                                            setIdpPeriodForm((prev) => ({
+                                                                                ...prev,
+                                                                                priority_direction: rebuildPriorityDirection(prefix, nextItems),
+                                                                            }));
+                                                                        }}
+                                                                    >
+                                                                        <i className="fas fa-plus me-1"></i> Tambah Poin ({items.length + 1})
+                                                                    </button>
+                                                                </div>
+                                                            );
+                                                        })()
+                                                    ) : (
+                                                        <AutoResizeTextarea
+                                                            minRows={3}
+                                                            placeholder="Uraian arah prioritas pengembangan kompetensi ASN tahun berjalan (gunakan (1) ..., (2) ... untuk memisah kartu poin)..."
+                                                            value={idpPeriodForm.priority_direction}
+                                                            onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, priority_direction: e.target.value })}
+                                                        />
+                                                    )}
+
+                                                    {(idpPeriodForm.priority_direction || idpPeriodForm.hcdp_period) && (() => {
+                                                        const linkedHcdp = hcdpPeriods.find((x) => String(x.id) === String(idpPeriodForm.hcdp_period));
+                                                        const hcdpExec = (linkedHcdp?.executive_summary || '').trim();
+                                                        const showHcdpBox = Boolean(hcdpExec && hcdpExec !== (idpPeriodForm.priority_direction || '').trim());
+                                                        return (
+                                                            <div className="mt-2 p-2 rounded bg-info-subtle border">
+                                                                <div className="fw-semibold text-dark mb-1" style={{ fontSize: '0.7rem' }}>
+                                                                    Pratinjau Tampilan di IDP Pegawai ({idpPeriodForm.year}):
+                                                                </div>
+                                                                {showHcdpBox && (
+                                                                    <div className="px-2 py-1 rounded bg-white border border-primary-subtle text-dark mb-2" style={{ fontSize: '0.68rem' }}>
+                                                                        <strong className="text-primary">Arah Strategis HCDP 5 Tahunan:</strong> {hcdpExec}
+                                                                    </div>
+                                                                )}
+                                                                {idpPeriodForm.priority_direction && (
+                                                                    <div className="row g-1">
+                                                                        {parsePriorityPoints(idpPeriodForm.priority_direction).map((pt, idx) => (
+                                                                            <div key={idx} className="col-6">
+                                                                                <div className="px-2 py-1 rounded bg-white border text-dark h-100" style={{ fontSize: '0.68rem' }}>
+                                                                                    {pt}
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                </div>
+                                                <div className="row g-2 mb-2">
+                                                    <div className="col-6">
+                                                        <label className="form-label fw-semibold mb-1">Mulai Pengajuan</label>
+                                                        <input
+                                                            type="date"
+                                                            className="form-control form-control-sm"
+                                                            value={idpPeriodForm.submission_start || ''}
+                                                            onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, submission_start: e.target.value })}
+                                                        />
+                                                    </div>
+                                                    <div className="col-6">
+                                                        <label className="form-label fw-semibold mb-1">Batas Pengajuan</label>
+                                                        <input
+                                                            type="date"
+                                                            className="form-control form-control-sm"
+                                                            value={idpPeriodForm.submission_end || ''}
+                                                            onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, submission_end: e.target.value })}
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="form-check mb-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="form-check-input"
+                                                        id="idpPeriodActive"
+                                                        checked={idpPeriodForm.is_active !== false}
+                                                        onChange={(e) => setIdpPeriodForm({ ...idpPeriodForm, is_active: e.target.checked })}
+                                                    />
+                                                    <label className="form-check-label" htmlFor="idpPeriodActive">
+                                                        Siklus Aktif (Terbuka untuk pengajuan/revisi IDP pegawai)
+                                                    </label>
+                                                </div>
+                                                <button type="submit" className="btn btn-primary btn-sm w-100 fw-semibold" disabled={submitting}>
+                                                    <i className="fas fa-save me-1"></i>
+                                                    {editingIdpPeriodId ? 'Simpan Perubahan Siklus' : 'Simpan Siklus Baru'}
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="col-lg-8">
+                                    <div className="card border-0 shadow-sm">
+                                        <div className="card-header bg-white d-flex justify-content-between align-items-center">
+                                            <span className="fw-semibold">Daftar Siklus Periode IDP Tahunan ({idpPeriods.length})</span>
+                                        </div>
+                                        <div className="card-body p-0">
+                                            <div className="table-responsive">
+                                                <table className="table table-hover align-middle mb-0 small">
+                                                    <thead className="table-light">
+                                                        <tr>
+                                                            <th>Tahun</th>
+                                                            <th>Judul &amp; Arah Prioritas</th>
+                                                            <th>Dokumen HCDP</th>
+                                                            <th>Jadwal Pengajuan</th>
+                                                            <th>Status</th>
+                                                            <th className="text-end">Aksi</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {loadingIdpPeriods ? (
+                                                            <tr><td colSpan="6" className="text-center py-4">Memuat data siklus IDP...</td></tr>
+                                                        ) : idpPeriods.length === 0 ? (
+                                                            <tr><td colSpan="6" className="text-center py-4 text-muted">Belum ada siklus periode IDP.</td></tr>
+                                                        ) : idpPeriods.map((p) => (
+                                                            <tr key={p.id} className={editingIdpPeriodId === p.id ? 'table-warning' : ''}>
+                                                                <td className="fw-bold font-monospace">{p.year}</td>
+                                                                <td>
+                                                                    <div className="fw-semibold text-dark">{p.title}</div>
+                                                                    {p.priority_direction && (
+                                                                        <div className="text-muted text-truncate" style={{ maxWidth: '320px', fontSize: '0.72rem' }} title={p.priority_direction}>
+                                                                            {p.priority_direction}
+                                                                        </div>
+                                                                    )}
+                                                                </td>
+                                                                <td>
+                                                                    {p.hcdp_period_title ? (
+                                                                        <span className="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                                                            <i className="fas fa-link me-1"></i>{p.hcdp_period_title}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-muted">-</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="text-nowrap">
+                                                                    {p.submission_start || p.submission_end ? (
+                                                                        <span>{p.submission_start || '...'} s/d {p.submission_end || '...'}</span>
+                                                                    ) : (
+                                                                        <span className="text-muted">Sepanjang tahun</span>
+                                                                    )}
+                                                                </td>
+                                                                <td>
+                                                                    <span className={`badge ${p.is_active ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
+                                                                        {p.is_active ? 'Aktif' : 'Arsip'}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="text-end text-nowrap">
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-info btn-sm me-1"
+                                                                        disabled={sendingIdpReminderId === p.id}
+                                                                        onClick={() => handleSendIdpReminders(p)}
+                                                                        title="Kirim Pengingat IDP & Evaluasi Triwulanan"
+                                                                    >
+                                                                        <i className={`fas ${sendingIdpReminderId === p.id ? 'fa-spinner fa-spin' : 'fa-bell'}`}></i>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-secondary btn-sm me-1"
+                                                                        onClick={() => handleToggleIdpPeriodActive(p)}
+                                                                        title={p.is_active ? 'Arsipkan / Tutup Siklus' : 'Aktifkan Siklus'}
+                                                                    >
+                                                                        <i className={`fas ${p.is_active ? 'fa-archive' : 'fa-lock-open'}`}></i>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-primary btn-sm me-1"
+                                                                        onClick={() => handleStartEditIdpPeriod(p)}
+                                                                        title="Edit"
+                                                                    >
+                                                                        <i className="fas fa-edit"></i>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-danger btn-sm"
+                                                                        onClick={() => handleDeleteIdpPeriod(p)}
+                                                                        title="Hapus"
+                                                                    >
+                                                                        <i className="fas fa-trash"></i>
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </main>
+            {reminderPreviewModal && (
+                <div
+                    className="modal fade show d-block"
+                    tabIndex="-1"
+                    role="dialog"
+                    style={{ backgroundColor: 'rgba(15, 23, 42, 0.55)', zIndex: 1060 }}
+                >
+                    <div className="modal-dialog modal-dialog-centered" role="document">
+                        <div className="modal-content border-0 shadow">
+                            <div className="modal-header bg-info-subtle py-2 px-3">
+                                <h6 className="modal-title fw-bold text-dark mb-0">
+                                    <i className="fas fa-bell text-info me-2"></i>
+                                    Pratinjau Pengingat IDP Tahun {reminderPreviewModal.summary?.period_year} (Dry-Run)
+                                </h6>
+                                <button
+                                    type="button"
+                                    className="btn-close"
+                                    aria-label="Close"
+                                    onClick={() => setReminderPreviewModal(null)}
+                                />
+                            </div>
+                            <div className="modal-body small">
+                                <div className="mb-2">
+                                    <label className="form-label fw-semibold mb-1">Mode Pengingat</label>
+                                    <select
+                                        className="form-select form-select-sm"
+                                        disabled={sendingIdpReminderId !== null}
+                                        value={reminderPreviewModal.mode || 'all'}
+                                        onChange={(e) => handleSendIdpReminders(reminderPreviewModal.item, e.target.value)}
+                                    >
+                                        <option value="all">Semua Kategori Pengingat (All)</option>
+                                        <option value="submission">Penyusunan IDP &amp; Aktivasi SKP</option>
+                                        <option value="supervisor">Review / Verifikasi Atasan</option>
+                                        <option value="quarterly">Evaluasi Triwulanan &amp; L3–L4</option>
+                                        <option value="hcdp_eval">Evaluasi HCDP (Pengelola / CLO)</option>
+                                        <option value="se_lan_9_2025">Prioritas Target SE LAN 9/2025 (50% &amp; 6%)</option>
+                                    </select>
+                                </div>
+                                <div className="d-flex flex-wrap gap-2 mb-3">
+                                    <span className="badge bg-primary-subtle text-primary px-2 py-1">
+                                        Akan Dikirim: {reminderPreviewModal.totalWouldSend} Notifikasi
+                                    </span>
+                                    <span className="badge bg-secondary-subtle text-dark px-2 py-1">
+                                        Triwulan Aktif: Q{reminderPreviewModal.summary?.quarter || '-'}
+                                    </span>
+                                    <span className="badge bg-warning-subtle text-warning-emphasis px-2 py-1">
+                                        Dilewati (Cooldown 7 Hari): {reminderPreviewModal.summary?.skipped_recent || 0}
+                                    </span>
+                                </div>
+                                <ul className="list-group list-group-flush border rounded mb-2">
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Penyusunan IDP Pegawai</span>
+                                        <strong>{reminderPreviewModal.summary?.submission_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Aktivasi SKP / Dialog Kinerja</span>
+                                        <strong>{reminderPreviewModal.summary?.skp_activation_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Review / Verifikasi Atasan</span>
+                                        <strong>{reminderPreviewModal.summary?.supervisor_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Evaluasi Triwulanan Pegawai</span>
+                                        <strong>{reminderPreviewModal.summary?.quarterly_employee_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Penilaian L3–L4 Atasan</span>
+                                        <strong>{reminderPreviewModal.summary?.quarterly_supervisor_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Evaluasi HCDP (Pengelola / CLO)</span>
+                                        <strong>{reminderPreviewModal.summary?.hcdp_eval_reminded || 0}</strong>
+                                    </li>
+                                    <li className="list-group-item d-flex justify-content-between py-1 px-2">
+                                        <span>Pengingat Target SE LAN 9/2025 (50% &amp; 6%)</span>
+                                        <strong>{reminderPreviewModal.summary?.se_lan_reminded || 0}</strong>
+                                    </li>
+                                </ul>
+                                {reminderPreviewModal.totalWouldSend === 0 && (
+                                    <div className="alert alert-light border py-2 px-2 mb-0 text-muted">
+                                        Tidak ada notifikasi baru yang perlu dikirim saat ini (semua sudah lengkap atau masih dalam masa cooldown 7 hari).
+                                    </div>
+                                )}
+                            </div>
+                            <div className="modal-footer py-2 px-3">
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-secondary btn-sm"
+                                    onClick={() => setReminderPreviewModal(null)}
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    disabled={sendingIdpReminderId !== null || reminderPreviewModal.totalWouldSend === 0}
+                                    onClick={handleConfirmSendReminders}
+                                >
+                                    <i className="fas fa-paper-plane me-1"></i>
+                                    {sendingIdpReminderId !== null ? 'Mengirim...' : `Kirim ${reminderPreviewModal.totalWouldSend} Pengingat`}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {importResultModal && (
+                <div
+                    className="modal fade show d-block"
+                    tabIndex="-1"
+                    role="dialog"
+                    style={{ backgroundColor: 'rgba(15, 23, 42, 0.55)', zIndex: 1060 }}
+                >
+                    <div className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+                        <div className="modal-content border-0 shadow">
+                            <div className="modal-header bg-warning-subtle py-2 px-3">
+                                <h6 className="modal-title fw-bold text-dark mb-0">
+                                    <i className="fas fa-exclamation-triangle text-warning me-2"></i>
+                                    Detail Hasil Impor: {importResultModal.filename}
+                                </h6>
+                                <button
+                                    type="button"
+                                    className="btn-close"
+                                    aria-label="Close"
+                                    onClick={() => setImportResultModal(null)}
+                                />
+                            </div>
+                            <div className="modal-body small">
+                                <div className="mb-2">
+                                    <label className="form-label fw-semibold mb-1">Mode Pengingat</label>
+                                    <select
+                                        className="form-select form-select-sm"
+                                        disabled={sendingIdpReminderId !== null}
+                                        value={reminderPreviewModal.mode || 'all'}
+                                        onChange={(e) => handleSendIdpReminders(reminderPreviewModal.item, e.target.value)}
+                                    >
+                                        <option value="all">Semua Kategori Pengingat (All)</option>
+                                        <option value="submission">Penyusunan IDP &amp; Aktivasi SKP</option>
+                                        <option value="supervisor">Review / Verifikasi Atasan</option>
+                                        <option value="quarterly">Evaluasi Triwulanan &amp; L3–L4</option>
+                                        <option value="hcdp_eval">Evaluasi HCDP (Pengelola / CLO)</option>
+                                        <option value="se_lan_9_2025">Prioritas Target SE LAN 9/2025 (50% &amp; 6%)</option>
+                                    </select>
+                                </div>
+                                <div className="d-flex flex-wrap gap-2 mb-3">
+                                    <span className="badge bg-success-subtle text-success px-2 py-1">
+                                        Baru: {importResultModal.created}
+                                    </span>
+                                    <span className="badge bg-primary-subtle text-primary px-2 py-1">
+                                        Diperbarui: {importResultModal.updated}
+                                    </span>
+                                    <span className="badge bg-danger-subtle text-danger px-2 py-1">
+                                        Baris Dilewati / Error: {importResultModal.errors.length}
+                                    </span>
+                                </div>
+
+                                {importResultModal.unmatched_units.length > 0 && (
+                                    <div className="alert alert-warning py-2 px-3 mb-2">
+                                        <div className="fw-semibold mb-1">
+                                            Unit Kerja tidak cocok dengan master ({importResultModal.unmatched_units.length}):
+                                        </div>
+                                        <div className="text-break">
+                                            {importResultModal.unmatched_units.join(', ')}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {importResultModal.unmatched_parents.length > 0 && (
+                                    <div className="alert alert-warning py-2 px-3 mb-2">
+                                        <div className="fw-semibold mb-1">
+                                            Kode Induk IKU tidak ditemukan ({importResultModal.unmatched_parents.length}):
+                                        </div>
+                                        <div className="font-monospace text-break">
+                                            {importResultModal.unmatched_parents.join(', ')}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {importResultModal.errors.length > 0 && (
+                                    <div>
+                                        <div className="fw-semibold mb-1">
+                                            Daftar Error per Baris ({importResultModal.errors.length}):
+                                        </div>
+                                        <ul
+                                            className="list-group list-group-flush border rounded"
+                                            style={{ maxHeight: '260px', overflowY: 'auto' }}
+                                        >
+                                            {importResultModal.errors.map((errMsg, idx) => (
+                                                <li key={idx} className="list-group-item py-1 px-2 text-danger">
+                                                    <span className="text-muted me-2">{idx + 1}.</span>
+                                                    {errMsg}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="modal-footer py-2 px-3">
+                                {importResultModal.errors.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-secondary btn-sm"
+                                        onClick={() => {
+                                            navigator.clipboard?.writeText(importResultModal.errors.join('\n'));
+                                            Toast().fire({ icon: 'success', title: 'Daftar error disalin ke clipboard' });
+                                        }}
+                                    >
+                                        <i className="fas fa-copy me-1"></i> Salin Daftar Error
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={() => setImportResultModal(null)}
+                                >
+                                    Tutup
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
             <Footer />
         </div>
     );

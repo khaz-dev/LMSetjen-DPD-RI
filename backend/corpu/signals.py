@@ -1,8 +1,9 @@
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from api.models import Certificate
+from django.utils import timezone
+from api.models import Certificate, Course, Feedback
 from userauths.models import Profile
-from .models import IDPPlanItem, EmployeeIDP
+from .models import CorpuMandatoryCurriculum, HCDPLearningProgram, IDPPlanItem, EmployeeIDP
 
 
 @receiver(post_save, sender=Profile)
@@ -81,3 +82,88 @@ def sync_idp_plan_item_on_certificate(sender, instance, **kwargs):
             updates['is_completed'] = True
         if updates:
             IDPPlanItem.objects.filter(id=item.id).update(**updates)
+
+
+_AUTO_LINK_CODE_KEYWORDS = {
+    'GEN-ENV-01': ('ramah lingkungan', 'green office', 'green practice', 'paperless', 'keberlanjutan'),
+    'GEN-INO-01': ('adaptasi', 'inovasi', 'design thinking'),
+    'GEN-LAY-01': ('layanan unggul', 'pelayanan prima', 'berakhlak'),
+    'GEN-AKR-01': ('anti korupsi', 'antikorupsi', 'gratifikasi', 'berintegritas', 'integritas'),
+    'GEN-DIG-01': ('literasi digital', 'keamanan informasi', 'keamanan siber'),
+    'GEN-DIG-02': ('digital mindset', 'pemerintahan digital', 'spbe'),
+    'GEN-SIS-01': ('sistem informasi internal', 'e-office'),
+}
+
+
+def _titles_match(title_a, title_b):
+    a = (title_a or '').strip().lower()
+    b = (title_b or '').strip().lower()
+    if not a or not b:
+        return False
+    if b in a or a in b:
+        return True
+    stop = {'untuk', 'dalam', 'dengan', 'setjen', 'dpd', 'nasional', 'target', 'asn', 'se', 'lan', 'kursus', 'pelatihan'}
+    a_words = {w for w in a.replace('/', ' ').replace('-', ' ').split() if len(w) >= 5 and w not in stop}
+    b_words = {w for w in b.replace('/', ' ').replace('-', ' ').split() if len(w) >= 5 and w not in stop}
+    return len(a_words & b_words) >= 2
+
+
+def _course_matches_program(course_title_lower, prog):
+    comp = prog.competency_need.competency if prog.competency_need else None
+    comp_code = comp.code if comp else ''
+    comp_name = (prog.competency_need.competency_name or '').strip().lower()
+    if comp_code in _AUTO_LINK_CODE_KEYWORDS:
+        if any(kw in course_title_lower for kw in _AUTO_LINK_CODE_KEYWORDS[comp_code]):
+            return True
+    return _titles_match(course_title_lower, comp_name)
+
+
+@receiver(post_save, sender=Course)
+def auto_link_hcdp_on_course_publish(sender, instance, **kwargs):
+    """
+    Otomatis menautkan Course LMS yang baru dipublikasikan (platform_status='Published')
+    ke HCDPLearningProgram (method='FORMAL', linked_course kosong) yang relevan,
+    memasukkannya ke Kurikulum Wajib SE LAN 9/2025 bila berkode GEN-*,
+    serta menutup otomatis Feedback usulan kursus (course_request) yang cocok.
+    """
+    if getattr(instance, 'platform_status', None) != 'Published':
+        return
+    title_lower = (getattr(instance, 'title', '') or '').strip().lower()
+    if not title_lower:
+        return
+
+    try:
+        unlinked_progs = HCDPLearningProgram.objects.filter(
+            method='FORMAL',
+            linked_course__isnull=True,
+        ).select_related('competency_need__competency')
+
+        matched_gen = False
+        for prog in unlinked_progs:
+            if _course_matches_program(title_lower, prog):
+                prog.linked_course = instance
+                prog.save(update_fields=['linked_course', 'updated_at'])
+                comp = prog.competency_need.competency if prog.competency_need else None
+                if comp and (comp.code or '').startswith('GEN-'):
+                    matched_gen = True
+
+        if matched_gen:
+            curriculum = CorpuMandatoryCurriculum.objects.filter(code='SE_LAN_9_2025_GENERIK').first()
+            if curriculum:
+                curriculum.courses.add(instance)
+
+        open_requests = Feedback.objects.filter(
+            feedback_type='course_request',
+            status__in=('open', 'under_review', 'in_progress'),
+        )
+        now_ts = timezone.now()
+        for fb in open_requests:
+            if _titles_match(title_lower, fb.title):
+                fb.status = 'resolved'
+                fb.related_course = instance
+                fb.resolved_at = now_ts
+                note = f"Otomatis diselesaikan: kursus LMS '{instance.title}' telah dipublikasikan."
+                fb.admin_notes = f"{fb.admin_notes}\n{note}".strip() if fb.admin_notes else note
+                fb.save(update_fields=['status', 'related_course', 'resolved_at', 'admin_notes', 'updated_at'])
+    except Exception:
+        pass

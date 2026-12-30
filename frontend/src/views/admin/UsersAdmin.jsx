@@ -2310,6 +2310,14 @@ function UsersAdmin() {
                                                                 </span>
                                                             </div>
                                                         )}
+                                                        {selectedUser?.user_info?.position_hierarchy_summary && (
+                                                            <div className="view-table-row">
+                                                                <span className="v-label">Jejak Jabatan &amp; Unit</span>
+                                                                <span className="v-value text-primary" style={{ fontSize: '0.82rem' }}>
+                                                                    {selectedUser.user_info.position_hierarchy_summary}
+                                                                </span>
+                                                            </div>
+                                                        )}
                                                         {(selectedUser?.user_info?.is_internal || selectedUser?.user_info?.user_type === 'INTERNAL') && (
                                                             <>
                                                                 <div className="view-table-row">

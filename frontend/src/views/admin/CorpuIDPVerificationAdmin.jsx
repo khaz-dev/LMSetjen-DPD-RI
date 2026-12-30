@@ -181,6 +181,10 @@ export function CorpuIDPVerificationPanel() {
     const [previewEvidenceItem, setPreviewEvidenceItem] = useState(null);
     const [rejectEvidenceItem, setRejectEvidenceItem] = useState(null);
     const [rejectEvidenceNotes, setRejectEvidenceNotes] = useState('');
+    const [selectedIdpIds, setSelectedIdpIds] = useState([]);
+    const [deleteModal, setDeleteModal] = useState(null);
+    const [deleteConfirmText, setDeleteConfirmText] = useState('');
+    const [deletingIdps, setDeletingIdps] = useState(false);
 
     const loadRekap = useCallback(async (periodId = selectedPeriodId, st = statusFilter) => {
         setLoading(true);
@@ -438,6 +442,7 @@ export function CorpuIDPVerificationPanel() {
     const isPostApproval = ['APPROVED_CLO', 'ACTIVE_SKP'].includes(selectedIdp?.status);
 
     const roleScope = rekap.user_role_scope || { can_verify_kk: true, can_approve_clo: true };
+    const canDeleteIdp = Boolean(roleScope.can_delete_idp);
     const isKkEditable = selectedIdp?.status === 'VERIFIED_SUPERVISOR' && Boolean(roleScope.can_verify_kk);
     const allItemsVerified = totalItemsCount > 0 && verifiedItemsCount === totalItemsCount;
     const jobGroups = rekap.job_groups || [];
@@ -522,6 +527,14 @@ export function CorpuIDPVerificationPanel() {
                             }}
                         >
                             <option value="">Semua Status IDP</option>
+                            {canDeleteIdp && (
+                                <>
+                                    <option value="DRAFT">Draf Diagnosis &amp; Usulan</option>
+                                    <option value="SUBMITTED_TO_SUPERVISOR">Menunggu Dialog Kinerja Atasan</option>
+                                    <option value="PERFORMANCE_DIALOG">Dalam Proses Dialog Kinerja</option>
+                                    <option value="REVISION_REQUESTED">Perlu Revisi Pegawai</option>
+                                </>
+                            )}
                             <option value="VERIFIED_SUPERVISOR">Menunggu Kelompok Keahlian</option>
                             <option value="VERIFIED_EXPERT_GROUP">Menunggu CLO</option>
                             <option value="APPROVED_CLO">Disetujui CLO</option>
@@ -739,6 +752,41 @@ export function CorpuIDPVerificationPanel() {
                                         ))}
                                     </select>
                                 )}
+                                {canDeleteIdp && paginatedIdps.length > 0 && (
+                                    <div className="d-flex align-items-center justify-content-between gap-2 pt-1 mt-1 border-top">
+                                        <label className="form-check-label small d-flex align-items-center gap-1 mb-0" style={{ cursor: 'pointer' }}>
+                                            <input
+                                                type="checkbox"
+                                                className="form-check-input mt-0"
+                                                checked={paginatedIdps.every((x) => selectedIdpIds.includes(x.id))}
+                                                onChange={(e) => {
+                                                    const pageIds = paginatedIdps.map((x) => x.id);
+                                                    if (e.target.checked) {
+                                                        setSelectedIdpIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                                                    } else {
+                                                        setSelectedIdpIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+                                                    }
+                                                }}
+                                            />
+                                            <span>Pilih Semua ({selectedIdpIds.length})</span>
+                                        </label>
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-danger btn-sm py-0 px-2"
+                                            style={{ fontSize: '0.7rem' }}
+                                            disabled={selectedIdpIds.length === 0}
+                                            onClick={() => {
+                                                const items = allIdps.filter((x) => selectedIdpIds.includes(x.id));
+                                                if (items.length === 0) return;
+                                                setDeleteConfirmText('');
+                                                setDeleteModal({ items });
+                                            }}
+                                        >
+                                            <i className="fas fa-trash-alt me-1"></i>
+                                            Hapus Terpilih ({selectedIdpIds.length})
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         </div>
                         <div className="list-group list-group-flush" style={{ maxHeight: '520px', overflowY: 'auto', overflowX: 'hidden' }}>
@@ -750,22 +798,59 @@ export function CorpuIDPVerificationPanel() {
                                 const isActive = selectedIdp?.id === item.id;
                                 const isPendingAction = ['VERIFIED_SUPERVISOR', 'VERIFIED_EXPERT_GROUP'].includes(item.status);
                                 const globalNo = ((safeIdpPage - 1) * idpPageSize) + idx + 1;
+                                const isChecked = selectedIdpIds.includes(item.id);
                                 return (
-                                    <button
+                                    <div
                                         key={item.id}
-                                        type="button"
+                                        role="button"
+                                        tabIndex={0}
                                         className={`list-group-item list-group-item-action text-start ${isActive ? 'active' : ''}`}
-                                        style={{ width: '100%', boxSizing: 'border-box' }}
+                                        style={{ width: '100%', boxSizing: 'border-box', cursor: 'pointer' }}
                                         onClick={() => setSelectedIdp(item)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') setSelectedIdp(item);
+                                        }}
                                     >
                                         <div className="d-flex flex-wrap justify-content-between align-items-start gap-1">
-                                            <strong className="small text-truncate" style={{ maxWidth: '100%' }}>
+                                            <strong className="small text-truncate d-flex align-items-center gap-1" style={{ maxWidth: '72%' }}>
+                                                {canDeleteIdp && (
+                                                    <input
+                                                        type="checkbox"
+                                                        className="form-check-input mt-0 me-1 flex-shrink-0"
+                                                        checked={isChecked}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        onChange={(e) => {
+                                                            if (e.target.checked) {
+                                                                setSelectedIdpIds((prev) => Array.from(new Set([...prev, item.id])));
+                                                            } else {
+                                                                setSelectedIdpIds((prev) => prev.filter((id) => id !== item.id));
+                                                            }
+                                                        }}
+                                                    />
+                                                )}
                                                 <span className={`me-1 ${isActive ? 'opacity-75' : 'text-muted'}`}>#{globalNo}</span>
-                                                {item.user_detail?.full_name}
+                                                <span className="text-truncate">{item.user_detail?.full_name}</span>
                                             </strong>
-                                            <span className={`badge flex-shrink-0 ${isActive ? 'bg-light text-dark' : isPendingAction ? 'bg-warning text-dark' : 'bg-primary'}`}>
-                                                {item.status_display}
-                                            </span>
+                                            <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                                                <span className={`badge ${isActive ? 'bg-light text-dark' : isPendingAction ? 'bg-warning text-dark' : 'bg-primary'}`}>
+                                                    {item.status_display}
+                                                </span>
+                                                {canDeleteIdp && (
+                                                    <button
+                                                        type="button"
+                                                        className={`btn btn-sm py-0 px-1 ${isActive ? 'btn-outline-light' : 'btn-outline-danger'}`}
+                                                        style={{ fontSize: '0.66rem' }}
+                                                        title="Hapus / Reset IDP Pegawai ini dari awal"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setDeleteConfirmText('');
+                                                            setDeleteModal({ items: [item] });
+                                                        }}
+                                                    >
+                                                        <i className="fas fa-trash"></i>
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
                                         <div className="small opacity-75 text-truncate">
                                             {item.organization_unit_name || '-'} • {item.plan_items?.length || 0} Butir • {(item.plan_items || []).reduce((acc, x) => acc + Number(x.target_jp || 0), 0)} JP
@@ -775,7 +860,7 @@ export function CorpuIDPVerificationPanel() {
                                                 <i className="fas fa-layer-group me-1"></i>{item.job_group}
                                             </div>
                                         )}
-                                    </button>
+                                    </div>
                                 );
                             })}
                         </div>
@@ -862,6 +947,54 @@ export function CorpuIDPVerificationPanel() {
                                     </div>
                                 </div>
                                 <div className="d-flex flex-wrap gap-2 align-items-center ms-auto justify-content-end">
+                                    {canDeleteIdp && selectedIdp.status !== 'DRAFT' && (
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-secondary btn-sm"
+                                            disabled={submitting}
+                                            title="Kembalikan status IDP ke Draf tanpa menghapus butir rencana belajar"
+                                            onClick={async () => {
+                                                const ok = await confirmAction({
+                                                    title: `Kembalikan IDP ${selectedIdp.user_detail?.full_name} ke Draf?`,
+                                                    text: `Seluruh ${selectedIdp.plan_items?.length || 0} butir rencana belajar tetap dipertahankan, namun status persetujuan akan dibuka kembali menjadi Draf agar pegawai dapat menyunting dan mengajukan ulang.`,
+                                                    confirmText: 'Ya, Kembalikan ke Draf',
+                                                });
+                                                if (!ok) return;
+                                                setSubmitting(true);
+                                                try {
+                                                    await api.post(`corpu/idp/verification/${selectedIdp.id}/reset-to-draft/`);
+                                                    Toast().fire({
+                                                        icon: 'success',
+                                                        title: `IDP ${selectedIdp.user_detail?.full_name} dikembalikan ke Draf (butir tetap aman).`,
+                                                    });
+                                                    loadRekap(selectedPeriodId, statusFilter);
+                                                } catch (err) {
+                                                    Toast().fire({
+                                                        icon: 'error',
+                                                        title: err?.response?.data?.error || 'Gagal mengembalikan IDP ke Draf',
+                                                    });
+                                                } finally {
+                                                    setSubmitting(false);
+                                                }
+                                            }}
+                                        >
+                                            <i className="fas fa-history me-1"></i> Kembalikan ke Draft
+                                        </button>
+                                    )}
+                                    {canDeleteIdp && (
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-danger btn-sm"
+                                            disabled={submitting}
+                                            title="Hapus permanen IDP siklus ini agar pegawai mulai dari awal"
+                                            onClick={() => {
+                                                setDeleteConfirmText('');
+                                                setDeleteModal({ items: [selectedIdp] });
+                                            }}
+                                        >
+                                            <i className="fas fa-trash-alt me-1"></i> Hapus IDP
+                                        </button>
+                                    )}
                                     {((selectedIdp.status === 'VERIFIED_SUPERVISOR' && roleScope.can_verify_kk) ||
                                         (selectedIdp.status === 'VERIFIED_EXPERT_GROUP' && roleScope.can_approve_clo)) && (
                                         <button
@@ -1397,6 +1530,111 @@ export function CorpuIDPVerificationPanel() {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            {/* Modal Konfirmasi Hapus / Reset IDP Pegawai (Khusus Admin / Super Admin) */}
+            {deleteModal && createPortal(
+                <div
+                    className="modal d-block"
+                    tabIndex="-1"
+                    role="dialog"
+                    style={{ backgroundColor: 'rgba(15, 23, 42, 0.55)', zIndex: 1060 }}
+                >
+                    <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
+                        <div className="modal-content border-0 shadow">
+                            <div className="modal-header bg-danger-subtle py-2 px-3">
+                                <h6 className="modal-title fw-bold text-danger mb-0">
+                                    <i className="fas fa-exclamation-triangle me-2"></i>
+                                    Hapus &amp; Reset IDP Pegawai ({deleteModal.items.length} IDP)
+                                </h6>
+                                <button
+                                    type="button"
+                                    className="btn-close"
+                                    aria-label="Close"
+                                    disabled={deletingIdps}
+                                    onClick={() => setDeleteModal(null)}
+                                />
+                            </div>
+                            <div className="modal-body small">
+                                <div className="alert alert-danger py-2 px-3 mb-2">
+                                    <strong>Perhatian (Tindakan Permanen):</strong> Menghapus IDP akan menghapus seluruh butir rencana belajar (<code>IDPPlanItem</code>), file bukti unggahan, catatan Dialog Kinerja, dan Evaluasi Triwulanan L3–L4 pada siklus tahun terkait agar pegawai dapat menyusun IDP baru dari awal. Data sertifikat LMS dan RAP Instansi tidak terpengaruh.
+                                </div>
+                                <div className="fw-semibold mb-1">Daftar IDP yang akan dihapus:</div>
+                                <ul className="list-group list-group-flush border rounded mb-3" style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                                    {deleteModal.items.map((it) => (
+                                        <li key={it.id} className="list-group-item py-1 px-2 d-flex justify-content-between align-items-center gap-2">
+                                            <div className="text-truncate">
+                                                <strong>{it.user_detail?.full_name}</strong>
+                                                <span className="text-muted ms-1">({it.user_detail?.nip || it.user_detail?.username})</span>
+                                                <div className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                                    Siklus {it.period_year || '-'} • {it.plan_items?.length || 0} Butir
+                                                </div>
+                                            </div>
+                                            <span className="badge bg-secondary flex-shrink-0">{it.status_display}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <label className="form-label fw-semibold mb-1">
+                                    Ketik <code className="text-danger fw-bold">HAPUS</code> untuk mengonfirmasi:
+                                </label>
+                                <input
+                                    type="text"
+                                    className="form-control form-control-sm"
+                                    placeholder="Ketik HAPUS..."
+                                    value={deleteConfirmText}
+                                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                                    disabled={deletingIdps}
+                                />
+                            </div>
+                            <div className="modal-footer py-2 px-3">
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-secondary btn-sm"
+                                    disabled={deletingIdps}
+                                    onClick={() => setDeleteModal(null)}
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-danger btn-sm fw-semibold"
+                                    disabled={deletingIdps || deleteConfirmText.trim().toUpperCase() !== 'HAPUS'}
+                                    onClick={async () => {
+                                        setDeletingIdps(true);
+                                        try {
+                                            const ids = deleteModal.items.map((x) => x.id);
+                                            const res = ids.length === 1
+                                                ? await api.delete(`corpu/idp/verification/${ids[0]}/delete-idp/`)
+                                                : await api.post('corpu/idp/verification/bulk-delete/', { idp_ids: ids });
+                                            const { deleted_count = 0, deleted_items_count = 0 } = res.data || {};
+                                            Toast().fire({
+                                                icon: 'success',
+                                                title: `${deleted_count} IDP (${deleted_items_count} butir) berhasil dihapus & direset.`,
+                                            });
+                                            setSelectedIdpIds((prev) => prev.filter((id) => !ids.includes(id)));
+                                            if (selectedIdp && ids.includes(selectedIdp.id)) {
+                                                setSelectedIdp(null);
+                                            }
+                                            setDeleteModal(null);
+                                            loadRekap(selectedPeriodId, statusFilter);
+                                        } catch (err) {
+                                            Toast().fire({
+                                                icon: 'error',
+                                                title: err?.response?.data?.error || err?.response?.data?.detail || 'Gagal menghapus IDP pegawai',
+                                            });
+                                        } finally {
+                                            setDeletingIdps(false);
+                                        }
+                                    }}
+                                >
+                                    <i className="fas fa-trash-alt me-1"></i>
+                                    {deletingIdps ? 'Menghapus...' : `Hapus Permanen (${deleteModal.items.length})`}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>,
                 document.body

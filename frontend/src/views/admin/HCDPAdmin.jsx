@@ -7,6 +7,11 @@ import { confirmAction } from '../../utils/confirmDialog';
 import SearchableSelect from '../../components/Common/SearchableSelect';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { useRoles } from '../../utils/useRoles';
+import {
+    parsePriorityPoints,
+    splitPriorityTextToEditor,
+    rebuildPriorityDirection,
+} from '../../utils/priorityPoints';
 import '../student/StudentIDP.css';
 
 const SCOPE_OPTIONS = [
@@ -642,6 +647,9 @@ export function HCDPWorkspacePanel() {
     const [editingPeriodId, setEditingPeriodId] = useState(null);
     const [showHcdpGlossary, setShowHcdpGlossary] = useState(false);
     const [showExecSummary, setShowExecSummary] = useState(false);
+    const [execSummaryMode, setExecSummaryMode] = useState('points');
+    const [showSeLanMonitoring, setShowSeLanMonitoring] = useState(true);
+    const [selectedSeLanKey, setSelectedSeLanKey] = useState('');
     const [periodForm, setPeriodForm] = useState({
         title: 'HCDP Setjen DPD RI 2025-2029',
         start_year: 2025,
@@ -649,6 +657,7 @@ export function HCDPWorkspacePanel() {
         executive_summary: '',
         sotk_notes: '',
         redeployment_strategy: '',
+        sync_to_idp: true,
     });
 
     // Formulir 1: Strategic Mandate
@@ -718,6 +727,9 @@ export function HCDPWorkspacePanel() {
     const [showRapGlossary, setShowRapGlossary] = useState(false);
     const [showRapMissingUnits, setShowRapMissingUnits] = useState(false);
     const [rapUnorIndukFilter, setRapUnorIndukFilter] = useState('');
+    const [rapUnitViewMode, setRapUnitViewMode] = useState('induk');
+    const [selectedSotkUnitId, setSelectedSotkUnitId] = useState(null);
+    const [expandedSotkIds, setExpandedSotkIds] = useState({});
     const [rapSkjFilter, setRapSkjFilter] = useState('');
     const [rapItemMethodFilter, setRapItemMethodFilter] = useState('');
     const [rapItemPriorityFilter, setRapItemPriorityFilter] = useState('');
@@ -865,16 +877,27 @@ export function HCDPWorkspacePanel() {
     const handleCreatePeriod = async (e) => {
         e.preventDefault();
         setSubmitting(true);
+        const { prefix: execPrefix, items: execItems } = splitPriorityTextToEditor(periodForm.executive_summary);
+        const cleanedSummary = execSummaryMode === 'points'
+            ? rebuildPriorityDirection(execPrefix, execItems, true)
+            : periodForm.executive_summary;
+        const periodPayload = { ...periodForm, executive_summary: cleanedSummary };
         try {
             if (editingPeriodId) {
-                await api.patch(`corpu/hcdp/periods/${editingPeriodId}/`, periodForm);
-                Toast().fire({ icon: 'success', title: 'Dokumen Periode HCDP berhasil diperbarui' });
+                const res = await api.patch(`corpu/hcdp/periods/${editingPeriodId}/`, periodPayload);
+                const syncedCnt = res.data?.synced_idp_periods || 0;
+                Toast().fire({
+                    icon: 'success',
+                    title: syncedCnt > 0
+                        ? `Dokumen HCDP & ${syncedCnt} siklus IDP terkait diperbarui`
+                        : 'Dokumen Periode HCDP berhasil diperbarui',
+                });
                 setEditingPeriodId(null);
                 setShowNewPeriod(false);
                 await fetchPeriods();
                 fetchWorkspace(selectedPeriodId);
             } else {
-                const res = await api.post('corpu/hcdp/periods/', periodForm);
+                const res = await api.post('corpu/hcdp/periods/', periodPayload);
                 Toast().fire({ icon: 'success', title: 'Periode HCDP 5 Tahunan berhasil dibuat' });
                 setShowNewPeriod(false);
                 await fetchPeriods();
@@ -896,6 +919,7 @@ export function HCDPWorkspacePanel() {
             executive_summary: '',
             sotk_notes: '',
             redeployment_strategy: '',
+            sync_to_idp: true,
         });
         setShowNewPeriod((prev) => (editingPeriodId ? true : !prev));
     };
@@ -911,6 +935,7 @@ export function HCDPWorkspacePanel() {
             executive_summary: cur.executive_summary || '',
             sotk_notes: cur.sotk_notes || '',
             redeployment_strategy: cur.redeployment_strategy || '',
+            sync_to_idp: true,
         });
         setShowNewPeriod(true);
     };
@@ -1207,6 +1232,139 @@ export function HCDPWorkspacePanel() {
             window.URL.revokeObjectURL(url);
         } catch {
             Toast().fire({ icon: 'error', title: 'Gagal mengunduh Dokumen HCDP (Kerangka 1)' });
+        }
+    };
+
+    const handleExportSeLanExcel = async () => {
+        if (!selectedPeriodId) return;
+        try {
+            const res = await api.get(`corpu/hcdp/periods/${selectedPeriodId}/export-se-lan-9-2025/`, { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([res.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `Laporan_Capaian_SE_LAN_9_2025.xlsx`);
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal mengekspor Excel SE LAN 9/2025' });
+        }
+    };
+
+    const handleExportSeLanPdf = async () => {
+        const mon = workspace?.se_lan_9_2025_monitoring;
+        if (!mon?.items?.length) return;
+        try {
+            const { default: jsPDF } = await import('jspdf');
+            const doc = new jsPDF('l', 'mm', 'a4');
+            const margin = 12;
+            const pageH = doc.internal.pageSize.getHeight();
+
+            const drawTable = (startY, headers, colWidths, rows) => {
+                let y = startY;
+                const drawHeader = () => {
+                    doc.setFillColor(27, 54, 93);
+                    doc.setTextColor(255, 255, 255);
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(7.5);
+                    let x = margin;
+                    headers.forEach((h, i) => {
+                        doc.rect(x, y, colWidths[i], 7, 'F');
+                        doc.text(String(h), x + 1.5, y + 4.8);
+                        x += colWidths[i];
+                    });
+                    y += 7;
+                    doc.setTextColor(15, 23, 42);
+                    doc.setFont('helvetica', 'normal');
+                };
+
+                drawHeader();
+                rows.forEach((row, rIdx) => {
+                    const wrappedCells = row.map((val, i) => doc.splitTextToSize(String(val ?? ''), colWidths[i] - 3));
+                    const maxLines = Math.max(1, ...wrappedCells.map((lines) => lines.length));
+                    const rowH = Math.max(6, maxLines * 3.6 + 2.4);
+                    if (y + rowH > pageH - 12) {
+                        doc.addPage();
+                        y = 14;
+                        drawHeader();
+                    }
+                    let x = margin;
+                    if (rIdx % 2 === 1) {
+                        doc.setFillColor(248, 250, 252);
+                        doc.rect(margin, y, colWidths.reduce((a, b) => a + b, 0), rowH, 'F');
+                    }
+                    doc.setDrawColor(203, 213, 225);
+                    wrappedCells.forEach((lines, i) => {
+                        doc.rect(x, y, colWidths[i], rowH);
+                        doc.text(lines, x + 1.5, y + 4);
+                        x += colWidths[i];
+                    });
+                    y += rowH;
+                });
+                return y;
+            };
+
+            doc.setFontSize(12);
+            doc.setFont('helvetica', 'bold');
+            doc.text('SEKRETARIAT JENDERAL DEWAN PERWAKILAN DAERAH RI', 148.5, 14, { align: 'center' });
+            doc.setFontSize(10.5);
+            doc.text(`LAPORAN CAPAIAN KOMPETENSI GENERIK NASIONAL (${mon.regulation})`, 148.5, 20, { align: 'center' });
+            doc.setFontSize(8.5);
+            doc.setFont('helvetica', 'normal');
+            doc.text(
+                `Periode HCDP: ${currentPeriod?.start_year || ''}-${currentPeriod?.end_year || ''}  |  Populasi ASN Internal Aktif: ${mon.total_asn || 0} Pegawai`,
+                148.5,
+                25,
+                { align: 'center' },
+            );
+
+            drawTable(
+                30,
+                ['No', 'Kompetensi Generik Nasional', 'Kode SKJ', 'Target', 'Rencana IDP', 'Realisasi (RPL)', 'Capaian', 'Status'],
+                [10, 56, 52, 34, 34, 42, 20, 25],
+                mon.items.map((it, idx) => [
+                    idx + 1,
+                    it.title,
+                    (it.competency_codes || []).join(', '),
+                    `${it.target_pct}% (${it.target_asn_count} ASN)`,
+                    `${it.planned_asn_count} ASN (${it.planned_pct}%)`,
+                    `${it.realized_asn_count} ASN (${it.rpl_realized_asn_count || 0} RPL)`,
+                    `${it.realized_pct}%`,
+                    it.is_target_met ? 'Tercapai' : `Gap ${it.gap_pct}%`,
+                ]),
+            );
+
+            const unitRows = [];
+            mon.items.forEach((it) => {
+                (it.unit_breakdown || []).forEach((u) => {
+                    unitRows.push([
+                        it.title,
+                        u.unit_name,
+                        u.total_asn,
+                        u.planned_asn_count,
+                        `${u.realized_asn_count} (${u.realized_pct}%)`,
+                        `${it.target_pct}%`,
+                        u.is_target_met ? 'Tercapai' : `Gap ${u.gap_pct}%`,
+                    ]);
+                });
+            });
+            if (unitRows.length > 0) {
+                doc.addPage();
+                doc.setFontSize(10.5);
+                doc.setFont('helvetica', 'bold');
+                doc.text(`DRILL-DOWN CAPAIAN PER UNIT KERJA — ${mon.regulation}`, margin, 14);
+                drawTable(
+                    18,
+                    ['Kompetensi Generik', 'Unit Kerja', 'Total ASN', 'Rencana IDP', 'Realisasi', 'Target', 'Status'],
+                    [48, 105, 22, 25, 32, 18, 23],
+                    unitRows,
+                );
+            }
+
+            doc.save(`Laporan_Capaian_SE_LAN_9_2025_${currentPeriod?.start_year || ''}_${currentPeriod?.end_year || ''}.pdf`);
+        } catch {
+            Toast().fire({ icon: 'error', title: 'Gagal membuat PDF laporan SE LAN 9/2025' });
         }
     };
 
@@ -1879,13 +2037,135 @@ export function HCDPWorkspacePanel() {
                                 />
                             </div>
                             <div className="col-12">
-                                <label className="form-label small fw-semibold mb-1">4. Ringkasan Eksekutif &amp; Arah Strategis</label>
-                                <AutoResizeTextarea
-                                    minRows={2}
-                                    placeholder="Jelaskan fokus strategis pengembangan kompetensi ASN selama 5 tahun (misal: penguatan legislasi, transformasi digital, dan manajemen talenta)..."
-                                    value={periodForm.executive_summary}
-                                    onChange={(e) => setPeriodForm({ ...periodForm, executive_summary: e.target.value })}
-                                />
+                                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <label className="form-label small fw-semibold mb-0">4. Ringkasan Eksekutif &amp; Arah Strategis</label>
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                        style={{ fontSize: '0.7rem' }}
+                                        onClick={() => setExecSummaryMode((m) => (m === 'points' ? 'raw' : 'points'))}
+                                    >
+                                        {execSummaryMode === 'points' ? 'Mode Teks Penuh' : 'Mode Pengantar & Poin'}
+                                    </button>
+                                </div>
+
+                                {execSummaryMode === 'points' ? (
+                                    (() => {
+                                        const { prefix, items } = splitPriorityTextToEditor(periodForm.executive_summary);
+                                        return (
+                                            <div className="p-2 rounded bg-light border">
+                                                <div className="mb-2">
+                                                    <label className="form-label mb-1 text-muted" style={{ fontSize: '0.72rem' }}>
+                                                        Kalimat Pengantar (Opsional):
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        className="form-control form-control-sm"
+                                                        placeholder="Misal: Rencana Pengembangan Kompetensi ASN Setjen DPD RI 2025-2029 melalui:"
+                                                        value={prefix}
+                                                        onChange={(e) => {
+                                                            setPeriodForm((prev) => ({
+                                                                ...prev,
+                                                                executive_summary: rebuildPriorityDirection(e.target.value, items),
+                                                            }));
+                                                        }}
+                                                    />
+                                                </div>
+                                                <label className="form-label mb-1 text-muted" style={{ fontSize: '0.72rem' }}>
+                                                    Poin Arah Strategis ((1), (2), dst.):
+                                                </label>
+                                                {items.map((pt, ptIdx) => (
+                                                    <div key={ptIdx} className="input-group input-group-sm mb-1">
+                                                        <span className="input-group-text fw-semibold text-primary">({ptIdx + 1})</span>
+                                                        <input
+                                                            type="text"
+                                                            className="form-control"
+                                                            placeholder={`Poin arah strategis ke-${ptIdx + 1}...`}
+                                                            value={pt}
+                                                            onChange={(e) => {
+                                                                const nextItems = [...items];
+                                                                nextItems[ptIdx] = e.target.value;
+                                                                setPeriodForm((prev) => ({
+                                                                    ...prev,
+                                                                    executive_summary: rebuildPriorityDirection(prefix, nextItems),
+                                                                }));
+                                                            }}
+                                                        />
+                                                        {items.length > 1 && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-outline-danger"
+                                                                title="Hapus poin"
+                                                                onClick={() => {
+                                                                    const nextItems = items.filter((_, idx) => idx !== ptIdx);
+                                                                    setPeriodForm((prev) => ({
+                                                                        ...prev,
+                                                                        executive_summary: rebuildPriorityDirection(prefix, nextItems),
+                                                                    }));
+                                                                }}
+                                                            >
+                                                                <i className="fas fa-times"></i>
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-primary btn-sm mt-1"
+                                                    style={{ fontSize: '0.72rem' }}
+                                                    onClick={() => {
+                                                        const nextItems = [...items, ''];
+                                                        setPeriodForm((prev) => ({
+                                                            ...prev,
+                                                            executive_summary: rebuildPriorityDirection(prefix, nextItems),
+                                                        }));
+                                                    }}
+                                                >
+                                                    <i className="fas fa-plus me-1"></i> Tambah Poin ({items.length + 1})
+                                                </button>
+                                            </div>
+                                        );
+                                    })()
+                                ) : (
+                                    <AutoResizeTextarea
+                                        minRows={2}
+                                        placeholder="Jelaskan fokus strategis pengembangan kompetensi ASN selama 5 tahun (misal: penguatan legislasi, transformasi digital, dan manajemen talenta)..."
+                                        value={periodForm.executive_summary}
+                                        onChange={(e) => setPeriodForm({ ...periodForm, executive_summary: e.target.value })}
+                                    />
+                                )}
+
+                                {periodForm.executive_summary && (
+                                    <div className="mt-2 p-2 rounded bg-info-subtle border">
+                                        <div className="fw-semibold text-dark mb-1" style={{ fontSize: '0.71rem' }}>
+                                            Pratinjau Kartu Poin (ketika disinkronkan ke Siklus IDP Pegawai):
+                                        </div>
+                                        <div className="row g-1">
+                                            {parsePriorityPoints(periodForm.executive_summary).map((pt, idx) => (
+                                                <div key={idx} className="col-md-6">
+                                                    <div className="px-2 py-1 rounded bg-white border text-dark h-100" style={{ fontSize: '0.7rem' }}>
+                                                        {pt}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {editingPeriodId && (
+                                    <div className="form-check mt-2">
+                                        <input
+                                            type="checkbox"
+                                            className="form-check-input"
+                                            id="syncHcdpToIdp"
+                                            checked={periodForm.sync_to_idp !== false}
+                                            onChange={(e) => setPeriodForm({ ...periodForm, sync_to_idp: e.target.checked })}
+                                        />
+                                        <label className="form-check-label small text-muted" htmlFor="syncHcdpToIdp">
+                                            Sinkronkan otomatis ke <strong>Arah Prioritas Pembelajaran Instansi</strong> pada Siklus IDP Pegawai yang tertaut
+                                        </label>
+                                    </div>
+                                )}
                             </div>
                             <div className="col-12 d-flex justify-content-end gap-2">
                                 <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => { setShowNewPeriod(false); setEditingPeriodId(null); }}>
@@ -2076,8 +2356,200 @@ export function HCDPWorkspacePanel() {
                                 </button>
                             </div>
                             {showExecSummary && (
-                                <div className="mt-2 pt-2 border-top text-dark" style={{ fontSize: '0.76rem', whiteSpace: 'pre-line' }}>
-                                    {currentPeriod.executive_summary}
+                                <div className="mt-2 pt-2 border-top">
+                                    {(() => {
+                                        const { prefix } = splitPriorityTextToEditor(currentPeriod.executive_summary);
+                                        const pts = parsePriorityPoints(currentPeriod.executive_summary);
+                                        return (
+                                            <>
+                                                {prefix && (
+                                                    <div className="px-2 py-1 rounded bg-primary-subtle border border-primary-subtle text-dark mb-2" style={{ fontSize: '0.74rem' }}>
+                                                        <strong className="text-primary">Arah Strategis HCDP 5 Tahunan:</strong> {prefix}
+                                                    </div>
+                                                )}
+                                                <div className="row g-1">
+                                                    {pts.map((pt, idx) => (
+                                                        <div key={idx} className="col-md-6">
+                                                            <div className="px-2 py-1 rounded bg-white border text-dark h-100" style={{ fontSize: '0.73rem' }}>
+                                                                {pt}
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Monitoring Target Kompetensi Generik Nasional (SE Kepala LAN No. 9/K.1/HKM.02.2/2025) */}
+                    {workspace?.se_lan_9_2025_monitoring?.items?.length > 0 && (
+                        <div className="card border-0 shadow-sm mb-3">
+                            <div className="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div className="d-flex flex-wrap align-items-center gap-2">
+                                    <span className="fw-bold text-dark small">
+                                        <i className="fas fa-flag-checkered text-primary me-1"></i>
+                                        Monitoring Target Kompetensi Generik Nasional ({workspace.se_lan_9_2025_monitoring.regulation})
+                                    </span>
+                                    <span className="badge bg-light text-dark border" style={{ fontSize: '0.7rem' }}>
+                                        Populasi ASN Internal Aktif: {workspace.se_lan_9_2025_monitoring.total_asn || 0} Pegawai
+                                    </span>
+                                </div>
+                                <div className="d-flex flex-wrap align-items-center gap-1 ms-auto justify-content-end">
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-success btn-sm py-0 px-2"
+                                        style={{ fontSize: '0.71rem' }}
+                                        onClick={handleExportSeLanExcel}
+                                        title="Unduh Laporan Capaian SE LAN 9/2025 format Excel (.xlsx)"
+                                    >
+                                        <i className="fas fa-file-excel me-1"></i>Ekspor Excel
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-danger btn-sm py-0 px-2"
+                                        style={{ fontSize: '0.71rem' }}
+                                        onClick={handleExportSeLanPdf}
+                                        title="Unduh Laporan Capaian SE LAN 9/2025 format PDF"
+                                    >
+                                        <i className="fas fa-file-pdf me-1"></i>Ekspor PDF
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                        style={{ fontSize: '0.71rem' }}
+                                        onClick={() => setShowSeLanMonitoring((prev) => !prev)}
+                                    >
+                                        {showSeLanMonitoring ? 'Sembunyikan' : 'Tampilkan Monitoring'}
+                                    </button>
+                                </div>
+                            </div>
+                            {showSeLanMonitoring && (
+                                <div className="card-body py-2 px-3">
+                                    <div className="row g-2">
+                                        {workspace.se_lan_9_2025_monitoring.items.map((item) => {
+                                            const pctRelativeToTarget = item.target_pct > 0
+                                                ? Math.min(100, Math.round((item.realized_pct / item.target_pct) * 100))
+                                                : 0;
+                                            const isSelected = selectedSeLanKey === item.key;
+                                            return (
+                                                <div key={item.key} className="col-12 col-md-6 col-xl">
+                                                    <div
+                                                        className={`border rounded-3 p-2 h-100 ${isSelected ? 'border-primary bg-primary-subtle shadow-sm' : 'bg-light-subtle'}`}
+                                                        style={{ cursor: 'pointer' }}
+                                                        title="Klik untuk melihat drill-down realisasi per Unit Kerja"
+                                                        onClick={() => setSelectedSeLanKey((prev) => (prev === item.key ? '' : item.key))}
+                                                    >
+                                                        <div className="d-flex justify-content-between align-items-start gap-1 mb-1">
+                                                            <div className="fw-semibold text-dark" style={{ fontSize: '0.78rem', lineHeight: 1.25 }}>
+                                                                {item.title}
+                                                            </div>
+                                                            <span
+                                                                className={`badge flex-shrink-0 ${item.is_target_met ? 'bg-success' : 'bg-warning text-dark'}`}
+                                                                style={{ fontSize: '0.66rem' }}
+                                                            >
+                                                                {item.is_target_met ? 'Tercapai' : `Target ${item.target_pct}%`}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-muted mb-1" style={{ fontSize: '0.68rem' }}>
+                                                            Kode SKJ: {(item.competency_codes || []).join(', ')}
+                                                        </div>
+                                                        <div className="d-flex justify-content-between align-items-baseline mb-1" style={{ fontSize: '0.74rem' }}>
+                                                            <span>
+                                                                Realisasi: <strong className={item.is_target_met ? 'text-success' : 'text-primary'}>{item.realized_pct}%</strong>{' '}
+                                                                <span className="text-muted">({item.realized_asn_count}/{item.target_asn_count} ASN)</span>
+                                                            </span>
+                                                        </div>
+                                                        <div className="progress mb-1" style={{ height: '6px' }}>
+                                                            <div
+                                                                className={`progress-bar ${item.is_target_met ? 'bg-success' : 'bg-primary'}`}
+                                                                role="progressbar"
+                                                                style={{ width: `${pctRelativeToTarget}%` }}
+                                                                aria-valuenow={pctRelativeToTarget}
+                                                                aria-valuemin="0"
+                                                                aria-valuemax="100"
+                                                            />
+                                                        </div>
+                                                        <div className="d-flex justify-content-between text-muted" style={{ fontSize: '0.67rem' }}>
+                                                            <span>IDP: {item.planned_asn_count} ASN ({item.planned_pct}%)</span>
+                                                            <span>{isSelected ? 'Tutup Unit ▲' : 'Detail Unit ▼'}</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    {(() => {
+                                        const activeItem = workspace.se_lan_9_2025_monitoring.items.find((x) => x.key === selectedSeLanKey);
+                                        if (!activeItem) return null;
+                                        const rows = activeItem.unit_breakdown || [];
+                                        return (
+                                            <div className="mt-3 pt-2 border-top">
+                                                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                                    <span className="fw-semibold small text-dark">
+                                                        <i className="fas fa-building text-primary me-1"></i>
+                                                        Drill-down Realisasi per Unit Kerja — {activeItem.title} (Target Nasional: {activeItem.target_pct}%)
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                        style={{ fontSize: '0.7rem' }}
+                                                        onClick={() => setSelectedSeLanKey('')}
+                                                    >
+                                                        Tutup
+                                                    </button>
+                                                </div>
+                                                {rows.length === 0 ? (
+                                                    <div className="text-muted small">Belum ada data ASN per unit kerja.</div>
+                                                ) : (
+                                                    <div className="table-responsive" style={{ maxHeight: '260px' }}>
+                                                        <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '0.76rem' }}>
+                                                            <thead className="table-light sticky-top">
+                                                                <tr>
+                                                                    <th>Unit Kerja</th>
+                                                                    <th className="text-center">Total ASN</th>
+                                                                    <th className="text-center">Rencana IDP</th>
+                                                                    <th className="text-center">Realisasi</th>
+                                                                    <th style={{ minWidth: '140px' }}>Capaian vs Target ({activeItem.target_pct}%)</th>
+                                                                    <th className="text-center">Status</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {rows.map((u) => {
+                                                                    const barPct = activeItem.target_pct > 0
+                                                                        ? Math.min(100, Math.round((u.realized_pct / activeItem.target_pct) * 100))
+                                                                        : 0;
+                                                                    return (
+                                                                        <tr key={u.unit_name}>
+                                                                            <td className="fw-medium">{u.unit_name}</td>
+                                                                            <td className="text-center">{u.total_asn}</td>
+                                                                            <td className="text-center">{u.planned_asn_count}</td>
+                                                                            <td className="text-center fw-semibold">{u.realized_asn_count} ({u.realized_pct}%)</td>
+                                                                            <td>
+                                                                                <div className="progress" style={{ height: '6px' }}>
+                                                                                    <div
+                                                                                        className={`progress-bar ${u.is_target_met ? 'bg-success' : 'bg-warning'}`}
+                                                                                        style={{ width: `${barPct}%` }}
+                                                                                    />
+                                                                                </div>
+                                                                            </td>
+                                                                            <td className="text-center">
+                                                                                <span className={`badge ${u.is_target_met ? 'bg-success' : 'bg-warning text-dark'}`} style={{ fontSize: '0.66rem' }}>
+                                                                                    {u.is_target_met ? 'Tercapai' : `Gap ${u.gap_pct}%`}
+                                                                                </span>
+                                                                            </td>
+                                                                        </tr>
+                                                                    );
+                                                                })}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             )}
                         </div>
@@ -4425,6 +4897,7 @@ export function HCDPWorkspacePanel() {
                         const pagedRapItems = filteredRapItems.slice((safeRapItemPage - 1) * hcdpPageSize, safeRapItemPage * hcdpPageSize);
 
                         const unorIndukList = rapData.unor_induk_summary || [];
+                        const sotkHierarchyList = rapData.sotk_hierarchy_summary || [];
                         const incompleteUnorInduk = unorIndukList.filter((u) => u.completed_idp_count < u.total_employees);
                         const filteredUnorInduk = incompleteUnorInduk.filter((u) => !rapUnorIndukFilter || u.unor_induk_nama === rapUnorIndukFilter);
                         const scopeShortLabel = rapScope === 'IN_REVIEW' ? 'Resmi + Proses Review' : 'Resmi (CLO/SKP)';
@@ -4600,8 +5073,11 @@ export function HCDPWorkspacePanel() {
                                                 </button>
                                             </div>
                                         </div>
-                                        {showRapMissingUnits && incompleteUnorInduk.length > 0 && (() => {
-                                            const chartSource = rapUnorIndukFilter ? filteredUnorInduk : unorIndukList;
+                                        {showRapMissingUnits && (incompleteUnorInduk.length > 0 || sotkHierarchyList.length > 0) && (() => {
+                                            const selectedSotkNode = sotkHierarchyList.find((n) => n.id === selectedSotkUnitId) || null;
+                                            const chartSource = rapUnitViewMode === 'sotk'
+                                                ? (selectedSotkNode ? [selectedSotkNode] : sotkHierarchyList.filter((n) => n.depth === 0))
+                                                : (rapUnorIndukFilter ? filteredUnorInduk : unorIndukList);
                                             const sumCompleted = chartSource.reduce((acc, u) => acc + Number(u.completed_idp_count || 0), 0);
                                             const sumInReview = chartSource.reduce((acc, u) => acc + Number(u.in_review_idp_count || 0), 0);
                                             const sumNotStarted = chartSource.reduce((acc, u) => acc + Number(u.not_started_count || 0), 0);
@@ -4612,43 +5088,100 @@ export function HCDPWorkspacePanel() {
                                                 { name: 'Belum Mulai / Draf', value: sumNotStarted, color: '#ffc107' },
                                             ].filter((d) => d.value > 0);
 
+                                            const sotkChildrenMap = {};
+                                            sotkHierarchyList.forEach((n) => {
+                                                const key = n.parent_id || 'root';
+                                                if (!sotkChildrenMap[key]) sotkChildrenMap[key] = [];
+                                                sotkChildrenMap[key].push(n);
+                                            });
+                                            const visibleSotkNodes = [];
+                                            const walkSotk = (parentKey) => {
+                                                const children = sotkChildrenMap[parentKey] || [];
+                                                children.forEach((node) => {
+                                                    visibleSotkNodes.push(node);
+                                                    if (node.has_children && expandedSotkIds[node.id]) {
+                                                        walkSotk(node.id);
+                                                    }
+                                                });
+                                            };
+                                            walkSotk('root');
+
                                             return (
                                                 <div className="mt-2 pt-2 border-top small">
                                                     <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                                                        <div className="fw-semibold text-warning-emphasis">
-                                                            Progres Penyelesaian IDP per Unit Organisasi Induk ({rapYear}):
-                                                        </div>
                                                         <div className="d-flex flex-wrap align-items-center gap-2">
-                                                            {rapUnorIndukFilter && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="btn btn-outline-secondary btn-sm py-0 px-2"
-                                                                    style={{ fontSize: '0.72rem' }}
-                                                                    onClick={() => setRapUnorIndukFilter('')}
-                                                                >
-                                                                    Tampilkan Semua Unit
-                                                                </button>
+                                                            <span className="fw-semibold text-warning-emphasis">
+                                                                Progres Penyelesaian IDP ({rapYear}):
+                                                            </span>
+                                                            {sotkHierarchyList.length > 0 && (
+                                                                <div className="btn-group btn-group-sm" role="group">
+                                                                    <button
+                                                                        type="button"
+                                                                        className={`btn ${rapUnitViewMode === 'induk' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                                                                        style={{ fontSize: '0.72rem' }}
+                                                                        onClick={() => { setRapUnitViewMode('induk'); setSelectedSotkUnitId(null); }}
+                                                                    >
+                                                                        Per Unit Induk
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        className={`btn ${rapUnitViewMode === 'sotk' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                                                                        style={{ fontSize: '0.72rem' }}
+                                                                        onClick={() => { setRapUnitViewMode('sotk'); setRapUnorIndukFilter(''); }}
+                                                                    >
+                                                                        Hierarki SOTK (Roll-up)
+                                                                    </button>
+                                                                </div>
                                                             )}
-                                                            <select
-                                                                className="form-select form-select-sm"
-                                                                style={{ width: 'auto', minWidth: '250px' }}
-                                                                value={rapUnorIndukFilter}
-                                                                onChange={(e) => setRapUnorIndukFilter(e.target.value)}
-                                                            >
-                                                                <option value="">-- Semua Unit Organisasi Induk ({incompleteUnorInduk.length}) --</option>
-                                                                {incompleteUnorInduk.map((u) => (
-                                                                    <option key={u.unor_induk_nama} value={u.unor_induk_nama}>
-                                                                        {u.unor_induk_nama} ({u.completed_idp_count}/{u.total_employees})
-                                                                    </option>
-                                                                ))}
-                                                            </select>
                                                         </div>
+                                                        {rapUnitViewMode === 'induk' ? (
+                                                            <div className="d-flex flex-wrap align-items-center gap-2">
+                                                                {rapUnorIndukFilter && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                                        style={{ fontSize: '0.72rem' }}
+                                                                        onClick={() => setRapUnorIndukFilter('')}
+                                                                    >
+                                                                        Tampilkan Semua Unit
+                                                                    </button>
+                                                                )}
+                                                                <select
+                                                                    className="form-select form-select-sm"
+                                                                    style={{ width: 'auto', minWidth: '250px' }}
+                                                                    value={rapUnorIndukFilter}
+                                                                    onChange={(e) => setRapUnorIndukFilter(e.target.value)}
+                                                                >
+                                                                    <option value="">-- Semua Unit Organisasi Induk ({incompleteUnorInduk.length}) --</option>
+                                                                    {incompleteUnorInduk.map((u) => (
+                                                                        <option key={u.unor_induk_nama} value={u.unor_induk_nama}>
+                                                                            {u.unor_induk_nama} ({u.completed_idp_count}/{u.total_employees})
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="d-flex flex-wrap align-items-center gap-2">
+                                                                {selectedSotkUnitId && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                                        style={{ fontSize: '0.72rem' }}
+                                                                        onClick={() => setSelectedSotkUnitId(null)}
+                                                                    >
+                                                                        Reset Pilihan Unit
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                     <div className="row g-3 align-items-stretch">
                                                         <div className="col-lg-4">
                                                             <div className="p-2 rounded border bg-light h-100 d-flex flex-column justify-content-between">
                                                                 <div className="text-center fw-semibold text-dark" style={{ fontSize: '0.76rem' }}>
-                                                                    {rapUnorIndukFilter || `Seluruh Unit Induk (${sumTotal} Pegawai)`}
+                                                                    {rapUnitViewMode === 'sotk'
+                                                                        ? (selectedSotkNode ? selectedSotkNode.name : `Seluruh Unit SOTK (${sumTotal} Pegawai)`)
+                                                                        : (rapUnorIndukFilter || `Seluruh Unit Induk (${sumTotal} Pegawai)`)}
                                                                 </div>
                                                                 <div style={{ width: '100%', height: 220 }}>
                                                                     {pieData.length === 0 ? (
@@ -4686,42 +5219,94 @@ export function HCDPWorkspacePanel() {
                                                         <div className="col-lg-8">
                                                             <div className="border rounded bg-white" style={{ maxHeight: '300px', overflowY: 'auto' }}>
                                                                 <div className="list-group list-group-flush">
-                                                                    {filteredUnorInduk.map((u, idx) => {
-                                                                        const pct = u.total_employees > 0 ? Math.round((u.completed_idp_count / u.total_employees) * 100) : 0;
-                                                                        const isActive = rapUnorIndukFilter === u.unor_induk_nama;
-                                                                        return (
-                                                                            <button
-                                                                                key={u.unor_induk_nama}
-                                                                                type="button"
-                                                                                className={`list-group-item list-group-item-action text-start py-2 px-3 ${isActive ? 'active' : ''}`}
-                                                                                onClick={() => setRapUnorIndukFilter(isActive ? '' : u.unor_induk_nama)}
-                                                                            >
-                                                                                <div className="d-flex flex-wrap justify-content-between align-items-center gap-1">
-                                                                                    <div className="fw-semibold">
-                                                                                        <span className={`me-1 ${isActive ? 'opacity-75' : 'text-muted'}`}>{idx + 1}.</span>
-                                                                                        {u.unor_induk_nama}
+                                                                    {rapUnitViewMode === 'sotk' ? (
+                                                                        visibleSotkNodes.map((node) => {
+                                                                            const pct = node.total_employees > 0 ? Math.round((node.completed_idp_count / node.total_employees) * 100) : 0;
+                                                                            const isActive = selectedSotkUnitId === node.id;
+                                                                            const isExpanded = !!expandedSotkIds[node.id];
+                                                                            return (
+                                                                                <div
+                                                                                    key={node.id}
+                                                                                    className={`list-group-item py-2 px-3 ${isActive ? 'bg-primary text-white' : ''}`}
+                                                                                    style={{ paddingLeft: `${12 + node.depth * 18}px`, cursor: 'pointer' }}
+                                                                                    onClick={() => setSelectedSotkUnitId(isActive ? null : node.id)}
+                                                                                >
+                                                                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-1">
+                                                                                        <div className="fw-semibold d-flex align-items-center gap-1">
+                                                                                            {node.has_children ? (
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={`btn btn-sm p-0 border-0 ${isActive ? 'text-white' : 'text-primary'}`}
+                                                                                                    style={{ width: '18px', fontSize: '0.75rem' }}
+                                                                                                    onClick={(e) => {
+                                                                                                        e.stopPropagation();
+                                                                                                        setExpandedSotkIds((prev) => ({ ...prev, [node.id]: !prev[node.id] }));
+                                                                                                    }}
+                                                                                                    title={isExpanded ? 'Tutup sub-unit' : 'Lihat sub-unit'}
+                                                                                                >
+                                                                                                    <i className={`fas fa-chevron-${isExpanded ? 'down' : 'right'}`}></i>
+                                                                                                </button>
+                                                                                            ) : (
+                                                                                                <span style={{ width: '18px', display: 'inline-block' }} className="text-center opacity-50">•</span>
+                                                                                            )}
+                                                                                            <span>{node.name}</span>
+                                                                                        </div>
+                                                                                        <span className={`badge ${isActive ? 'bg-light text-dark' : node.completed_idp_count > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
+                                                                                            Selesai IDP: {node.completed_idp_count} / {node.total_employees} Pegawai ({pct}%)
+                                                                                        </span>
                                                                                     </div>
-                                                                                    <span className={`badge ${isActive ? 'bg-light text-dark' : u.completed_idp_count > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
-                                                                                        Selesai IDP: {u.completed_idp_count} / {u.total_employees} Pegawai ({pct}%)
-                                                                                    </span>
+                                                                                    <div className="progress mt-1" style={{ height: '4px' }}>
+                                                                                        <div className="progress-bar bg-success" style={{ width: `${pct}%` }} />
+                                                                                    </div>
+                                                                                    <div className="d-flex flex-wrap gap-2 mt-1" style={{ fontSize: '0.71rem' }}>
+                                                                                        <span className={isActive ? 'opacity-75' : 'text-muted'}>
+                                                                                            Proses Review: <strong>{node.in_review_idp_count}</strong>
+                                                                                        </span>
+                                                                                        <span className={isActive ? 'opacity-75' : 'text-muted'}>
+                                                                                            Belum Mulai / Draf: <strong>{node.not_started_count}</strong>
+                                                                                        </span>
+                                                                                    </div>
                                                                                 </div>
-                                                                                <div className="progress mt-1" style={{ height: '5px' }}>
-                                                                                    <div
-                                                                                        className="progress-bar bg-success"
-                                                                                        style={{ width: `${pct}%` }}
-                                                                                    />
-                                                                                </div>
-                                                                                <div className="d-flex flex-wrap gap-2 mt-1" style={{ fontSize: '0.71rem' }}>
-                                                                                    <span className={isActive ? 'opacity-75' : 'text-muted'}>
-                                                                                        Proses Review: <strong>{u.in_review_idp_count}</strong>
-                                                                                    </span>
-                                                                                    <span className={isActive ? 'opacity-75' : 'text-muted'}>
-                                                                                        Belum Mulai / Draf: <strong>{u.not_started_count}</strong>
-                                                                                    </span>
-                                                                                </div>
-                                                                            </button>
-                                                                        );
-                                                                    })}
+                                                                            );
+                                                                        })
+                                                                    ) : (
+                                                                        filteredUnorInduk.map((u, idx) => {
+                                                                            const pct = u.total_employees > 0 ? Math.round((u.completed_idp_count / u.total_employees) * 100) : 0;
+                                                                            const isActive = rapUnorIndukFilter === u.unor_induk_nama;
+                                                                            return (
+                                                                                <button
+                                                                                    key={u.unor_induk_nama}
+                                                                                    type="button"
+                                                                                    className={`list-group-item list-group-item-action text-start py-2 px-3 ${isActive ? 'active' : ''}`}
+                                                                                    onClick={() => setRapUnorIndukFilter(isActive ? '' : u.unor_induk_nama)}
+                                                                                >
+                                                                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-1">
+                                                                                        <div className="fw-semibold">
+                                                                                            <span className={`me-1 ${isActive ? 'opacity-75' : 'text-muted'}`}>{idx + 1}.</span>
+                                                                                            {u.unor_induk_nama}
+                                                                                        </div>
+                                                                                        <span className={`badge ${isActive ? 'bg-light text-dark' : u.completed_idp_count > 0 ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-dark'}`}>
+                                                                                            Selesai IDP: {u.completed_idp_count} / {u.total_employees} Pegawai ({pct}%)
+                                                                                        </span>
+                                                                                    </div>
+                                                                                    <div className="progress mt-1" style={{ height: '5px' }}>
+                                                                                        <div
+                                                                                            className="progress-bar bg-success"
+                                                                                            style={{ width: `${pct}%` }}
+                                                                                        />
+                                                                                    </div>
+                                                                                    <div className="d-flex flex-wrap gap-2 mt-1" style={{ fontSize: '0.71rem' }}>
+                                                                                        <span className={isActive ? 'opacity-75' : 'text-muted'}>
+                                                                                            Proses Review: <strong>{u.in_review_idp_count}</strong>
+                                                                                        </span>
+                                                                                        <span className={isActive ? 'opacity-75' : 'text-muted'}>
+                                                                                            Belum Mulai / Draf: <strong>{u.not_started_count}</strong>
+                                                                                        </span>
+                                                                                    </div>
+                                                                                </button>
+                                                                            );
+                                                                        })
+                                                                    )}
                                                                 </div>
                                                             </div>
                                                         </div>

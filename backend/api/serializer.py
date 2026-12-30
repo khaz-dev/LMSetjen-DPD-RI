@@ -188,6 +188,7 @@ class UserSerializer(serializers.ModelSerializer):
     unit_organisasi_name = serializers.SerializerMethodField()
     unor_nama = serializers.SerializerMethodField()
     unor_induk_nama = serializers.SerializerMethodField()
+    position_hierarchy_summary = serializers.SerializerMethodField()
     asn_jenjang_jabatan = serializers.SerializerMethodField()
     pangkat_golongan = serializers.SerializerMethodField()
     phone = serializers.SerializerMethodField()
@@ -221,6 +222,7 @@ class UserSerializer(serializers.ModelSerializer):
             'unit_organisasi_name',
             'unor_nama',
             'unor_induk_nama',
+            'position_hierarchy_summary',
             'asn_jenjang_jabatan',
             'pangkat_golongan',
             'phone',
@@ -300,6 +302,13 @@ class UserSerializer(serializers.ModelSerializer):
             return getattr(profile, 'unor_induk_nama', None) if profile else None
         except Exception:
             return None
+
+    def get_position_hierarchy_summary(self, obj):
+        try:
+            from userauths.models import build_position_hierarchy_summary
+            return build_position_hierarchy_summary(user=obj)
+        except Exception:
+            return ''
 
     def _get_profile_attr(self, obj, attr):
         try:
@@ -410,6 +419,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     # Computed fields for frontend display
     organization_unit_name = serializers.SerializerMethodField()
     position_name = serializers.SerializerMethodField()
+    position_hierarchy_summary = serializers.SerializerMethodField()
     gamification = serializers.SerializerMethodField()
     
     class Meta:
@@ -502,6 +512,13 @@ class ProfileSerializer(serializers.ModelSerializer):
         
     def get_position_name(self, obj):
         return obj.position.name if obj.position else ""
+
+    def get_position_hierarchy_summary(self, obj):
+        try:
+            from userauths.models import build_position_hierarchy_summary
+            return build_position_hierarchy_summary(user=obj.user, profile=obj)
+        except Exception:
+            return ""
 
     def get_gamification(self, obj):
         try:

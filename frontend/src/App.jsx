@@ -747,6 +747,16 @@ function App() {
                                     </PrivateRoute>
                                 }
                             />
+                            <Route
+                                path="/admin/idp/"
+                                element={
+                                    <PrivateRoute>
+                                        <RoleRoute allowedRoles={["admin"]}>
+                                            <Navigate to="/admin/corpu-governance/?tab=idp-periods" replace />
+                                        </RoleRoute>
+                                    </PrivateRoute>
+                                }
+                            />
                             {/* ✨ PHASE 4: Unified content management page */}
                             <Route
                                 path="/admin/content-management/"

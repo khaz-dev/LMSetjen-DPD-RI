@@ -21,17 +21,86 @@ class OrganizationUnit(models.Model):
     """Organization unit from external system"""
     external_id = models.CharField(max_length=50, unique=True, help_text="External system unit ID")
     name = models.CharField(max_length=200, help_text="Organization unit name")
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='children',
+        help_text="Unit organisasi induk langsung (hierarki SOTK)",
+    )
     description = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    
+
     class Meta:
         ordering = ['name']
         verbose_name = "Organization Unit"
         verbose_name_plural = "Organization Units"
-    
+
+    def get_hierarchy_chain(self):
+        """Mengembalikan daftar nama unit berurutan dari unit ini hingga unit puncak."""
+        chain = []
+        seen = set()
+        cur = self
+        while cur and cur.id not in seen:
+            seen.add(cur.id)
+            if cur.name and cur.name.strip():
+                chain.append(cur.name.strip())
+            cur = cur.parent
+        return chain
+
     def __str__(self):
         return self.name
+
+
+def build_position_hierarchy_summary(user=None, profile=None):
+    """Menyusun ringkasan 1 baris: Jabatan > Unit Kerja > ... > Sekretariat Jenderal DPD RI."""
+    prof = profile or (getattr(user, 'profile', None) if user else None)
+    usr = user or (getattr(prof, 'user', None) if prof else None)
+    if not prof and not usr:
+        return ''
+
+    parts = []
+    seen_lower = set()
+
+    def _add(val):
+        clean = ' '.join((val or '').strip().split())
+        if clean and clean.lower() not in seen_lower:
+            seen_lower.add(clean.lower())
+            parts.append(clean)
+
+    jabatan = (
+        (prof.position.name if prof and prof.position else '')
+        or (getattr(prof, 'asn_jenjang_jabatan', '') if prof else '')
+    )
+    _add(jabatan)
+
+    org_unit = getattr(prof, 'organization_unit', None) if prof else None
+    if org_unit:
+        for unit_name in org_unit.get_hierarchy_chain():
+            _add(unit_name)
+    elif prof and getattr(prof, 'unor_nama', None):
+        _add(prof.unor_nama)
+
+    if prof and getattr(prof, 'unor_induk_nama', None):
+        induk = prof.unor_induk_nama.strip()
+        if induk.lower() not in seen_lower:
+            # Sisipkan sebelum Sekretariat Jenderal DPD RI jika instansi sudah ada di ujung
+            if parts and parts[-1].lower() == 'sekretariat jenderal dpd ri':
+                parts.insert(-1, induk)
+                seen_lower.add(induk.lower())
+            else:
+                _add(induk)
+
+    is_internal = bool(
+        (usr and (getattr(usr, 'is_internal', False) or getattr(usr, 'user_type', '') == 'INTERNAL'))
+        or org_unit
+    )
+    if is_internal and 'sekretariat jenderal dpd ri' not in seen_lower:
+        _add('Sekretariat Jenderal DPD RI')
+
+    return ' > '.join(parts)
 
 class Position(models.Model):
     """Position/job from external system"""

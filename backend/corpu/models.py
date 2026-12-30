@@ -40,6 +40,14 @@ class CorpuRoleAssignment(models.Model):
         default='',
         help_text="Rumpun kepakaran (untuk Kelompok Keahlian)",
     )
+    rumpun = models.ForeignKey(
+        'JobRumpun',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='role_assignments',
+        help_text="Relasi terstruktur ke Master Rumpun Jabatan",
+    )
     is_chief = models.BooleanField(
         default=False,
         help_text="Menandai Koordinator Kelompok Keahlian (Chief of Group Skills)",
@@ -108,6 +116,29 @@ class CompetencyDictionary(models.Model):
         default='',
         help_text="Nama jabatan/jenjang sasaran (teks bebas untuk kemudahan impor Excel/CSV)",
     )
+    target_rumpuns = models.ManyToManyField(
+        'JobRumpun',
+        blank=True,
+        related_name='competencies',
+        help_text="Relasi terstruktur ke Master Rumpun Jabatan sasaran",
+    )
+    target_job_standards = models.ManyToManyField(
+        'JobCompetencyStandard',
+        blank=True,
+        related_name='competencies',
+        help_text="Relasi terstruktur ke Master SKJ Jabatan sasaran",
+    )
+    TARGET_SCOPE_CHOICES = (
+        ('ALL_ASN', 'Seluruh ASN (Semua Rumpun)'),
+        ('MANAJERIAL_LEADERS', 'Pejabat Struktural & Talent Pool (RMP-07)'),
+        ('BY_RUMPUN_JABATAN', 'Sesuai Rumpun / Jabatan SKJ Tertaut'),
+    )
+    target_scope = models.CharField(
+        max_length=25,
+        choices=TARGET_SCOPE_CHOICES,
+        default='BY_RUMPUN_JABATAN',
+        db_index=True,
+    )
     organization_unit = models.ForeignKey(
         'userauths.OrganizationUnit',
         on_delete=models.SET_NULL,
@@ -143,6 +174,29 @@ class CompetencyDictionary(models.Model):
         return f"[{self.code}] {self.name} ({self.get_category_display()})"
 
 
+class JobRumpun(models.Model):
+    """
+    Master Rumpun Kepakaran Jabatan ASN Setjen DPD RI (7 Rumpun SKJ & Kustom).
+    Menjadi sumber tunggal untuk pengelompokan JobCompetencyStandard (job_group)
+    dan penugasan Kelompok Keahlian (CorpuRoleAssignment.expertise_field).
+    """
+    code = models.CharField(max_length=30, unique=True, db_index=True)
+    name = models.CharField(max_length=150, unique=True, db_index=True)
+    description = models.TextField(blank=True, default='')
+    display_order = models.PositiveSmallIntegerField(default=1)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['display_order', 'code', 'name']
+        verbose_name = 'Master Rumpun Jabatan'
+        verbose_name_plural = 'Master Rumpun Jabatan'
+
+    def __str__(self):
+        return f"[{self.code}] {self.name}"
+
+
 class JobCompetencyStandard(models.Model):
     """
     Standar Kompetensi Jabatan (SKJ) Resmi per Nama Jabatan (Persesjen DPD RI No. 5 Tahun 2023).
@@ -152,6 +206,14 @@ class JobCompetencyStandard(models.Model):
     job_title = models.CharField(max_length=255, unique=True, db_index=True)
     normalized_title = models.CharField(max_length=255, db_index=True, blank=True, default='')
     job_group = models.CharField(max_length=150, blank=True, default='', db_index=True)
+    rumpun = models.ForeignKey(
+        'JobRumpun',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='job_standards',
+        help_text="Relasi terstruktur ke Master Rumpun Jabatan",
+    )
     job_code = models.CharField(max_length=50, blank=True, default='')
     summary = models.TextField(blank=True, default='')
     competency_levels = models.JSONField(
@@ -163,6 +225,12 @@ class JobCompetencyStandard(models.Model):
         default=dict,
         blank=True,
         help_text="Persyaratan pelatihan {manajerial, teknis, fungsional}",
+    )
+    recommended_courses = models.ManyToManyField(
+        'api.Course',
+        blank=True,
+        related_name='skj_job_standards',
+        help_text="Relasi terstruktur ke Kursus LMS untuk pelatihan jabatan",
     )
     source_regulation = models.CharField(
         max_length=200,

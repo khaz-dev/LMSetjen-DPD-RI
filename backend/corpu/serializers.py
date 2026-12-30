@@ -1,10 +1,12 @@
 from rest_framework import serializers
+from django.db.models import Q
 from django.contrib.auth import get_user_model
 from userauths.models import OrganizationUnit, Position
 from api.models import Course, ForumTopic
 from .models import (
     CorpuRoleAssignment,
     CompetencyDictionary,
+    JobRumpun,
     JobCompetencyStandard,
     UnitIKU,
     HCDPPeriod,
@@ -66,6 +68,7 @@ class CorpuRoleAssignmentSerializer(serializers.ModelSerializer):
     organization_unit_name = serializers.CharField(source='organization_unit.name', read_only=True, default='')
     role_type_display = serializers.CharField(source='get_role_type_display', read_only=True)
     assigned_by_name = serializers.CharField(source='assigned_by.full_name', read_only=True, default='')
+    rumpun_code = serializers.CharField(source='rumpun.code', read_only=True, default='')
 
     class Meta:
         model = CorpuRoleAssignment
@@ -78,6 +81,8 @@ class CorpuRoleAssignmentSerializer(serializers.ModelSerializer):
             'organization_unit',
             'organization_unit_name',
             'expertise_field',
+            'rumpun',
+            'rumpun_code',
             'is_chief',
             'is_active',
             'sk_number',
@@ -90,10 +95,50 @@ class CorpuRoleAssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ('assigned_by', 'created_at', 'updated_at')
 
 
+class JobRumpunSerializer(serializers.ModelSerializer):
+    jobs_count = serializers.SerializerMethodField()
+    kk_count = serializers.SerializerMethodField()
+    competencies_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JobRumpun
+        fields = (
+            'id',
+            'code',
+            'name',
+            'description',
+            'display_order',
+            'is_active',
+            'jobs_count',
+            'kk_count',
+            'competencies_count',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('created_at', 'updated_at')
+
+    def get_jobs_count(self, obj):
+        return JobCompetencyStandard.objects.filter(
+            Q(rumpun=obj) | Q(rumpun__isnull=True, job_group__iexact=obj.name)
+        ).count()
+
+    def get_kk_count(self, obj):
+        return CorpuRoleAssignment.objects.filter(role_type='KELOMPOK_KEAHLIAN').filter(
+            Q(rumpun=obj) | Q(rumpun__isnull=True, expertise_field__iexact=obj.name)
+        ).count()
+
+    def get_competencies_count(self, obj):
+        return CompetencyDictionary.objects.filter(target_rumpuns=obj).count()
+
+
 class CompetencyDictionarySerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source='get_category_display', read_only=True)
     organization_unit_name = serializers.CharField(source='organization_unit.name', read_only=True, default='')
     target_position_display = serializers.SerializerMethodField()
+    target_scope_display = serializers.CharField(source='get_target_scope_display', read_only=True)
+    target_rumpun_names = serializers.SerializerMethodField()
+    target_rumpun_codes = serializers.SerializerMethodField()
+    target_job_standard_titles = serializers.SerializerMethodField()
 
     class Meta:
         model = CompetencyDictionary
@@ -107,6 +152,13 @@ class CompetencyDictionarySerializer(serializers.ModelSerializer):
             'target_position',
             'target_position_name',
             'target_position_display',
+            'target_scope',
+            'target_scope_display',
+            'target_rumpuns',
+            'target_rumpun_names',
+            'target_rumpun_codes',
+            'target_job_standards',
+            'target_job_standard_titles',
             'organization_unit',
             'organization_unit_name',
             'min_level',
@@ -118,11 +170,27 @@ class CompetencyDictionarySerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = ('created_at', 'updated_at')
+        extra_kwargs = {
+            'target_rumpuns': {'required': False},
+            'target_job_standards': {'required': False},
+        }
 
     def get_target_position_display(self, obj):
         if obj.target_position:
             return obj.target_position.name
-        return obj.target_position_name or ''
+        if obj.target_position_name:
+            return obj.target_position_name
+        names = [r.name for r in obj.target_rumpuns.all()] + [j.job_title for j in obj.target_job_standards.all()]
+        return '; '.join(names)
+
+    def get_target_rumpun_names(self, obj):
+        return [r.name for r in obj.target_rumpuns.all()]
+
+    def get_target_rumpun_codes(self, obj):
+        return [r.code for r in obj.target_rumpuns.all()]
+
+    def get_target_job_standard_titles(self, obj):
+        return [j.job_title for j in obj.target_job_standards.all()]
 
 
 class UnitIKUSerializer(serializers.ModelSerializer):
@@ -156,6 +224,32 @@ class UnitIKUSerializer(serializers.ModelSerializer):
         if obj.organization_unit:
             return obj.organization_unit.name
         return obj.unit_name_text or 'Instansi (Setjen DPD RI)'
+
+    def validate(self, attrs):
+        level = attrs.get('level', getattr(self.instance, 'level', 'KEGIATAN'))
+        org_unit = attrs.get('organization_unit', getattr(self.instance, 'organization_unit', None))
+        parent_iku = attrs.get('parent_iku', getattr(self.instance, 'parent_iku', None))
+
+        if self.instance and parent_iku and parent_iku.id == self.instance.id:
+            raise serializers.ValidationError({'parent_iku': 'IKU tidak boleh menjadi induk bagi dirinya sendiri.'})
+
+        if not org_unit:
+            raise serializers.ValidationError({'organization_unit': 'Unit Organisasi wajib diisi.'})
+
+        if level == 'STRATEGIS':
+            attrs['parent_iku'] = None
+        elif level == 'PROGRAM':
+            if not parent_iku:
+                raise serializers.ValidationError({'parent_iku': 'Induk / Cascading IKU (Sasaran Strategis) wajib dipilih untuk Sasaran Program.'})
+            if parent_iku.level != 'STRATEGIS':
+                raise serializers.ValidationError({'parent_iku': 'Induk Sasaran Program harus bertingkat Sasaran Strategis Instansi (STRATEGIS).'})
+        elif level == 'KEGIATAN':
+            if not parent_iku:
+                raise serializers.ValidationError({'parent_iku': 'Induk / Cascading IKU (Sasaran Program) wajib dipilih untuk Sasaran Kegiatan / IKU Unit Kerja.'})
+            if parent_iku.level != 'PROGRAM':
+                raise serializers.ValidationError({'parent_iku': 'Induk Sasaran Kegiatan / IKU Unit Kerja harus bertingkat Sasaran Program (PROGRAM).'})
+
+        return attrs
 
 
 class CourseSimpleSerializer(serializers.ModelSerializer):
@@ -340,6 +434,7 @@ class HCDPPeriodSerializer(serializers.ModelSerializer):
 
 class IDPPeriodSerializer(serializers.ModelSerializer):
     hcdp_period_title = serializers.CharField(source='hcdp_period.title', read_only=True, default='')
+    hcdp_executive_summary = serializers.CharField(source='hcdp_period.executive_summary', read_only=True, default='')
 
     class Meta:
         model = IDPPeriod
@@ -349,6 +444,7 @@ class IDPPeriodSerializer(serializers.ModelSerializer):
             'title',
             'hcdp_period',
             'hcdp_period_title',
+            'hcdp_executive_summary',
             'priority_direction',
             'submission_start',
             'submission_end',
@@ -616,6 +712,11 @@ class ReentryDisseminationPlanSerializer(serializers.ModelSerializer):
 
 
 class JobCompetencyStandardSerializer(serializers.ModelSerializer):
+    rumpun_code = serializers.CharField(source='rumpun.code', read_only=True, default='')
+    linked_competencies_count = serializers.SerializerMethodField()
+    linked_competency_codes = serializers.SerializerMethodField()
+    recommended_course_details = CourseSimpleSerializer(source='recommended_courses', many=True, read_only=True)
+
     class Meta:
         model = JobCompetencyStandard
         fields = (
@@ -623,13 +724,25 @@ class JobCompetencyStandardSerializer(serializers.ModelSerializer):
             'job_title',
             'normalized_title',
             'job_group',
+            'rumpun',
+            'rumpun_code',
             'job_code',
             'summary',
             'competency_levels',
             'required_trainings',
+            'recommended_courses',
+            'recommended_course_details',
+            'linked_competencies_count',
+            'linked_competency_codes',
             'source_regulation',
             'is_active',
             'created_at',
             'updated_at',
         )
         read_only_fields = ('normalized_title', 'created_at', 'updated_at')
+
+    def get_linked_competencies_count(self, obj):
+        return obj.competencies.count()
+
+    def get_linked_competency_codes(self, obj):
+        return [c.code for c in obj.competencies.all()]

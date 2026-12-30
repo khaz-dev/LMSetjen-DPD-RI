@@ -6,10 +6,12 @@ from django.db import transaction
 from api.models import Course, ForumTopic
 from corpu.models import (
     CompetencyDictionary,
+    CorpuMandatoryCurriculum,
     HCDPCompetencyNeed,
     HCDPLearningProgram,
     HCDPPeriod,
     IDPPeriod,
+    JobRumpun,
     StrategicMandate,
     UnitIKU,
 )
@@ -43,7 +45,11 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if options.get("skip_if_seeded") and IDPPeriod.objects.filter(year=2027, is_active=True).exists():
+        if (
+            options.get("skip_if_seeded")
+            and IDPPeriod.objects.filter(year=2027, is_active=True).exists()
+            and CompetencyDictionary.objects.filter(code="GEN-AKR-01").exists()
+        ):
             self.stdout.write(
                 self.style.SUCCESS("Data resmi HCDP 2025-2029 & Siklus IDP 2027 sudah tersedia di database; dilewati (--skip-if-seeded).")
             )
@@ -56,7 +62,7 @@ class Command(BaseCommand):
                 "TEK-LEG-01",
                 "Analisis Legislasi dan Kebijakan Berbasis Evidence",
                 "TEKNIS",
-                "JF Analis Legislatif, Analis Pemantauan Peraturan Perundang-undangan Legislatif, Analis Kebijakan",
+                "Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)",
                 3,
                 5,
                 True,
@@ -66,7 +72,7 @@ class Command(BaseCommand):
                 "TEK-LEG-02",
                 "Legislative Drafting (Teknik Perancangan Peraturan Perundang-undangan)",
                 "TEKNIS",
-                "JF Perancang Peraturan Perundang-undangan, JF Analis Legislatif, ASN Pendukung Legislasi",
+                "Rumpun 3 — Perancangan & Layanan Hukum (T.03); Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)",
                 3,
                 5,
                 True,
@@ -76,7 +82,7 @@ class Command(BaseCommand):
                 "TEK-ASP-01",
                 "Pengelolaan Aspirasi Masyarakat dan Daerah (ASMASDA)",
                 "TEKNIS",
-                "ASN Kantor Daerah, JF Analis Kebijakan, ASN Bidang Persidangan dan Aspirasi",
+                "Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)",
                 2,
                 5,
                 True,
@@ -86,7 +92,7 @@ class Command(BaseCommand):
                 "TEK-KOM-01",
                 "Komunikasi Kelembagaan dan Media Handling",
                 "TEKNIS",
-                "ASN Humas dan Protokol, ASN Sekretariat AKD, PPID",
+                "Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04)",
                 2,
                 4,
                 False,
@@ -96,7 +102,7 @@ class Command(BaseCommand):
                 "MAN-STR-01",
                 "Strategic Thinking & Evidence-Based Problem Solving",
                 "MANAJERIAL",
-                "Pejabat Administrator, JF Ahli Muda/Madya, Talent Pool",
+                "Pejabat Pengawas, Pejabat Administrator, JPT Pratama, Talent Pool",
                 3,
                 5,
                 True,
@@ -111,13 +117,13 @@ class Command(BaseCommand):
                 2,
                 4,
                 False,
-                "Pemahaman dan penggunaan teknologi digital serta keamanan informasi pemerintahan secara efektif, aman, dan produktif.",
+                "Pemahaman dan penggunaan teknologi digital serta keamanan informasi pemerintahan secara efektif, aman, dan produktif (Target SE LAN 9/2025: 50% ASN).",
             ),
             (
                 "TEK-DAT-01",
                 "Data Analytics, Visualisasi Data, dan AI Dasar",
                 "TEKNIS",
-                "Pranata Komputer, JF Analis Legislatif, Perencana, Analis Kebijakan, Pejabat Struktural",
+                "Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04); Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)",
                 3,
                 5,
                 True,
@@ -127,7 +133,7 @@ class Command(BaseCommand):
                 "GEN-SIS-01",
                 "Pemanfaatan Sistem Informasi Internal dan e-Office",
                 "GENERIC",
-                "Seluruh ASN Pengguna Sistem Informasi Setjen DPD RI",
+                "Seluruh ASN Setjen DPD RI",
                 2,
                 4,
                 False,
@@ -137,7 +143,7 @@ class Command(BaseCommand):
                 "TEK-DAT-02",
                 "Manajemen Data, Data Governance, dan Knowledge Management",
                 "TEKNIS",
-                "Pranata Komputer, Pejabat Struktural, JF Terkait Data dan Perencanaan",
+                "Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04); Rumpun 6 — Perencanaan, Anggaran, PBJ, & Pengawasan (T.06)",
                 2,
                 5,
                 False,
@@ -147,17 +153,17 @@ class Command(BaseCommand):
                 "GEN-DIG-02",
                 "Digital Mindset dan Transformasi Pemerintahan Digital",
                 "GENERIC",
-                "Seluruh ASN Setjen DPD RI (Prioritas Pejabat dan Talent Pool)",
+                "Seluruh ASN Setjen DPD RI",
                 2,
                 4,
                 False,
-                "Pola pikir adaptif, inovatif, dan terbuka terhadap pemanfaatan teknologi dalam tata kelola pemerintahan digital.",
+                "Pola pikir adaptif, inovatif, dan terbuka terhadap pemanfaatan teknologi dalam tata kelola pemerintahan digital (Prioritas Pejabat & Talent Pool).",
             ),
             (
                 "TEK-EPR-01",
                 "Pemanfaatan Sistem Digital Persidangan (e-Parliament)",
                 "TEKNIS",
-                "Pranata Komputer, ASN di Lingkungan Persidangan dan Dukungan AKD",
+                "Rumpun 2 — Persidangan & Risalah Legislatif (T.02); Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04)",
                 2,
                 5,
                 True,
@@ -168,7 +174,7 @@ class Command(BaseCommand):
                 "MAN-KEP-01",
                 "Kepemimpinan Adaptif, Kolaboratif, dan Manajemen Talenta",
                 "MANAJERIAL",
-                "Pejabat Pengawas, Pejabat Administrator, JPT Pratama, Talent Pool, Biro OKK",
+                "Pejabat Pengawas, Pejabat Administrator, JPT Pratama, Talent Pool",
                 3,
                 5,
                 True,
@@ -185,22 +191,96 @@ class Command(BaseCommand):
                 False,
                 "Penguatan integritas, etika publik, BerAKHLAK, collaborative working, dan budaya organisasi pembelajar.",
             ),
+            # Program 5: Arah Pembelajaran ASN Nasional (SE Kepala LAN No. 9/K.1/HKM.02.2/2025)
+            (
+                "GEN-INO-01",
+                "Adaptasi dan Inovasi",
+                "GENERIC",
+                "Seluruh ASN Setjen DPD RI",
+                2,
+                5,
+                False,
+                "Kemampuan beradaptasi terhadap perubahan lingkungan strategis, berpikir kreatif, serta merancang dan menerapkan inovasi layanan atau proses kerja (Design Thinking & Continuous Improvement) sesuai SE Kepala LAN No. 9/2025 (Target Nasional: 6% ASN).",
+            ),
+            (
+                "GEN-ENV-01",
+                "Praktik Ramah Lingkungan (Green Practices)",
+                "GENERIC",
+                "Seluruh ASN Setjen DPD RI",
+                1,
+                4,
+                False,
+                "Kesadaran dan penerapan praktik kerja ramah lingkungan di lingkungan instansi pemerintah (efisiensi energi dan air, paperless office, pengelolaan limbah, serta tata kelola kantor berkelanjutan) sesuai SE Kepala LAN No. 9/2025 (Target Nasional: 6% ASN).",
+            ),
+            (
+                "GEN-LAY-01",
+                "Layanan Unggul (Pelayanan Prima)",
+                "GENERIC",
+                "Seluruh ASN Setjen DPD RI",
+                2,
+                5,
+                True,
+                "Kemampuan memberikan pelayanan publik dan layanan internal/kelembagaan yang cepat, responsif, solutif, berorientasi kepuasan pemangku kepentingan, serta melampaui standar layanan prima sesuai SE Kepala LAN No. 9/2025 (Target Nasional: 50% ASN).",
+            ),
+            (
+                "GEN-AKR-01",
+                "Anti Korupsi dan Penguatan Integritas",
+                "GENERIC",
+                "Seluruh ASN Setjen DPD RI",
+                2,
+                5,
+                True,
+                "Pemahaman dan komitmen aktif dalam pencegahan tindak pidana korupsi, pengendalian gratifikasi, pengelolaan benturan kepentingan, serta penegakan budaya integritas dan Zona Integritas sesuai SE Kepala LAN No. 9/2025 (Target Nasional: 50% ASN).",
+            ),
         ]
+
+        generic_indicators_map = {
+            "GEN-INO-01": (
+                "Level 1: Memahami pentingnya adaptasi dan inovasi dalam pelaksanaan tugas.\n"
+                "Level 2: Mampu menerapkan perbaikan proses kerja sederhana (continuous improvement).\n"
+                "Level 3: Mampu merancang solusi inovatif berbasis Design Thinking di unit kerja.\n"
+                "Level 4: Mampu memimpin inisiatif inovasi lintas unit dan mengelola perubahan.\n"
+                "Level 5: Merumuskan kebijakan dan ekosistem inovasi kelembagaan Setjen DPD RI."
+            ),
+            "GEN-ENV-01": (
+                "Level 1: Memahami prinsip efisiensi energi, pengurangan kertas, dan kantor ramah lingkungan.\n"
+                "Level 2: Menerapkan praktik kerja hijau (paperless, hemat energi, pilah sampah) sehari-hari.\n"
+                "Level 3: Menginisiasi program kerja ramah lingkungan di lingkup unit kerja.\n"
+                "Level 4: Mengoordinasikan kebijakan tata kelola perkantoran berkelanjutan tingkat instansi."
+            ),
+            "GEN-LAY-01": (
+                "Level 1: Memahami standar pelayanan prima dan etika pelayanan ASN.\n"
+                "Level 2: Memberikan layanan cepat, ramah, dan sesuai SLA kepada pemangku kepentingan.\n"
+                "Level 3: Menyelesaikan keluhan layanan secara proaktif dan melakukan perbaikan mutu layanan.\n"
+                "Level 4: Merancang standar dan inovasi layanan unggul lintas unit.\n"
+                "Level 5: Menetapkan kebijakan transformasi layanan prima berstandar nasional."
+            ),
+            "GEN-AKR-01": (
+                "Level 1: Memahami delik korupsi, gratifikasi, dan kode etik ASN.\n"
+                "Level 2: Menolak gratifikasi serta melaporkan potensi benturan kepentingan secara konsisten.\n"
+                "Level 3: Menerapkan prinsip pengendalian risiko kecurangan (SPIP/ZI) dalam proses kerja.\n"
+                "Level 4: Mendorong budaya anti korupsi dan mengawal kepatuhan integritas di unit kerja.\n"
+                "Level 5: Merumuskan strategi pencegahan korupsi dan penguatan Zona Integritas instansi."
+            ),
+        }
 
         comp_map = {}
         for code, name, cat, pos, min_l, max_l, is_col, desc in competencies_data:
+            defaults_payload = {
+                "name": name,
+                "category": cat,
+                "target_position_name": pos,
+                "min_level": min_l,
+                "max_level": max_l,
+                "is_critical_col": is_col,
+                "description": desc,
+                "is_active": True,
+            }
+            if code in generic_indicators_map:
+                defaults_payload["indicators"] = generic_indicators_map[code]
             comp, _ = CompetencyDictionary.objects.update_or_create(
                 code=code,
-                defaults={
-                    "name": name,
-                    "category": cat,
-                    "target_position_name": pos,
-                    "min_level": min_l,
-                    "max_level": max_l,
-                    "is_critical_col": is_col,
-                    "description": desc,
-                    "is_active": True,
-                },
+                defaults=defaults_payload,
             )
             comp_map[code] = comp
 
@@ -253,7 +333,7 @@ class Command(BaseCommand):
                     defaults={
                         "level": "STRATEGIS",
                         "organization_unit": unit_obj,
-                        "unit_name_text": "Sekretariat Jenderal DPD RI",
+                        "unit_name_text": unit_obj.name if unit_obj else "Sekretariat Jenderal DPD RI",
                         "title": title,
                         "indicator_name": ind,
                         "target_value": tgt,
@@ -383,6 +463,16 @@ class Command(BaseCommand):
         if options.get("reset_hcdp"):
             hcdp.mandates.all().delete()
 
+        deputi_persidangan = (
+            OrganizationUnit.objects.filter(name__iexact="Deputi Bidang Persidangan").first()
+            or unit_hukum
+        )
+        deputi_administrasi = (
+            OrganizationUnit.objects.filter(name__iexact="Deputi Bidang Administrasi").first()
+            or unit_sdm
+            or unit_ti
+        )
+
         # Jika mandat belum ada, isi lengkap dari Lampiran I, II, dan III Persesjen HCDP
         if not hcdp.mandates.exists():
             mandates_spec = [
@@ -390,7 +480,7 @@ class Command(BaseCommand):
                     "iku": ss_2027_map["SS-01"],
                     "title": "Meningkatnya kualitas legislasi RUU",
                     "scope": "INSTANSI",
-                    "unit": unit_hukum,
+                    "unit": deputi_persidangan,
                     "is_coe": True,
                     "learning_problem": (
                         "• Ketidakselarasan antara aspirasi masyarakat dan daerah dengan arah kebijakan nasional/RPJMN.\n"
@@ -430,7 +520,7 @@ class Command(BaseCommand):
                             "comp": comp_map["TEK-ASP-01"],
                             "name": "Pengelolaan aspirasi daerah",
                             "type": "TEKNIS",
-                            "target": "ASN Kantor Daerah, ASN Bidang Persidangan dan Aspirasi, Analis Kebijakan",
+                            "target": "ASN Kantor Daerah, ASN Bidang Persidangan dan Aspirasi, Analis Kebijakan, Analis Legislasi",
                             "aspect": "KETERAMPILAN_PERILAKU",
                             "method": "FORMAL",
                             "programs": [
@@ -443,7 +533,7 @@ class Command(BaseCommand):
                             "comp": comp_map["TEK-KOM-01"],
                             "name": "Komunikasi kelembagaan",
                             "type": "TEKNIS",
-                            "target": "ASN Humas dan Protokol, ASN Sekretariat AKD, PPID",
+                            "target": "ASN Humas dan Protokol, PPID, ASN Kantor Daerah",
                             "aspect": "KETERAMPILAN_PERILAKU",
                             "method": "FORMAL",
                             "programs": [
@@ -471,7 +561,7 @@ class Command(BaseCommand):
                     "iku": ss_2027_map["SS-02"],
                     "title": "Meningkatnya kualitas pengawasan atas pelaksanaan UU dan peraturan perundang-undangan lainnya",
                     "scope": "INSTANSI",
-                    "unit": unit_risalah,
+                    "unit": deputi_persidangan,
                     "is_coe": True,
                     "learning_problem": (
                         "• Belum optimalnya integrasi data hasil pengawasan dari daerah.\n"
@@ -512,7 +602,7 @@ class Command(BaseCommand):
                     "iku": ss_2027_map["SS-03"],
                     "title": "Terwujudnya tata kelola Dewan Perwakilan Daerah Republik Indonesia yang efektif",
                     "scope": "KEDUANYA",
-                    "unit": unit_sdm or unit_ti,
+                    "unit": deputi_administrasi,
                     "is_coe": False,
                     "learning_problem": (
                         "• Belum optimalnya budaya kerja berbasis kinerja dan kolaborasi (masih adanya silo mentality).\n"
@@ -588,7 +678,7 @@ class Command(BaseCommand):
                         },
                         {
                             "comp": comp_map["SOS-BUD-01"],
-                            "name": "Budaya Belajar dan Kolaborasi",
+                            "name": "Integritas dan Kolaborasi",
                             "type": "SOSIO_KULTURAL",
                             "target": "Seluruh ASN Setjen DPD RI",
                             "aspect": "KETERAMPILAN_PERILAKU",
@@ -636,6 +726,139 @@ class Command(BaseCommand):
                             is_approved_ppk=True,
                         )
 
+        # Pastikan Cakupan & Unit Mandat Form 1 selaras dengan Deputi Bidang Persidangan / Administrasi
+        mandate_unit_map = {
+            "SS-01": deputi_persidangan,
+            "SS-02": deputi_persidangan,
+            "SS-03": deputi_administrasi,
+        }
+        for mandate in hcdp.mandates.select_related("iku"):
+            iku_code = mandate.iku.code if mandate.iku else ""
+            target_unit = mandate_unit_map.get(iku_code)
+            if target_unit and mandate.responsible_unit_id != target_unit.id:
+                mandate.responsible_unit = target_unit
+                mandate.save(update_fields=["responsible_unit", "updated_at"])
+
+        # Sinkronkan penyesuaian sasaran/nama Kebutuhan Form 2-3 sesuai data resmi lms.dpd.go.id
+        need_sync_map = {
+            "TEK-ASP-01": {"target_participants": "ASN Kantor Daerah, ASN Bidang Persidangan dan Aspirasi, Analis Kebijakan, Analis Legislasi"},
+            "TEK-KOM-01": {"target_participants": "ASN Humas dan Protokol, PPID, ASN Kantor Daerah"},
+            "SOS-BUD-01": {"competency_name": "Integritas dan Kolaborasi"},
+        }
+        for code_key, updates in need_sync_map.items():
+            HCDPCompetencyNeed.objects.filter(
+                mandate__hcdp_period=hcdp,
+                competency__code=code_key,
+            ).update(**updates)
+
+        # 3b. Pastikan 4 Kebutuhan Kompetensi Generik Nasional (SE Kepala LAN No. 9/2025)
+        #     terdaftar idempoten di bawah Mandat SS-03 pada HCDP 2025-2029.
+        mandate_ss03 = hcdp.mandates.filter(iku__code="SS-03").first() or hcdp.mandates.order_by("-id").first()
+        if mandate_ss03:
+            se_lan_needs_spec = [
+                {
+                    "comp": comp_map["GEN-INO-01"],
+                    "name": "Adaptasi dan Inovasi (SE LAN 9/2025 — Target 6% ASN)",
+                    "type": "GENERIC",
+                    "target": "Seluruh ASN Setjen DPD RI (Minimal 6% ASN)",
+                    "aspect": "KETERAMPILAN_PERILAKU",
+                    "method": "FORMAL",
+                    "programs": [
+                        ("Meningkatkan kemampuan adaptasi dan inovasi proses kerja/layanan melalui Design Thinking", "Seluruh ASN Setjen DPD RI", "FORMAL", "WORKSHOP_LOKAKARYA", "LAN RI, Internal Expert Setjen DPD RI", {"2025": 40, "2026": 50, "2027": 60, "2028": 60, "2029": 60}, 35000000),
+                        ("Proyek inovasi layanan unit kerja (Action Learning)", "Tim Inovasi Unit Kerja", "EXPERIENTIAL", "SQUAD_TEAM", "Seluruh Unit Kerja", {"2025": 25, "2026": 30, "2027": 35, "2028": 40, "2029": 40}, 0),
+                    ],
+                },
+                {
+                    "comp": comp_map["GEN-ENV-01"],
+                    "name": "Praktik Ramah Lingkungan / Green Practices (SE LAN 9/2025 — Target 6% ASN)",
+                    "type": "GENERIC",
+                    "target": "Seluruh ASN Setjen DPD RI (Minimal 6% ASN)",
+                    "aspect": "KETERAMPILAN_PERILAKU",
+                    "method": "FORMAL",
+                    "programs": [
+                        ("Meningkatkan pemahaman dan penerapan kantor ramah lingkungan (paperless, efisiensi energi, green office)", "Seluruh ASN Setjen DPD RI", "FORMAL", "E_LEARNING", "LAN RI, Kementerian Lingkungan Hidup, Biro Umum", {"2025": 40, "2026": 50, "2027": 60, "2028": 60, "2029": 60}, 20000000),
+                        ("Implementasi gerakan kantor hijau dan efisiensi sumber daya di unit kerja", "Seluruh Unit Kerja", "EXPERIENTIAL", "BIMBINGAN_TEMPAT_KERJA", "Biro Umum & Unit Kerja", {"2025": 30, "2026": 40, "2027": 50, "2028": 50, "2029": 50}, 0),
+                    ],
+                },
+                {
+                    "comp": comp_map["GEN-LAY-01"],
+                    "name": "Layanan Unggul / Pelayanan Prima (SE LAN 9/2025 — Target 50% ASN)",
+                    "type": "GENERIC",
+                    "target": "Seluruh ASN Setjen DPD RI (Minimal 50% ASN)",
+                    "aspect": "KETERAMPILAN_PERILAKU",
+                    "method": "FORMAL",
+                    "programs": [
+                        ("Meningkatkan standar pelayanan prima bagi pemangku kepentingan internal, Anggota DPD RI, dan publik", "Seluruh ASN Setjen DPD RI", "FORMAL", "E_LEARNING", "LAN RI, KemenPANRB, LMS Setjen DPD RI", {"2025": 250, "2026": 300, "2027": 350, "2028": 350, "2029": 350}, 50000000),
+                        ("Coaching standar layanan prima dan penanganan keluhan berbasis SLA", "ASN Layanan & Sekretariat AKD", "SOCIAL", "COACHING", "Biro Humas, Biro OKK, Internal Expert", {"2025": 50, "2026": 60, "2027": 75, "2028": 75, "2029": 75}, 10000000),
+                    ],
+                },
+                {
+                    "comp": comp_map["GEN-AKR-01"],
+                    "name": "Anti Korupsi dan Penguatan Integritas (SE LAN 9/2025 — Target 50% ASN)",
+                    "type": "GENERIC",
+                    "target": "Seluruh ASN Setjen DPD RI (Minimal 50% ASN)",
+                    "aspect": "PENGETAHUAN",
+                    "method": "FORMAL",
+                    "programs": [
+                        ("Meningkatkan pemahaman pencegahan korupsi, pengendalian gratifikasi, dan budaya Zona Integritas", "Seluruh ASN Setjen DPD RI", "FORMAL", "E_LEARNING", "KPK (ACLC), LAN RI, Inspektorat Setjen DPD RI", {"2025": 250, "2026": 300, "2027": 350, "2028": 350, "2029": 350}, 45000000),
+                        ("Sosialisasi dan pendampingan pengendalian gratifikasi serta manajemen risiko kecurangan", "Seluruh Unit Kerja", "SOCIAL", "KOMUNITAS_KEPAKARAN", "Inspektorat Setjen DPD RI", {"2025": 60, "2026": 75, "2027": 80, "2028": 80, "2029": 80}, 10000000),
+                    ],
+                },
+            ]
+            for n_spec in se_lan_needs_spec:
+                if not HCDPCompetencyNeed.objects.filter(
+                    mandate__hcdp_period=hcdp,
+                    competency=n_spec["comp"],
+                ).exists():
+                    need = HCDPCompetencyNeed.objects.create(
+                        mandate=mandate_ss03,
+                        competency=n_spec["comp"],
+                        competency_name=n_spec["name"],
+                        competency_type=n_spec["type"],
+                        target_participants=n_spec["target"],
+                        development_aspect=n_spec["aspect"],
+                        recommended_method=n_spec["method"],
+                    )
+                    for obj, tgt_p, method, pathway, provider, yr_targets, budget in n_spec["programs"]:
+                        HCDPLearningProgram.objects.create(
+                            competency_need=need,
+                            learning_objective=obj,
+                            target_participants=tgt_p,
+                            method=method,
+                            pathway=pathway,
+                            content_provider=provider,
+                            execution_level="STRATEGIS",
+                            yearly_targets=yr_targets,
+                            estimated_budget=Decimal(str(budget)),
+                            is_verified_clo=True,
+                            is_approved_ppk=True,
+                        )
+
+        # Pastikan Cakupan & Unit Mandat Form 1 selaras dengan Deputi Bidang Persidangan / Administrasi
+        mandate_unit_map = {
+            "SS-01": deputi_persidangan,
+            "SS-02": deputi_persidangan,
+            "SS-03": deputi_administrasi,
+        }
+        for mandate in hcdp.mandates.select_related("iku"):
+            iku_code = mandate.iku.code if mandate.iku else ""
+            target_unit = mandate_unit_map.get(iku_code)
+            if target_unit and mandate.responsible_unit_id != target_unit.id:
+                mandate.responsible_unit = target_unit
+                mandate.save(update_fields=["responsible_unit", "updated_at"])
+
+        # Sinkronkan penyesuaian sasaran/nama Kebutuhan Form 2-3 sesuai data resmi lms.dpd.go.id
+        need_sync_map = {
+            "TEK-ASP-01": {"target_participants": "ASN Kantor Daerah, ASN Bidang Persidangan dan Aspirasi, Analis Kebijakan, Analis Legislasi"},
+            "TEK-KOM-01": {"target_participants": "ASN Humas dan Protokol, PPID, ASN Kantor Daerah"},
+            "SOS-BUD-01": {"competency_name": "Integritas dan Kolaborasi"},
+        }
+        for code_key, updates in need_sync_map.items():
+            HCDPCompetencyNeed.objects.filter(
+                mandate__hcdp_period=hcdp,
+                competency__code=code_key,
+            ).update(**updates)
+
         # 4. Siklus IDP Tahunan 2026 (Arsip Manual / Referensi) & 2027 (aktif) terhubung ke HCDP 2025-2029
         IDPPeriod.objects.update_or_create(
             year=2026,
@@ -666,9 +889,14 @@ class Command(BaseCommand):
         )
 
         # 5. Penautan otomatis Kursus LMS & Topik Forum eksisting ke Program HCDP 2025-2029
-        course_berakhlak = Course.objects.filter(title__icontains="BerAKHLAK").order_by("-id").first()
-        course_integritas = Course.objects.filter(title__icontains="Berintegritas").order_by("-id").first()
-        course_design_thinking = Course.objects.filter(title__icontains="Design Thinking").order_by("-id").first()
+        #    (Catatan: Seeder tidak membuat kursus baru; program tanpa kursus otomatis masuk Backlog Gap Kursus.)
+        course_berakhlak = Course.objects.filter(platform_status="Published", title__icontains="BerAKHLAK").order_by("-id").first()
+        course_integritas = Course.objects.filter(platform_status="Published", title__icontains="Berintegritas").order_by("-id").first()
+        course_design_thinking = Course.objects.filter(platform_status="Published", title__icontains="Design Thinking").order_by("-id").first()
+        course_green = Course.objects.filter(
+            platform_status="Published",
+            title__iregex=r"(ramah lingkungan|green|keberlanjutan|paperless)",
+        ).order_by("-id").first()
         forum_risalah = ForumTopic.objects.filter(title__icontains="Risalah").first()
         forum_siber = ForumTopic.objects.filter(title__icontains="Keamanan Siber").first()
 
@@ -681,11 +909,17 @@ class Command(BaseCommand):
                 if comp_code == "SOS-BUD-01" and (course_berakhlak or course_integritas):
                     prog.linked_course = course_berakhlak or course_integritas
                     updated_fields.append("linked_course")
-                elif comp_code in ("GEN-DIG-02", "MAN-STR-01") and prog.method == "FORMAL" and course_design_thinking:
+                elif comp_code in ("GEN-DIG-02", "MAN-STR-01", "GEN-INO-01") and prog.method == "FORMAL" and course_design_thinking:
                     prog.linked_course = course_design_thinking
                     updated_fields.append("linked_course")
-                elif comp_code == "GEN-DIG-01" and prog.method == "FORMAL" and course_integritas:
+                elif comp_code in ("GEN-DIG-01", "GEN-AKR-01") and prog.method == "FORMAL" and course_integritas:
                     prog.linked_course = course_integritas
+                    updated_fields.append("linked_course")
+                elif comp_code == "GEN-LAY-01" and prog.method == "FORMAL" and course_berakhlak:
+                    prog.linked_course = course_berakhlak
+                    updated_fields.append("linked_course")
+                elif comp_code == "GEN-ENV-01" and prog.method == "FORMAL" and course_green:
+                    prog.linked_course = course_green
                     updated_fields.append("linked_course")
 
             if not prog.linked_forum_topic and prog.method in ("SOCIAL", "EXPERIENTIAL"):
@@ -702,6 +936,32 @@ class Command(BaseCommand):
                     linked_courses_count += 1
                 if "linked_forum_topic" in updated_fields:
                     linked_forums_count += 1
+
+        # 6. Kurikulum Wajib Kompetensi Generik Nasional (SE Kepala LAN No. 9/K.1/HKM.02.2/2025)
+        se_lan_curriculum, _ = CorpuMandatoryCurriculum.objects.update_or_create(
+            code="SE_LAN_9_2025_GENERIK",
+            defaults={
+                "title": "Paket Kurikulum Wajib Kompetensi Generik Nasional (SE Kepala LAN No. 9/2025)",
+                "audience": "Seluruh ASN Setjen DPD RI (Target 50% Digital/Layanan/Anti Korupsi & 6% Inovasi/Green)",
+                "target_jp": 20,
+                "description": (
+                    "Pemenuhan 5 arah pembelajaran ASN nasional sesuai SE Kepala LAN No. 9/K.1/HKM.02.2/2025: "
+                    "Literasi Digital (50%), Adaptasi & Inovasi (6%), Praktik Ramah Lingkungan (6%), "
+                    "Layanan Unggul/Prima (50%), dan Anti Korupsi (50%)."
+                ),
+                "display_order": 4,
+                "is_active": True,
+            },
+        )
+        se_lan_courses = [c for c in (course_design_thinking, course_berakhlak, course_integritas, course_green) if c]
+        if se_lan_courses:
+            se_lan_curriculum.courses.set(se_lan_courses)
+
+        # 7. Sinkronisasi relasi terstruktur target_rumpuns pada seluruh Kamus Kompetensi
+        from corpu.views import CompetencyDictionaryViewSet, _ensure_default_rumpuns
+        _ensure_default_rumpuns()
+        for comp in CompetencyDictionary.objects.all():
+            CompetencyDictionaryViewSet._sync_structured_targets(comp)
 
         self.stdout.write(
             self.style.SUCCESS(

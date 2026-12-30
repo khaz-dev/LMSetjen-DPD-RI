@@ -26,12 +26,12 @@ OFFICIAL_TARGET_POSITION_MAP = {
     'M.07': _ALL_ASN_TARGET,
     'M.08': _ALL_ASN_TARGET,
     'SK.01': _ALL_ASN_TARGET,
-    'T.01': 'Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (JF Analis Legislatif, Analis Kebijakan, Perancang, & Set. AKD)',
-    'T.02': 'Rumpun 2 — Persidangan & Risalah Legislatif (JF Perisalah Legislatif, Analis Materi Sidang, & Set. AKD)',
-    'T.03': 'Rumpun 3 — Perancangan & Layanan Hukum (JF Perancang Peraturan Perundang-undangan, Analis Hukum, & Biro Hukum)',
-    'T.04': 'Rumpun 4 — TIK, Data, Humas, & Keprotokolan (JF Pranata Komputer, Pranata Humas, Pustakawan, & Protokol)',
-    'T.05': 'Rumpun 5 — SDM, Organisasi, & Layanan Umum (JF Analis SDM Aparatur, Assesor, Pengadaan, Arsiparis, & Umum)',
-    'T.06': 'Rumpun 6 — Perencanaan, Keuangan, & Pengawasan Internal (JF Perencana, Analis Anggaran, Auditor, & Inspektorat)',
+    'T.01': 'Rumpun 1 — Legislasi, Kebijakan, & Aspirasi Daerah (T.01)',
+    'T.02': 'Rumpun 2 — Persidangan & Risalah Legislatif (T.02)',
+    'T.03': 'Rumpun 3 — Perancangan & Layanan Hukum (T.03)',
+    'T.04': 'Rumpun 4 — TIK, Data, Humas, & Keprotokolan (T.04)',
+    'T.05': 'Rumpun 5 — SDM, Arsip, Layanan Umum, & Kesehatan (T.05)',
+    'T.06': 'Rumpun 6 — Perencanaan, Anggaran, PBJ, & Pengawasan (T.06)',
 }
 
 CORE_COMPETENCIES = [

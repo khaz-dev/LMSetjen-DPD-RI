@@ -4,7 +4,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from api.models import ActivityLog, Notification
-from .models import EmployeeIDP, IDPPeriod, IDPTriwulanEvaluation
+from .models import CorpuRoleAssignment, EmployeeIDP, IDPPeriod, IDPPlanItem, IDPTriwulanEvaluation
 
 User = get_user_model()
 
@@ -221,7 +221,7 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
     # 4. Pengingat Evaluasi HCDP (Tahap 4 Form 7-9) untuk Pengelola HCDP & CLO (tahun evaluasi berjalan)
     if mode in ('all', 'hcdp_eval'):
         from datetime import date as _eval_date
-        from .models import CorpuRoleAssignment, HCDPPeriod, HCDPLearningProgram, HCDPEvaluation
+        from .models import HCDPPeriod, HCDPLearningProgram, HCDPEvaluation
 
         hcdp_eval_yr = _eval_date.today().year
         hcdp_period = (
@@ -270,7 +270,7 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
 
     # 5. Pengingat Verifikasi Kelompok Keahlian (KK), Pengesahan CLO, & Pengesahan Bukti Eksternal/RPL
     if mode in ('all', 'corpu_verify'):
-        from .models import CorpuRoleAssignment, IDPPlanItem, JobCompetencyStandard
+        from .models import JobCompetencyStandard
 
         skj_map = {
             (s.job_title or '').strip().lower(): (s.job_group or '').strip()
@@ -412,6 +412,55 @@ def dispatch_idp_reminders(year=None, quarter=None, mode='all', dry_run=False, a
                     summary['evidence_reminded'] += 1
                 elif res_ev == 'recent':
                     summary['skipped_recent'] += 1
+
+    # 6. Pengingat Pemenuhan Target Kompetensi Generik Nasional (SE Kepala LAN No. 9/K.1/HKM.02.2/2025)
+    summary['se_lan_reminded'] = 0
+    if mode in ('all', 'se_lan_9_2025'):
+        priority_50_codes = ('GEN-DIG-01', 'GEN-DIG-02', 'GEN-SIS-01', 'GEN-LAY-01', 'GEN-AKR-01')
+        users_with_se_lan = set(
+            IDPPlanItem.objects.filter(
+                idp__period=period,
+                competency__code__in=priority_50_codes,
+            ).values_list('idp__user_id', flat=True)
+        )
+        internal_active = list(
+            User.objects.filter(
+                Q(is_internal=True) | Q(user_type='INTERNAL'),
+                is_active=True,
+            )
+        )
+        se_lan_title = f"Pengingat Target SE LAN 9/2025 ({period.year})"
+        unplanned_count = 0
+        for u in internal_active:
+            if u.id in users_with_se_lan:
+                continue
+            unplanned_count += 1
+            se_lan_msg = (
+                f"Sesuai SE Kepala LAN No. 9/K.1/HKM.02.2/2025, instansi menargetkan penguasaan 50% ASN untuk "
+                f"Literasi Digital, Layanan Unggul (Prima), dan Anti Korupsi. "
+                f"Tambahkan minimal 1 kursus LMS atau RPL MOOC Nasional terkait ke IDP Tahun {period.year} Anda."
+            )
+            res_se = _send_if_not_recent(u, se_lan_title, se_lan_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+            if res_se == 'sent':
+                summary['se_lan_reminded'] += 1
+            elif res_se == 'recent':
+                skipped_recent += 1
+                summary['skipped_recent'] = skipped_recent
+
+        if unplanned_count > 0:
+            clo_title = f"Ringkasan Akselerasi SE LAN 9/2025 ({period.year})"
+            clo_msg = (
+                f"Terdapat {unplanned_count} dari {len(internal_active)} ASN aktif yang belum merencanakan "
+                f"kompetensi prioritas 50% SE LAN 9/2025 (Literasi Digital / Layanan Unggul / Anti Korupsi) "
+                f"pada IDP Tahun {period.year}. Pantau detail unit kerja pada Dashboard HCDP."
+            )
+            for ra in CorpuRoleAssignment.objects.filter(role_type='CLO', is_active=True).select_related('user'):
+                res_clo_se = _send_if_not_recent(ra.user, clo_title, clo_msg, dry_run=dry_run, cooldown_days=cooldown_days)
+                if res_clo_se == 'sent':
+                    summary['se_lan_reminded'] += 1
+                elif res_clo_se == 'recent':
+                    skipped_recent += 1
+                    summary['skipped_recent'] = skipped_recent
 
     if not dry_run and actor:
         try:

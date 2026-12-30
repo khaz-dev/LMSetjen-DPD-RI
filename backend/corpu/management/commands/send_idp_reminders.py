@@ -15,7 +15,7 @@ class Command(BaseCommand):
             "--mode",
             type=str,
             default="all",
-            choices=["all", "submission", "supervisor", "quarterly", "corpu_verify", "hcdp_eval"],
+            choices=["all", "submission", "supervisor", "quarterly", "corpu_verify", "hcdp_eval", "se_lan_9_2025"],
             help="Jenis pengingat yang dikirim",
         )
         parser.add_argument("--dry-run", action="store_true", help="Simulasi tanpa mengirim notifikasi")
@@ -43,6 +43,7 @@ class Command(BaseCommand):
                 f"CLO={summary.get('clo_reminded', 0)}, "
                 f"BuktiRPL={summary.get('evidence_reminded', 0)}, "
                 f"HCDPForm7_9={summary.get('hcdp_eval_reminded', 0)}, "
+                f"SE_LAN_9_2025={summary.get('se_lan_reminded', 0)}, "
                 f"Dilewati (baru dikirim)={summary['skipped_recent']}"
             )
         )

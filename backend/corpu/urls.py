@@ -5,6 +5,7 @@ from .views import (
     CorpuLookupOptionsAPIView,
     CorpuRoleAssignmentViewSet,
     CompetencyDictionaryViewSet,
+    JobRumpunViewSet,
     JobCompetencyStandardViewSet,
     UnitIKUViewSet,
     HCDPPeriodViewSet,
@@ -33,6 +34,7 @@ from .views import (
 router = DefaultRouter()
 router.register(r'governance/roles', CorpuRoleAssignmentViewSet, basename='corpu-roles')
 router.register(r'master/competencies', CompetencyDictionaryViewSet, basename='corpu-competencies')
+router.register(r'master/rumpuns', JobRumpunViewSet, basename='corpu-rumpuns')
 router.register(r'master/job-standards', JobCompetencyStandardViewSet, basename='corpu-job-standards')
 router.register(r'master/ikus', UnitIKUViewSet, basename='corpu-ikus')
 router.register(r'hcdp/periods', HCDPPeriodViewSet, basename='corpu-hcdp-periods')

@@ -13,6 +13,7 @@ import { SupervisorIDPPanel } from './SupervisorIDP';
 import SearchableSelect from '../../components/Common/SearchableSelect';
 import EvidencePreviewModal from '../../components/Common/EvidencePreviewModal';
 import { RUMPUN_JABATAN_EXAMPLES, detectRumpunFromProfile } from '../../data/idpRumpunExamples';
+import { parsePriorityPoints } from '../../utils/priorityPoints';
 import './Dashboard.css';
 import './StudentIDP.css';
 
@@ -404,7 +405,7 @@ function StudentIDP() {
                     teknis: analysisForm.self_teknis,
                 },
                 analysis_5_1_career_overview: analysisForm.analysis_5_1_career_overview,
-                analysis_5_2_talent_info: analysisForm.analysis_5_2_talent_info,
+                analysis_5_2_talent_info: simantapTalentLine,
                 analysis_5_3_career_comp_need: analysisForm.analysis_5_3_career_comp_need,
             });
             await loadWorkspace(selectedPeriodId);
@@ -835,7 +836,7 @@ function StudentIDP() {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
         doc.setTextColor(71, 85, 105);
-        doc.text('Mengacu Kepka LAN Nomor 605/K.1/HKM.02.2/2025 & Persesjen HCDP Setjen DPD RI', pageW / 2, y, { align: 'center' });
+        doc.text('Mengacu Kepka LAN Nomor 605/K.1/HKM.02.2/2025, SE Kepala LAN Nomor 9/K.1/HKM.02.2/2025, & Persesjen HCDP Setjen DPD RI', pageW / 2, y, { align: 'center' });
         y += 3.5;
         doc.setDrawColor(30, 58, 138);
         doc.setLineWidth(0.6);
@@ -1152,9 +1153,23 @@ function StudentIDP() {
     const simantapSkpLine = kinerjaTalenta.skp?.predikat && kinerjaTalenta.skp.predikat !== 'Belum Dinilai'
         ? `Predikat SKP Terakhir (SIMANTAP): ${kinerjaTalenta.skp.predikat}${kinerjaTalenta.skp.nilai !== null && kinerjaTalenta.skp.nilai !== undefined ? ` (Skor SKP ${kinerjaTalenta.skp.nilai})` : ''}${kinerjaTalenta.nilai_kinerja !== null && kinerjaTalenta.nilai_kinerja !== undefined ? ` | Nilai Kinerja SIMANTAP: ${kinerjaTalenta.nilai_kinerja}` : ''}`
         : (kinerjaTalenta.nilai_kinerja !== null && kinerjaTalenta.nilai_kinerja !== undefined ? `Nilai Kinerja SIMANTAP: ${kinerjaTalenta.nilai_kinerja} (Predikat SKP belum dinilai)` : '');
-    const simantapTalentLine = kinerjaTalenta.status_pemetaan
-        ? `${kinerjaTalenta.status_pemetaan}${kinerjaTalenta.kotak_label ? ` | ${kinerjaTalenta.kotak_label}` : ''}${kinerjaTalenta.nilai_potensial !== null && kinerjaTalenta.nilai_potensial !== undefined ? ` (Potensial: ${kinerjaTalenta.nilai_potensial}, Kinerja: ${kinerjaTalenta.nilai_kinerja ?? '-'})` : ''}`
-        : '';
+    const simantapTalentLine = (() => {
+        const kotakRaw = String(kinerjaTalenta.kotak_talenta ?? '').trim();
+        const kotakMatch = kotakRaw.match(/\d+/);
+        const kotakNum = kotakMatch ? Number(kotakMatch[0]) : null;
+        const isMapped = Boolean(kinerjaTalenta.is_mapped);
+        const pot = kinerjaTalenta.nilai_potensial;
+        if (!isMapped || kotakNum === null || pot === null || pot === undefined) {
+            return 'Belum Pemetaan';
+        }
+        if (kotakNum === 9) {
+            return 'Talent Pool / Suksesor';
+        }
+        if (kotakNum === 7 || kotakNum === 8) {
+            return 'Kinerja Optimal';
+        }
+        return `Sudah Pemetaan (Kotak ${kotakNum})`;
+    })();
     const planItems = idp?.plan_items || [];
     const getDialogSenderRole = (d) => {
         const summary = (d?.agreed_summary || '').toLowerCase();
@@ -1241,16 +1256,6 @@ function StudentIDP() {
         return raw;
     };
 
-    const parsePriorityPoints = (text) => {
-        if (!text) return [];
-        const parts = text
-            .split(/(?=\(\d+\)\s)/)
-            .map((s) => s.trim())
-            .filter((s) => /^\(\d+\)\s/.test(s))
-            .map((s) => s.replace(/,\s*(?:serta\s*)?$/i, '').trim());
-        return parts.length > 0 ? parts : [text];
-    };
-
     const appendTextLine = (field, textToAdd) => {
         if (!textToAdd) return;
         setAnalysisForm((prev) => {
@@ -1260,39 +1265,198 @@ function StudentIDP() {
         });
     };
 
+    const removeTextLine = (field, lineIndex) => {
+        setAnalysisForm((prev) => {
+            const lines = String(prev[field] || '').split('\n').map((s) => s.trim()).filter(Boolean);
+            lines.splice(lineIndex, 1);
+            return { ...prev, [field]: lines.join('\n') };
+        });
+    };
+
+    const renderOptionChipsField = (field, emptyHint = 'Belum ada opsi dipilih — pilih dari opsi di atas') => {
+        const lines = String(analysisForm[field] || '').split('\n').map((s) => s.trim()).filter(Boolean);
+        return (
+            <div className="rounded border bg-white p-2" style={{ minHeight: '54px' }}>
+                {lines.length === 0 ? (
+                    <span className="text-muted fst-italic" style={{ fontSize: '0.72rem' }}>{emptyHint}</span>
+                ) : (
+                    <div className="d-flex flex-wrap gap-1 align-items-start">
+                        {lines.map((line, idx) => (
+                            <span
+                                key={`${field}-${idx}`}
+                                className="badge bg-primary-subtle text-dark border border-primary-subtle d-inline-flex align-items-center gap-1 text-start text-wrap fw-normal py-1 px-2"
+                                style={{ fontSize: '0.72rem', lineHeight: 1.3 }}
+                            >
+                                <span>{line}</span>
+                                {isEditable && (
+                                    <button
+                                        type="button"
+                                        className="btn-close ms-1"
+                                        style={{ fontSize: '0.52rem' }}
+                                        aria-label="Hapus pilihan"
+                                        onClick={() => removeTextLine(field, idx)}
+                                    />
+                                )}
+                            </span>
+                        ))}
+                        {isEditable && lines.length > 1 && (
+                            <button
+                                type="button"
+                                className="btn btn-link btn-sm text-danger p-0 ms-auto"
+                                style={{ fontSize: '0.68rem', textDecoration: 'none' }}
+                                onClick={() => setAnalysisForm((prev) => ({ ...prev, [field]: '' }))}
+                            >
+                                Kosongkan
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     const ikusList = workspace?.ikus || [];
+    const ikuById = useMemo(() => {
+        const map = {};
+        ikusList.forEach((x) => { map[x.id] = x; });
+        return map;
+    }, [ikusList]);
+    const getUnitPriority = (unitId) => {
+        if (!unitId) return 999;
+        const idx = relevantUnitIds.indexOf(String(unitId));
+        return idx >= 0 ? idx : 998;
+    };
     const strategicIkus = ikusList.filter((x) => x.level === 'STRATEGIS');
-    const programIkus = ikusList.filter((x) => x.level === 'PROGRAM');
-    const activityIkus = ikusList.filter((x) => x.level === 'KEGIATAN');
+    const programIkus = [...ikusList.filter((x) => x.level === 'PROGRAM')].sort(
+        (a, b) => getUnitPriority(a.organization_unit) - getUnitPriority(b.organization_unit)
+    );
+    const activityIkus = [...ikusList.filter((x) => x.level === 'KEGIATAN')].sort(
+        (a, b) => getUnitPriority(a.organization_unit) - getUnitPriority(b.organization_unit)
+    );
     const hcdpPrograms = workspace?.hcdp_programs || [];
+    const sortedHcdpMandates = useMemo(() => {
+        const unitTokens = [
+            (snap.unit_kerja || '').toLowerCase(),
+            (snap.unit_organisasi_induk || '').toLowerCase(),
+        ].filter(Boolean);
+        return [...hcdpMandates].sort((a, b) => {
+            const aMatch = (a.responsible_unit && relevantUnitIds.includes(String(a.responsible_unit)))
+                || unitTokens.some((t) => (a.responsible_unit_name || '').toLowerCase().includes(t));
+            const bMatch = (b.responsible_unit && relevantUnitIds.includes(String(b.responsible_unit)))
+                || unitTokens.some((t) => (b.responsible_unit_name || '').toLowerCase().includes(t));
+            return (bMatch ? 1 : 0) - (aMatch ? 1 : 0);
+        });
+    }, [hcdpMandates, relevantUnitIds, snap.unit_kerja, snap.unit_organisasi_induk]);
+    const sortedHcdpPrograms = useMemo(() => {
+        const rumpunTokens = (jobSkj?.rumpun_nama || '').toLowerCase().split(/[\s,/&()-]+/).filter((t) => t.length >= 4);
+        const deficitNames = deficitItems.map((d) => (d.name || d.competency_name || '').toLowerCase());
+        const scoreProg = (p) => {
+            const text = `${p.competency_name || ''} ${p.mandate_title || ''}`.toLowerCase();
+            let s = 0;
+            if (deficitNames.some((dn) => dn && text.includes(dn))) s += 3;
+            if (rumpunTokens.some((rt) => text.includes(rt))) s += 2;
+            return s;
+        };
+        return [...hcdpPrograms].sort((a, b) => scoreProg(b) - scoreProg(a));
+    }, [hcdpPrograms, jobSkj, deficitItems]);
     const competenciesList = workspace?.competencies || [];
     const colCompetencies = competenciesList.filter((c) => c.is_critical_col);
     const colCompetencyCodes = new Set(colCompetencies.map((c) => c.code));
+    const SE_LAN_PRIORITY_MAP = {
+        'GEN-DIG-01': '50% ASN',
+        'GEN-DIG-02': '50% ASN',
+        'GEN-SIS-01': '50% ASN',
+        'GEN-LAY-01': '50% ASN',
+        'GEN-AKR-01': '50% ASN',
+        'GEN-INO-01': '6% ASN',
+        'GEN-ENV-01': '6% ASN',
+    };
 
-    // Smart Course & Program HCDP Recommendation berbasis SKJ & Gap SIMANTAP
+    const isCompetencyForUserRumpun = useCallback((c) => {
+        if (!c) return false;
+        const userRumpun = (jobSkj?.rumpun_nama || '').trim().toLowerCase();
+        const userRumpunCode = (jobSkj?.rumpun_kode || '').trim().toLowerCase();
+        const userJobTitle = (jobSkj?.nama_jabatan || '').trim().toLowerCase();
+        const rNames = (c.target_rumpun_names || []).map((x) => String(x || '').trim().toLowerCase());
+        const jTitles = (c.target_job_standard_titles || []).map((x) => String(x || '').trim().toLowerCase());
+        if (userRumpun && rNames.some((r) => r === userRumpun || r.includes(userRumpun) || userRumpun.includes(r))) {
+            return true;
+        }
+        if (userRumpunCode && rNames.some((r) => r.includes(userRumpunCode))) {
+            return true;
+        }
+        if (userJobTitle && jTitles.some((jt) => jt === userJobTitle)) {
+            return true;
+        }
+        return false;
+    }, [jobSkj?.rumpun_nama, jobSkj?.rumpun_kode, jobSkj?.nama_jabatan]);
+
+    const sortedCompetenciesList = useMemo(() => {
+        return [...competenciesList].sort((a, b) => {
+            const aMatch = isCompetencyForUserRumpun(a) ? 0 : 1;
+            const bMatch = isCompetencyForUserRumpun(b) ? 0 : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            return 0;
+        });
+    }, [competenciesList, isCompetencyForUserRumpun]);
+
+    // Smart Course & Program HCDP Recommendation berbasis target_rumpuns, SKJ, Gap SIMANTAP, & SE LAN 9/2025
     const skjSmartRecommendations = useMemo(() => {
         const lmsCourses = workspace?.courses || [];
         const rumpunCode = (jobSkj?.rumpun_kode || '').toUpperCase();
+        const compLookupById = new Map(competenciesList.map((c) => [String(c.id), c]));
+        const compLookupByCode = new Map(competenciesList.map((c) => [String(c.code || '').toUpperCase(), c]));
         const skjText = [
             jobSkj?.nama_jabatan || '',
             jobSkj?.rumpun_nama || '',
             ...(jobSkj?.core_competencies || []).map((c) => `${c.code || ''} ${c.name || ''}`),
         ].join(' ').toLowerCase();
         const deficitNames = (deficitItems || []).map((d) => (d.nama || '').toLowerCase()).filter(Boolean);
+        const bagianBText = [
+            analysisForm.self_manajerial || '',
+            analysisForm.self_soskul || '',
+            analysisForm.self_teknis || '',
+            analysisForm.analysis_5_3_career_comp_need || '',
+        ].join(' ').toLowerCase();
         const tokens = Array.from(new Set(
-            `${skjText} ${deficitNames.join(' ')}`
+            `${skjText} ${deficitNames.join(' ')} ${bagianBText}`
                 .split(/[\s,;/()\-–—]+/)
-                .filter((t) => t.length >= 4 && !['yang', 'dan', 'atau', 'untuk', 'pada', 'dengan', 'level', 'target', 'pengelolaan', 'layanan'].includes(t))
+                .filter((t) => t.length >= 4 && !['yang', 'dan', 'atau', 'untuk', 'pada', 'dengan', 'level', 'target', 'pengelolaan', 'layanan', 'simantap', 'prioritas'].includes(t))
         ));
 
         const recs = [];
+        const addedCourseIds = new Set();
+        (jobSkj?.recommended_courses || []).forEach((crs) => {
+            if (!crs?.id || addedCourseIds.has(crs.id)) return;
+            addedCourseIds.add(crs.id);
+            recs.push({
+                key: `skj-course-${crs.id}`,
+                kind: 'COURSE',
+                score: 12,
+                title: crs.title,
+                subtitle: `Kursus LMS • Terhubung langsung ke SKJ ${jobSkj?.job_title || 'Jabatan'}`,
+                jp: crs.total_jam_pelatihan ? Number(crs.total_jam_pelatihan) : 8,
+                reasons: ['Rekomendasi Jabatan SKJ', 'Kursus LMS Siap'],
+                course: crs,
+            });
+        });
         hcdpPrograms.forEach((p) => {
             const hay = `${p.competency_name || ''} ${p.learning_objective || ''} ${p.linked_course_title || ''}`.toLowerCase();
             let score = 0;
             const reasons = [];
+            const linkedComp = compLookupById.get(String(p.competency || '')) || compLookupByCode.get(String(p.competency_code || '').toUpperCase());
+            if (linkedComp && isCompetencyForUserRumpun(linkedComp)) {
+                score += 6;
+                reasons.push('Sesuai Rumpun SKJ');
+            }
+            const seLanTarget = SE_LAN_PRIORITY_MAP[p.competency_code];
+            if (seLanTarget) {
+                score += seLanTarget === '50% ASN' ? 4 : 2;
+                reasons.push(`Prioritas SE LAN (${seLanTarget})`);
+            }
             if (rumpunCode && p.competency_code && String(p.competency_code).toUpperCase().includes(rumpunCode)) {
                 score += 5;
-                reasons.push(`Cocok SKJ ${rumpunCode}`);
+                if (!reasons.includes('Sesuai Rumpun SKJ')) reasons.push(`Cocok SKJ ${rumpunCode}`);
             }
             const matchedToks = tokens.filter((t) => hay.includes(t));
             if (matchedToks.length > 0) {
@@ -1341,7 +1505,56 @@ function StudentIDP() {
         });
 
         return recs.sort((a, b) => b.score - a.score).slice(0, 6);
-    }, [workspace?.courses, hcdpPrograms, jobSkj, deficitItems]);
+    }, [
+        workspace?.courses,
+        hcdpPrograms,
+        jobSkj,
+        deficitItems,
+        competenciesList,
+        isCompetencyForUserRumpun,
+        analysisForm.self_manajerial,
+        analysisForm.self_soskul,
+        analysisForm.self_teknis,
+        analysisForm.analysis_5_3_career_comp_need,
+    ]);
+
+    const bagianBDiagnosisItems = useMemo(() => {
+        const items = [];
+        const addLines = (rawText, category, relevanceCode, badgeLabel) => {
+            String(rawText || '')
+                .split('\n')
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .forEach((line) => {
+                    const codeMatch = line.match(/^\[([^\]]+)\]/);
+                    const code = codeMatch ? codeMatch[1].trim() : '';
+                    const compMatch = competenciesList.find(
+                        (c) => (code && String(c.code || '').toUpperCase() === code.toUpperCase())
+                            || line.toLowerCase().includes((c.name || '').toLowerCase())
+                    );
+                    items.push({
+                        key: `${relevanceCode}-${category}-${line}`,
+                        label: line.length > 52 ? `${line.slice(0, 52)}…` : line,
+                        fullText: line,
+                        category: compMatch?.category || category,
+                        relevanceCode,
+                        badgeLabel,
+                        competencyId: compMatch ? String(compMatch.id) : '',
+                    });
+                });
+        };
+        addLines(analysisForm.self_teknis, 'TEKNIS', '4.2', '4.2 Teknis');
+        addLines(analysisForm.self_manajerial, 'MANAJERIAL', '4.2', '4.2 Manajerial');
+        addLines(analysisForm.self_soskul, 'SOSIO_KULTURAL', '4.2', '4.2 Soskul');
+        addLines(analysisForm.analysis_5_3_career_comp_need, 'TEKNIS', '5.3', '5.3 Karier');
+        return items.slice(0, 10);
+    }, [
+        analysisForm.self_teknis,
+        analysisForm.self_manajerial,
+        analysisForm.self_soskul,
+        analysisForm.analysis_5_3_career_comp_need,
+        competenciesList,
+    ]);
 
     const diagnosisPilarsFilled = [
         Boolean(analysisForm.analysis_1_1_org_learning.trim() || analysisForm.analysis_1_2_hcdp_ref.trim()),
@@ -1363,23 +1576,112 @@ function StudentIDP() {
         Toast().fire({ icon: 'info', title: 'Data diagnosis disalin ke form 3. Bagian C' });
     };
 
+    const handleSelectProgramIku = (progObj) => {
+        if (!progObj) return;
+        const progLine = `[${progObj.code}] ${progObj.title}`;
+        const stratObj = progObj.parent_iku ? ikuById[progObj.parent_iku] : null;
+        const stratLine = stratObj ? `[${stratObj.code}] ${stratObj.title}` : '';
+        setAnalysisForm((prev) => {
+            const nextProg = (prev.analysis_2_2_program_goal || '').includes(progLine)
+                ? prev.analysis_2_2_program_goal
+                : (prev.analysis_2_2_program_goal ? `${prev.analysis_2_2_program_goal}\n${progLine}` : progLine);
+            const nextStrat = stratLine && !(prev.analysis_2_1_strategic_goal || '').includes(stratLine)
+                ? (prev.analysis_2_1_strategic_goal ? `${prev.analysis_2_1_strategic_goal}\n${stratLine}` : stratLine)
+                : prev.analysis_2_1_strategic_goal;
+            return {
+                ...prev,
+                analysis_2_2_program_goal: nextProg,
+                analysis_2_1_strategic_goal: nextStrat,
+            };
+        });
+        if (stratObj) {
+            Toast().fire({ icon: 'info', title: `Program 2.2 dipilih — Sasaran Strategis 2.1 (${stratObj.code}) otomatis ditautkan` });
+        }
+    };
+
+    const handleSelectActivityIku = (actObj) => {
+        if (!actObj) return;
+        const actLine = `[${actObj.code}] ${actObj.title}`;
+        const progObj = actObj.parent_iku ? ikuById[actObj.parent_iku] : null;
+        const progLine = progObj ? `[${progObj.code}] ${progObj.title}` : '';
+        const stratObj = progObj && progObj.parent_iku ? ikuById[progObj.parent_iku] : null;
+        const stratLine = stratObj ? `[${stratObj.code}] ${stratObj.title}` : '';
+        setAnalysisForm((prev) => {
+            const nextAct = (prev.analysis_2_3_activity_goal || '').includes(actLine)
+                ? prev.analysis_2_3_activity_goal
+                : (prev.analysis_2_3_activity_goal ? `${prev.analysis_2_3_activity_goal}\n${actLine}` : actLine);
+            const nextProg = progLine && !(prev.analysis_2_2_program_goal || '').includes(progLine)
+                ? (prev.analysis_2_2_program_goal ? `${prev.analysis_2_2_program_goal}\n${progLine}` : progLine)
+                : prev.analysis_2_2_program_goal;
+            const nextStrat = stratLine && !(prev.analysis_2_1_strategic_goal || '').includes(stratLine)
+                ? (prev.analysis_2_1_strategic_goal ? `${prev.analysis_2_1_strategic_goal}\n${stratLine}` : stratLine)
+                : prev.analysis_2_1_strategic_goal;
+            return {
+                ...prev,
+                analysis_2_3_activity_goal: nextAct,
+                analysis_2_2_program_goal: nextProg,
+                analysis_2_1_strategic_goal: nextStrat,
+            };
+        });
+        if (progObj || stratObj) {
+            Toast().fire({ icon: 'success', title: 'IKK 2.3 dipilih — Program 2.2 & Sasaran Strategis 2.1 otomatis ter-cascade' });
+        }
+    };
+
+    const handleCopySimantapGapsTo42 = () => {
+        if (!deficitItems.length) return;
+        const manajerialLines = [];
+        const soskulLines = [];
+        const teknisLines = [];
+        deficitItems.forEach((d) => {
+            const cat = String(d.category || d.jenis || '').toUpperCase();
+            const label = `${d.name || d.competency_name || 'Kompetensi'} (Gap SIMANTAP${d.target_level ? ` Target Lv.${d.target_level}` : ''})`;
+            if (cat.includes('MANAJERIAL')) manajerialLines.push(label);
+            else if (cat.includes('SOS')) soskulLines.push(label);
+            else teknisLines.push(label);
+        });
+        setAnalysisForm((prev) => {
+            const mergeLines = (cur, addList) => {
+                let out = (cur || '').trim();
+                addList.forEach((l) => {
+                    if (!out.includes(l)) out = out ? `${out}\n${l}` : l;
+                });
+                return out;
+            };
+            return {
+                ...prev,
+                self_manajerial: mergeLines(prev.self_manajerial, manajerialLines),
+                self_soskul: mergeLines(prev.self_soskul, soskulLines),
+                self_teknis: mergeLines(prev.self_teknis, teknisLines),
+            };
+        });
+        Toast().fire({ icon: 'success', title: `${deficitItems.length} gap SIMANTAP disalin ke Self-Assessment 4.2` });
+    };
+
     const handleAutoFillFromRenstra = () => {
         const period = workspace?.selected_period;
-        const ikus = workspace?.ikus || [];
-        const ss = ikus.find((x) => x.level === 'STRATEGIS');
-        const sp = ikus.find((x) => x.level === 'PROGRAM');
-        const sk = ikus.find((x) => x.level === 'KEGIATAN');
+        const sk = activityIkus[0] || null;
+        const sp = (sk?.parent_iku && ikuById[sk.parent_iku]) || programIkus[0] || null;
+        const ss = (sp?.parent_iku && ikuById[sp.parent_iku]) || strategicIkus[0] || null;
+        const topMandate = sortedHcdpMandates[0] || null;
+        const hcdpRefDefault = period
+            ? `HCDP Setjen DPD RI 2025-2029 (${period.title})${topMandate ? `\n[Mandat HCDP] ${topMandate.mandate_text} (${topMandate.responsible_unit_name})` : ''}`
+            : '';
+        const defaultTeknis = deficitItems.length > 0
+            ? deficitItems.slice(0, 3).map((d) => `${d.name || d.competency_name} (Gap SIMANTAP)`).join('\n')
+            : skjTeknisList.slice(0, 2).map((tc) => `[${tc.code}] ${tc.name} (Target Level ${tc.level})`).join('\n');
         setAnalysisForm((prev) => ({
             ...prev,
             analysis_1_1_org_learning: prev.analysis_1_1_org_learning || period?.priority_direction || '',
-            analysis_1_2_hcdp_ref: prev.analysis_1_2_hcdp_ref || (period ? `HCDP Setjen DPD RI 2025-2029 (${period.title})` : ''),
+            analysis_1_2_hcdp_ref: prev.analysis_1_2_hcdp_ref || hcdpRefDefault,
             analysis_2_1_strategic_goal: prev.analysis_2_1_strategic_goal || (ss ? `[${ss.code}] ${ss.title}` : ''),
             analysis_2_2_program_goal: prev.analysis_2_2_program_goal || (sp ? `[${sp.code}] ${sp.title}` : ''),
             analysis_2_3_activity_goal: prev.analysis_2_3_activity_goal || (sk ? `[${sk.code}] ${sk.title}` : ''),
             analysis_3_2_last_eval: prev.analysis_3_2_last_eval || simantapSkpLine || '',
+            self_teknis: prev.self_teknis || defaultTeknis,
             analysis_5_2_talent_info: prev.analysis_5_2_talent_info || simantapTalentLine || '',
         }));
-        Toast().fire({ icon: 'success', title: 'Rujukan Renstra, HCDP & SIMANTAP berhasil ditarik ke Bagian B' });
+        Toast().fire({ icon: 'success', title: 'Rujukan Renstra (berjenjang), HCDP, SKJ & SIMANTAP berhasil diisi ke kolom kosong Bagian B' });
     };
 
     const formatDeadline = (startStr, endStr) => {
@@ -1681,7 +1983,21 @@ function StudentIDP() {
                                         </span>
                                     </div>
                                     <div className="small text-muted mb-2">
-                                        <strong className="text-dark d-block mb-1">Arah Prioritas Pembelajaran Instansi:</strong>
+                                        <strong className="text-dark d-block mb-1">
+                                            Arah Prioritas Pembelajaran Instansi ({workspace?.selected_period?.year}):
+                                            {workspace?.selected_period?.hcdp_period_title && (
+                                                <span className="badge bg-primary-subtle text-primary ms-2 fw-normal" style={{ fontSize: '0.67rem' }}>
+                                                    <i className="fas fa-link me-1"></i>{workspace.selected_period.hcdp_period_title}
+                                                </span>
+                                            )}
+                                        </strong>
+                                        {workspace?.selected_period?.hcdp_executive_summary &&
+                                            workspace.selected_period.hcdp_executive_summary.trim() !== (workspace?.selected_period?.priority_direction || '').trim() && (
+                                            <div className="px-2 py-1 rounded bg-primary-subtle border border-primary-subtle small text-dark mb-2">
+                                                <strong className="text-primary">Arah Strategis HCDP 5 Tahunan:</strong>{' '}
+                                                {workspace.selected_period.hcdp_executive_summary}
+                                            </div>
+                                        )}
                                         <div className="row g-1">
                                             {parsePriorityPoints(workspace?.selected_period?.priority_direction).map((pt, idx) => (
                                                 <div key={idx} className="col-md-6">
@@ -1908,7 +2224,21 @@ function StudentIDP() {
                                             <div className="card-body">
                                                 {showPriorityInfo && (
                                                     <div className="mb-3 p-2 rounded bg-info-subtle border">
-                                                        <div className="small fw-bold text-dark mb-1">Arah Prioritas Pembelajaran Instansi ({workspace?.selected_period?.year}):</div>
+                                                        <div className="small fw-bold text-dark mb-1">
+                                                            Arah Prioritas Pembelajaran Instansi ({workspace?.selected_period?.year}):
+                                                            {workspace?.selected_period?.hcdp_period_title && (
+                                                                <span className="badge bg-primary-subtle text-primary ms-2 fw-normal" style={{ fontSize: '0.67rem' }}>
+                                                                    <i className="fas fa-link me-1"></i>{workspace.selected_period.hcdp_period_title}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {workspace?.selected_period?.hcdp_executive_summary &&
+                                                            workspace.selected_period.hcdp_executive_summary.trim() !== (workspace?.selected_period?.priority_direction || '').trim() && (
+                                                            <div className="px-2 py-1 rounded bg-white border border-primary-subtle small text-dark mb-2">
+                                                                <strong className="text-primary">Arah Strategis HCDP 5 Tahunan:</strong>{' '}
+                                                                {workspace.selected_period.hcdp_executive_summary}
+                                                            </div>
+                                                        )}
                                                         <div className="row g-1">
                                                             {parsePriorityPoints(workspace?.selected_period?.priority_direction).map((pt, idx) => (
                                                                 <div key={idx} className="col-md-6">
@@ -1925,6 +2255,12 @@ function StudentIDP() {
                                                     <div className="col-md-4"><strong>Jabatan:</strong> {snap.jabatan || '-'}</div>
                                                     <div className="col-md-4"><strong>Unit Organisasi:</strong> {snap.unit_kerja || '-'}</div>
                                                     <div className="col-md-4"><strong>Unit Organisasi Induk:</strong> {snap.unit_organisasi_induk || '-'}</div>
+                                                    {snap.position_hierarchy_summary && (
+                                                        <div className="col-md-12">
+                                                            <strong>Jejak Jabatan &amp; Unit:</strong>{' '}
+                                                            <span className="text-primary">{snap.position_hierarchy_summary}</span>
+                                                        </div>
+                                                    )}
                                                     <div className="col-md-12">
                                                         <strong>Atasan Langsung:</strong>{' '}
                                                         {snap.atasan_nama ? `${snap.atasan_nama} (${snap.atasan_nip})` : <span className="text-danger">Belum diatur di Profil</span>}
@@ -2093,8 +2429,8 @@ function StudentIDP() {
                                                     </span>
                                                 </div>
                                                 {isEditable && (
-                                                    <button type="button" className="btn btn-outline-success btn-sm py-0" onClick={handleAutoFillFromRenstra}>
-                                                        <i className="fas fa-magic me-1"></i>Isi Otomatis dari Renstra, HCDP &amp; SIMANTAP
+                                                    <button type="button" className="btn btn-success btn-sm py-0 px-2" onClick={handleAutoFillFromRenstra}>
+                                                        <i className="fas fa-magic me-1"></i>Isi Cerdas Otomatis (Renstra, HCDP, SKJ &amp; SIMANTAP)
                                                     </button>
                                                 )}
                                             </div>
@@ -2285,6 +2621,16 @@ function StudentIDP() {
                                                                 <label className="form-label fw-semibold mb-1">1.1 Arah Pembelajaran Instansi</label>
                                                                 {isEditable && (
                                                                     <div className="d-flex flex-wrap gap-1 mb-1">
+                                                                        {workspace?.selected_period?.priority_direction && (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-outline-primary btn-sm py-0 px-2"
+                                                                                style={{ fontSize: '0.7rem' }}
+                                                                                onClick={() => appendTextLine('analysis_1_1_org_learning', workspace.selected_period.priority_direction)}
+                                                                            >
+                                                                                + Arah Strategis Periode {workspace.selected_period.year}
+                                                                            </button>
+                                                                        )}
                                                                         {['Penguatan Core Business Legislasi', 'Transformasi Digital & Data', 'Kepemimpinan & Talenta', 'Budaya Belajar & Kolaborasi'].map((lbl) => (
                                                                             <button
                                                                                 key={lbl}
@@ -2298,39 +2644,35 @@ function StudentIDP() {
                                                                         ))}
                                                                     </div>
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Contoh: Mendukung transformasi digital pemerintahan & penguatan kualitas naskah legislasi"
-                                                                    value={analysisForm.analysis_1_1_org_learning}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_1_1_org_learning: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_1_1_org_learning', 'Pilih satu atau lebih fokus arah pembelajaran di atas')}
                                                             </div>
                                                             <div className="col-md-6">
                                                                 <label className="form-label fw-semibold mb-1">1.2 Referensi Dokumen / Program HCDP Instansi</label>
-                                                                {isEditable && hcdpMandates.length > 0 && (
+                                                                {isEditable && sortedHcdpMandates.length > 0 && (
                                                                     <SearchableSelect
                                                                         className="mb-1"
                                                                         value=""
                                                                         placeholder="+ Pilih Mandat Strategis HCDP (Form 1)..."
                                                                         searchPlaceholder="Cari mandat / unit..."
-                                                                        options={hcdpMandates.map((m) => ({
-                                                                            value: `[Mandat HCDP] ${m.mandate_text} (${m.responsible_unit_name})`,
-                                                                            label: `${m.mandate_text} — ${m.responsible_unit_name}`,
-                                                                        }))}
+                                                                        options={sortedHcdpMandates.map((m) => {
+                                                                            const isUnitMatch = m.responsible_unit && relevantUnitIds.includes(String(m.responsible_unit));
+                                                                            return {
+                                                                                value: `[Mandat HCDP] ${m.mandate_text} (${m.responsible_unit_name})`,
+                                                                                label: `${isUnitMatch ? '[Unit Anda] ' : ''}${m.mandate_text} — ${m.responsible_unit_name}`,
+                                                                            };
+                                                                        })}
                                                                         onChange={(val) => {
                                                                             if (val) appendTextLine('analysis_1_2_hcdp_ref', val);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                {isEditable && hcdpPrograms.length > 0 && (
+                                                                {isEditable && sortedHcdpPrograms.length > 0 && (
                                                                     <SearchableSelect
                                                                         className="mb-1"
                                                                         value=""
                                                                         placeholder="+ Pilih rujukan Program HCDP 2025–2029..."
                                                                         searchPlaceholder="Cari program HCDP..."
-                                                                        options={hcdpPrograms.map((p) => ({
+                                                                        options={sortedHcdpPrograms.map((p) => ({
                                                                             value: `[HCDP] ${p.competency_name} (${p.method} - ${p.pathway_display})`,
                                                                             label: `${p.competency_name} (${p.method} - ${p.pathway_display})`,
                                                                         }))}
@@ -2339,14 +2681,7 @@ function StudentIDP() {
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Contoh: Program Transformasi Digital & Data (Persesjen HCDP 2025-2029)"
-                                                                    value={analysisForm.analysis_1_2_hcdp_ref}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_1_2_hcdp_ref: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_1_2_hcdp_ref', 'Pilih mandat atau program HCDP dari daftar di atas')}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -2380,14 +2715,7 @@ function StudentIDP() {
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Pilih dari dropdown Renstra di atas"
-                                                                    value={analysisForm.analysis_2_1_strategic_goal}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_2_1_strategic_goal: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_2_1_strategic_goal', 'Pilih Sasaran Strategis dari dropdown di atas')}
                                                             </div>
                                                             <div className="col-md-4">
                                                                 <label className="form-label fw-semibold mb-1">2.2 Sasaran Program Terkait</label>
@@ -2395,25 +2723,19 @@ function StudentIDP() {
                                                                     <SearchableSelect
                                                                         className="mb-1"
                                                                         value=""
-                                                                        placeholder="+ Pilih Sasaran Program..."
+                                                                        placeholder="+ Pilih Sasaran Program (auto-cascade 2.1)..."
                                                                         searchPlaceholder="Cari sasaran program..."
                                                                         options={programIkus.map((x) => ({
-                                                                            value: `[${x.code}] ${x.title}`,
-                                                                            label: `[${x.code}] ${x.title}`,
+                                                                            value: String(x.id),
+                                                                            label: `${x.organization_unit && relevantUnitIds.includes(String(x.organization_unit)) ? '[Unit Anda] ' : ''}[${x.code}] ${x.title}`,
                                                                         }))}
                                                                         onChange={(val) => {
-                                                                            if (val) appendTextLine('analysis_2_2_program_goal', val);
+                                                                            const found = programIkus.find((x) => String(x.id) === String(val));
+                                                                            if (found) handleSelectProgramIku(found);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Pilih dari dropdown Program Renstra di atas"
-                                                                    value={analysisForm.analysis_2_2_program_goal}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_2_2_program_goal: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_2_2_program_goal', 'Pilih Sasaran Program dari dropdown di atas')}
                                                             </div>
                                                             <div className="col-md-4">
                                                                 <label className="form-label fw-semibold mb-1">2.3 Sasaran Kegiatan / IKK Unit</label>
@@ -2421,25 +2743,19 @@ function StudentIDP() {
                                                                     <SearchableSelect
                                                                         className="mb-1"
                                                                         value=""
-                                                                        placeholder="+ Pilih IKK / Sasaran Kegiatan..."
+                                                                        placeholder="+ Pilih IKK Unit (auto-cascade 2.2 & 2.1)..."
                                                                         searchPlaceholder="Cari IKK / kegiatan unit..."
                                                                         options={activityIkus.map((x) => ({
-                                                                            value: `[${x.code}] ${x.title}`,
-                                                                            label: `[${x.code}] ${x.title}`,
+                                                                            value: String(x.id),
+                                                                            label: `${x.organization_unit && relevantUnitIds.includes(String(x.organization_unit)) ? '[Unit Anda] ' : ''}[${x.code}] ${x.title}`,
                                                                         }))}
                                                                         onChange={(val) => {
-                                                                            if (val) appendTextLine('analysis_2_3_activity_goal', val);
+                                                                            const found = activityIkus.find((x) => String(x.id) === String(val));
+                                                                            if (found) handleSelectActivityIku(found);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Pilih IKK unit dari dropdown di atas"
-                                                                    value={analysisForm.analysis_2_3_activity_goal}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_2_3_activity_goal: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_2_3_activity_goal', 'Pilih IKK Unit dari dropdown di atas')}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -2460,6 +2776,28 @@ function StudentIDP() {
                                                                 <label className="form-label fw-semibold mb-1">3.1 Sasaran Kinerja Pegawai (SKP) Berjalan</label>
                                                                 {isEditable && (
                                                                     <div className="d-flex flex-wrap gap-1 mb-1">
+                                                                        {activityIkus.slice(0, 2).map((ik) => (
+                                                                            <button
+                                                                                key={`rhk-iku-${ik.id}`}
+                                                                                type="button"
+                                                                                className="btn btn-outline-primary btn-sm py-0 px-2"
+                                                                                style={{ fontSize: '0.7rem' }}
+                                                                                title={ik.title}
+                                                                                onClick={() => appendTextLine('analysis_3_1_current_skp', `RHK SKP (Mendukung ${ik.code}): ${ik.title}`)}
+                                                                            >
+                                                                                + IKK {ik.code}
+                                                                            </button>
+                                                                        ))}
+                                                                        {jobSkj?.nama_jabatan && (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="btn btn-outline-info btn-sm py-0 px-2 text-dark"
+                                                                                style={{ fontSize: '0.7rem' }}
+                                                                                onClick={() => appendTextLine('analysis_3_1_current_skp', `RHK SKP: Pelaksanaan tugas pokok ${jobSkj.nama_jabatan} sesuai target kinerja & SLA`)}
+                                                                            >
+                                                                                + Tugas Pokok {jobSkj.nama_jabatan.slice(0, 26)}{jobSkj.nama_jabatan.length > 26 ? '…' : ''}
+                                                                            </button>
+                                                                        )}
                                                                         {['Penyelesaian layanan/aplikasi sesuai SLA', 'Penyusunan kajian/naskah sesuai standar', 'Pengelolaan administrasi/anggaran akuntabel'].map((rhk) => (
                                                                             <button
                                                                                 key={rhk}
@@ -2473,14 +2811,32 @@ function StudentIDP() {
                                                                         ))}
                                                                     </div>
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Tuliskan RHK utama pada SKP tahun berjalan & kompetensi yang dibutuhkan untuk mencapainya"
-                                                                    value={analysisForm.analysis_3_1_current_skp}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_3_1_current_skp: e.target.value })}
-                                                                />
+                                                                {isEditable && (
+                                                                    <SearchableSelect
+                                                                        className="mb-1"
+                                                                        value=""
+                                                                        placeholder="+ Pilih RHK SKP Berjalan..."
+                                                                        searchPlaceholder="Cari RHK / target kinerja SKP..."
+                                                                        options={[
+                                                                            ...activityIkus.slice(0, 5).map((ik) => ({
+                                                                                value: `RHK SKP (Mendukung ${ik.code}): ${ik.title}`,
+                                                                                label: `[IKK ${ik.code}] ${ik.title}`,
+                                                                            })),
+                                                                            ...(jobSkj?.nama_jabatan ? [{
+                                                                                value: `RHK SKP: Pelaksanaan tugas pokok ${jobSkj.nama_jabatan} sesuai target kinerja & SLA`,
+                                                                                label: `Tugas Pokok ${jobSkj.nama_jabatan}`,
+                                                                            }] : []),
+                                                                            { value: 'RHK SKP: Penyelesaian layanan/aplikasi/sistem informasi sesuai SLA', label: 'Penyelesaian layanan / sistem informasi sesuai SLA' },
+                                                                            { value: 'RHK SKP: Penyusunan kajian, naskah akademis, atau telaahan sesuai standar', label: 'Penyusunan kajian / naskah sesuai standar' },
+                                                                            { value: 'RHK SKP: Pengelolaan administrasi kepegawaian, perencanaan, dan anggaran akuntabel', label: 'Pengelolaan administrasi / perencanaan / anggaran akuntabel' },
+                                                                            { value: 'RHK SKP: Dukungan persidangan, pengawasan, dan pengelolaan aspirasi daerah tepat waktu', label: 'Dukungan persidangan & aspirasi daerah tepat waktu' },
+                                                                        ]}
+                                                                        onChange={(val) => {
+                                                                            if (val) appendTextLine('analysis_3_1_current_skp', val);
+                                                                        }}
+                                                                    />
+                                                                )}
+                                                                {renderOptionChipsField('analysis_3_1_current_skp', 'Pilih RHK SKP dari chip atau dropdown di atas')}
                                                             </div>
                                                             <div className="col-md-6">
                                                                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
@@ -2519,20 +2875,14 @@ function StudentIDP() {
                                                                             { value: 'Predikat Kinerja Terakhir: Butuh Perbaikan (60) — prioritas pembinaan kompetensi', label: 'Butuh Perbaikan (60)' },
                                                                             { value: 'Predikat Kinerja Terakhir: Kurang (40) — wajib intervensi pelatihan & coaching', label: 'Kurang (40)' },
                                                                             { value: 'Predikat Kinerja Terakhir: Sangat Kurang (20) — pembinaan intensif & pendampingan', label: 'Sangat Kurang (20)' },
+                                                                            { value: 'Pegawai Baru / CPNS / Mutasi (Belum memiliki evaluasi SKP periode sebelumnya)', label: 'Belum Ada Evaluasi (CPNS / Mutasi)' },
                                                                         ]}
                                                                         onChange={(val) => {
                                                                             if (val) appendTextLine('analysis_3_2_last_eval', val);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Contoh: Predikat Baik; umpan balik atasan untuk memperkuat analisis data / koordinasi lintas unit"
-                                                                    value={analysisForm.analysis_3_2_last_eval}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_3_2_last_eval: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_3_2_last_eval', 'Tarik data SIMANTAP atau pilih predikat kinerja di atas')}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -2553,6 +2903,15 @@ function StudentIDP() {
                                                                 <span className="badge bg-white text-dark border">
                                                                     4.1 SIMANTAP: {isSimantapSynced ? `${simantapMet}/${simantapEvaluated} Memenuhi (${deficitItems.length} Gap)` : 'Belum Tersinkron'}
                                                                 </span>
+                                                                {isEditable && deficitItems.length > 0 && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-outline-warning text-dark btn-sm py-0 px-2"
+                                                                        onClick={handleCopySimantapGapsTo42}
+                                                                    >
+                                                                        <i className="fas fa-copy me-1"></i>Salin {deficitItems.length} Gap SIMANTAP ke 4.2
+                                                                    </button>
+                                                                )}
                                                                 {isEditable && (analysisForm.self_teknis || analysisForm.self_manajerial) && (
                                                                     <button
                                                                         type="button"
@@ -2573,7 +2932,7 @@ function StudentIDP() {
                                                                 <label className="form-label fw-semibold mb-1">4.2 Self-Assessment Manajerial</label>
                                                                 {isEditable && (
                                                                     <div className="d-flex flex-wrap gap-1 mb-1">
-                                                                        {['Integritas', 'Kerja Sama', 'Komunikasi', 'Mengelola Perubahan', 'Pengambilan Keputusan'].map((m) => (
+                                                                        {['Integritas', 'Kerja Sama', 'Komunikasi', 'Orientasi pada Hasil', 'Pelayanan Publik', 'Pengembangan Diri dan Orang Lain', 'Mengelola Perubahan', 'Pengambilan Keputusan'].map((m) => (
                                                                             <button
                                                                                 key={m}
                                                                                 type="button"
@@ -2586,20 +2945,13 @@ function StudentIDP() {
                                                                         ))}
                                                                     </div>
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Pilih atau tulis kompetensi manajerial (PermenpanRB 38/2017)"
-                                                                    value={analysisForm.self_manajerial}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, self_manajerial: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('self_manajerial', 'Pilih kompetensi manajerial dari opsi di atas')}
                                                             </div>
                                                             <div className="col-md-4">
                                                                 <label className="form-label fw-semibold mb-1">4.2 Self-Assessment Sosio-Kultural</label>
                                                                 {isEditable && (
                                                                     <div className="d-flex flex-wrap gap-1 mb-1">
-                                                                        {['Perekat Bangsa', 'Budaya Kerja BerAKHLAK', 'Etika Publik & Kolaborasi'].map((sk) => (
+                                                                        {['Perekat Bangsa', 'Budaya Kerja BerAKHLAK', 'Etika Publik & Kolaborasi', 'Kepekaan Budaya & Keberagaman', 'Empati & Pengelolaan Konflik'].map((sk) => (
                                                                             <button
                                                                                 key={sk}
                                                                                 type="button"
@@ -2612,20 +2964,13 @@ function StudentIDP() {
                                                                         ))}
                                                                     </div>
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Kompetensi sosial kultural yang ingin diperkuat"
-                                                                    value={analysisForm.self_soskul}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, self_soskul: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('self_soskul', 'Pilih kompetensi sosio-kultural dari opsi di atas')}
                                                             </div>
                                                             <div className="col-md-4">
                                                                 <label className="form-label fw-semibold mb-1">4.2 Self-Assessment Teknis (SKJ)</label>
                                                                 {isEditable && skjTeknisList.length > 0 && (
                                                                     <div className="d-flex flex-wrap gap-1 mb-1">
-                                                                        {skjTeknisList.slice(0, 4).map((tc, idx) => (
+                                                                        {skjTeknisList.slice(0, 6).map((tc, idx) => (
                                                                             <button
                                                                                 key={`${tc.code}-${idx}`}
                                                                                 type="button"
@@ -2637,6 +2982,27 @@ function StudentIDP() {
                                                                                 + {tc.code} (Lv.{tc.level})
                                                                             </button>
                                                                         ))}
+                                                                    </div>
+                                                                )}
+                                                                {isEditable && (
+                                                                    <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                                                        <span className="text-success fw-semibold" style={{ fontSize: '0.67rem' }}>SE LAN 9/2025:</span>
+                                                                        {['GEN-DIG-01', 'GEN-DIG-02', 'GEN-SIS-01', 'GEN-LAY-01', 'GEN-AKR-01'].map((gCode) => {
+                                                                            const compObj = competenciesList.find((c) => c.code === gCode);
+                                                                            if (!compObj) return null;
+                                                                            return (
+                                                                                <button
+                                                                                    key={gCode}
+                                                                                    type="button"
+                                                                                    className="btn btn-outline-success btn-sm py-0 px-1"
+                                                                                    style={{ fontSize: '0.66rem' }}
+                                                                                    title={compObj.name}
+                                                                                    onClick={() => appendTextLine('self_teknis', `[${compObj.code}] ${compObj.name} (Prioritas SE LAN 9/2025)`)}
+                                                                                >
+                                                                                    + {gCode}
+                                                                                </button>
+                                                                            );
+                                                                        })}
                                                                     </div>
                                                                 )}
                                                                 {isEditable && colCompetencies.length > 0 && (
@@ -2662,23 +3028,16 @@ function StudentIDP() {
                                                                         value=""
                                                                         placeholder="+ Pilih dari Kamus Kompetensi SKJ..."
                                                                         searchPlaceholder="Cari kode / nama kompetensi..."
-                                                                        options={competenciesList.map((c) => ({
+                                                                        options={sortedCompetenciesList.map((c) => ({
                                                                             value: `[${c.code}] ${c.name}`,
-                                                                            label: `[${c.code}] ${c.name}`,
+                                                                            label: `[${c.code}] ${c.name}${isCompetencyForUserRumpun(c) ? ' • [Sesuai Rumpun Anda]' : ''}${SE_LAN_PRIORITY_MAP[c.code] ? ` ★ Prioritas SE LAN 9/2025 (${SE_LAN_PRIORITY_MAP[c.code]})` : ''}`,
                                                                         }))}
                                                                         onChange={(val) => {
                                                                             if (val) appendTextLine('self_teknis', val);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Pilih dari kamus SKJ atau tulis kompetensi teknis jabatan Anda"
-                                                                    value={analysisForm.self_teknis}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, self_teknis: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('self_teknis', 'Pilih kompetensi teknis dari SKJ, SE LAN 9/2025, atau kamus di atas')}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -2714,30 +3073,16 @@ function StudentIDP() {
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Contoh: Persiapan uji kompetensi JF Ahli Muda / spesialisasi teknis"
-                                                                    value={analysisForm.analysis_5_1_career_overview}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_5_1_career_overview: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_5_1_career_overview', 'Pilih arah rencana karier dari dropdown di atas')}
                                                             </div>
                                                             <div className="col-md-4">
                                                                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
                                                                     <label className="form-label fw-semibold mb-0">5.2 Informasi Manajemen Talenta</label>
-                                                                    {isEditable && simantapTalentLine && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="btn btn-outline-info btn-sm py-0 px-2"
-                                                                            style={{ fontSize: '0.7rem' }}
-                                                                            onClick={() => appendTextLine('analysis_5_2_talent_info', simantapTalentLine)}
-                                                                        >
-                                                                            + Tarik Data SIMANTAP
-                                                                        </button>
-                                                                    )}
+                                                                    <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle" style={{ fontSize: '0.67rem' }}>
+                                                                        Otomatis SIMANTAP
+                                                                    </span>
                                                                 </div>
-                                                                {isSimantapSynced && (
+                                                                <div className="rounded border bg-white p-2" style={{ minHeight: '78px' }}>
                                                                     <div className="d-flex flex-wrap gap-1 mb-1" style={{ fontSize: '0.7rem' }}>
                                                                         <span className={`badge ${kinerjaTalenta.is_mapped ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'}`}>
                                                                             {kinerjaTalenta.is_mapped ? 'Sudah Pemetaan' : 'Belum Pemetaan'}
@@ -2748,42 +3093,39 @@ function StudentIDP() {
                                                                             </span>
                                                                         )}
                                                                     </div>
-                                                                )}
+                                                                    <div className="fw-semibold text-dark" style={{ fontSize: '0.75rem' }}>
+                                                                        {simantapTalentLine}
+                                                                    </div>
+                                                                    <div className="text-muted mt-1" style={{ fontSize: '0.69rem' }}>
+                                                                        Ditarik otomatis dari SIMANTAP (Kotak 9: Talent Pool / Suksesor, Kotak 7–8: Kinerja Optimal, Kosong: Belum Pemetaan).
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <div className="col-md-4">
+                                                                <label className="form-label fw-semibold mb-1">5.3 Kebutuhan Bangkom Karier</label>
                                                                 {isEditable && (
                                                                     <SearchableSelect
                                                                         className="mb-1"
                                                                         value=""
-                                                                        placeholder="+ Pilih Status Manajemen Talenta..."
-                                                                        searchPlaceholder="Cari status talenta..."
+                                                                        placeholder="+ Pilih Kebutuhan Bangkom Karier..."
+                                                                        searchPlaceholder="Cari pelatihan / sertifikasi / jalur karier..."
                                                                         options={[
-                                                                            { value: 'Masuk dalam Talent Pool / Kelompok Rencana Suksesi Instansi', label: 'Talent Pool / Suksesor' },
-                                                                            { value: 'Kinerja Optimal — perlu pengayaan kompetensi strategis', label: 'Kinerja Optimal (Siap Dikembangkan)' },
-                                                                            { value: 'ASN Reguler / Belum dilakukan pemetaan kotak talenta', label: 'ASN Reguler / Belum Pemetaan' },
+                                                                            ...((jobSkj?.recommended_courses || []).map((rc) => ({
+                                                                                value: `[Rekomendasi SKJ] ${rc.title || rc}`,
+                                                                                label: `[SKJ Jabatan] ${rc.title || rc}`,
+                                                                            }))),
+                                                                            { value: 'Uji Kompetensi & Persiapan Kenaikan Jenjang Jabatan Fungsional (JF)', label: 'Uji Kompetensi Kenaikan Jenjang JF' },
+                                                                            { value: 'Pelatihan Kepemimpinan Pengawas (PKP) / Administrator (PKA)', label: 'Diklat Kepemimpinan (PKP / PKA)' },
+                                                                            { value: 'Sertifikasi Profesi / Kompetensi Teknis Jabatan sesuai SKJ', label: 'Sertifikasi Profesi / Teknis SKJ' },
+                                                                            { value: 'Coaching, Mentoring & Penugasan Proyek Strategis Lintas Unit', label: 'Coaching, Mentoring & Proyek Strategis' },
+                                                                            { value: 'Tugas Belajar / Pendidikan Berkelanjutan (S2 / Spesialis)', label: 'Tugas Belajar / Studi Lanjut' },
                                                                         ]}
                                                                         onChange={(val) => {
-                                                                            if (val) appendTextLine('analysis_5_2_talent_info', val);
+                                                                            if (val) appendTextLine('analysis_5_3_career_comp_need', val);
                                                                         }}
                                                                     />
                                                                 )}
-                                                                <AutoResizeTextarea
-                                                                    minRows={2}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Status kotak talenta atau rekomendasi pemetaan talenta"
-                                                                    value={analysisForm.analysis_5_2_talent_info}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_5_2_talent_info: e.target.value })}
-                                                                />
-                                                            </div>
-                                                            <div className="col-md-4">
-                                                                <label className="form-label fw-semibold mb-1">5.3 Kebutuhan Bangkom Karier</label>
-                                                                <AutoResizeTextarea
-                                                                    minRows={3}
-                                                                    className="form-control form-control-sm bg-white"
-                                                                    disabled={!isEditable}
-                                                                    placeholder="Contoh: Pelatihan kepemimpinan / sertifikasi profesi / studi lanjut S2 untuk mendukung target karier 5.1"
-                                                                    value={analysisForm.analysis_5_3_career_comp_need}
-                                                                    onChange={(e) => setAnalysisForm({ ...analysisForm, analysis_5_3_career_comp_need: e.target.value })}
-                                                                />
+                                                                {renderOptionChipsField('analysis_5_3_career_comp_need', 'Pilih kebutuhan bangkom karier dari dropdown di atas')}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -3140,6 +3482,55 @@ function StudentIDP() {
                                                             </div>
                                                         </div>
                                                     )}
+                                                    {isEditable && (
+                                                        <div className="mt-2 pt-2 border-top">
+                                                            <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                                                                <span className="small fw-semibold text-success">
+                                                                    <i className="fas fa-award me-1"></i>
+                                                                    Katalog MOOC Nasional (Pengakuan RPL Eksternal — SE LAN 9/2025):
+                                                                </span>
+                                                                <span className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                                                    Pilih untuk mengisi jalur RPL otomatis, lalu unggah sertifikat MOOC Anda
+                                                                </span>
+                                                            </div>
+                                                            <div className="d-flex flex-wrap gap-1">
+                                                                {[
+                                                                    { code: 'GEN-DIG-01', title: 'Literasi Digital (MOOC Komdigi / Digitalent)', source: 'Kementerian Komdigi (Digitalent / MOOC ASN)', target: '50% ASN' },
+                                                                    { code: 'GEN-INO-01', title: 'Adaptasi & Inovasi (MOOC LAN RI / Pintar)', source: 'LAN RI (ASN Corpu / Pintar Bersama)', target: '6% ASN' },
+                                                                    { code: 'GEN-ENV-01', title: 'Praktik Ramah Lingkungan (MOOC KLHK / LAN)', source: 'Kementerian LH / LAN RI (RPL Eksternal)', target: '6% ASN' },
+                                                                    { code: 'GEN-LAY-01', title: 'Layanan Unggul / Prima (MOOC KemenPANRB)', source: 'KemenPANRB / LAN RI (MOOC Pelayanan Prima)', target: '50% ASN' },
+                                                                    { code: 'GEN-AKR-01', title: 'Anti Korupsi & Integritas (ACLC KPK)', source: 'KPK RI — ACLC (Anti-Corruption Learning Center)', target: '50% ASN' },
+                                                                ].map((mooc) => (
+                                                                    <button
+                                                                        key={mooc.code}
+                                                                        type="button"
+                                                                        className="btn btn-outline-success btn-sm py-0 px-2"
+                                                                        style={{ fontSize: '0.71rem' }}
+                                                                        onClick={() => {
+                                                                            const compObj = (workspace?.competencies || []).find((c) => c.code === mooc.code);
+                                                                            setItemForm((prev) => ({
+                                                                                ...prev,
+                                                                                relevance_code: '1.2',
+                                                                                competency: compObj ? String(compObj.id) : prev.competency,
+                                                                                competency_category: 'GENERIC',
+                                                                                competency_description: compObj ? compObj.name : mooc.title,
+                                                                                learning_goal: `Menyelesaikan ${mooc.title} untuk pemenuhan Kompetensi Generik Nasional SE LAN 9/2025 (${mooc.target})`,
+                                                                                learning_output: 'Sertifikat MOOC Nasional (Pengakuan RPL)',
+                                                                                method: 'FORMAL',
+                                                                                pathway: 'RPL',
+                                                                                learning_source: mooc.source,
+                                                                                linked_course: '',
+                                                                                target_jp: 4,
+                                                                            }));
+                                                                            Toast().fire({ icon: 'success', title: `Template RPL "${mooc.title}" diterapkan ke form Bagian C.` });
+                                                                        }}
+                                                                    >
+                                                                        + {mooc.title}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
 
@@ -3164,6 +3555,40 @@ function StudentIDP() {
                                                                 )}
                                                             </div>
                                                             <div className="card-body">
+                                                                {bagianBDiagnosisItems.length > 0 && (
+                                                                    <div className="mb-3 p-2 rounded border bg-primary-subtle small">
+                                                                        <div className="fw-semibold text-dark mb-1" style={{ fontSize: '0.75rem' }}>
+                                                                            <i className="fas fa-exchange-alt text-primary me-1"></i>
+                                                                            Konversi dari Diagnosis Bagian B (4.2 &amp; 5.3) — Klik untuk Jadikan Rencana Belajar:
+                                                                        </div>
+                                                                        <div className="d-flex flex-wrap gap-1">
+                                                                            {bagianBDiagnosisItems.map((bItem) => (
+                                                                                <button
+                                                                                    key={bItem.key}
+                                                                                    type="button"
+                                                                                    className="btn btn-light btn-sm border py-0 px-2"
+                                                                                    style={{ fontSize: '0.7rem' }}
+                                                                                    title={bItem.fullText}
+                                                                                    onClick={() => {
+                                                                                        setItemForm((prev) => ({
+                                                                                            ...prev,
+                                                                                            relevance_code: bItem.relevanceCode,
+                                                                                            competency: bItem.competencyId || prev.competency,
+                                                                                            competency_category: bItem.category,
+                                                                                            competency_description: bItem.fullText,
+                                                                                            learning_goal: prev.learning_goal || `Meningkatkan kompetensi ${bItem.fullText} sesuai hasil diagnosis Bagian B (${bItem.relevanceCode})`,
+                                                                                            learning_output: prev.learning_output || 'Sertifikat Pelatihan / Implementasi Kinerja di Unit Kerja',
+                                                                                        }));
+                                                                                        Toast().fire({ icon: 'success', title: `Diagnosis (${bItem.badgeLabel}) diterapkan ke form Bagian C` });
+                                                                                    }}
+                                                                                >
+                                                                                    + [{bItem.badgeLabel}] {bItem.label}
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+
                                                                 {deficitItems.length > 0 && (
                                                                     <div className="mb-3 p-2 rounded border bg-warning-subtle small">
                                                                         <div className="fw-semibold text-dark mb-1" style={{ fontSize: '0.75rem' }}>
@@ -3295,9 +3720,9 @@ function StudentIDP() {
                                                                                 value={itemForm.competency}
                                                                                 placeholder="-- Pilih dari Kamus atau Ketik Manual --"
                                                                                 searchPlaceholder="Cari kode / nama kompetensi SKJ..."
-                                                                                options={(workspace?.competencies || []).map((c) => ({
+                                                                                options={sortedCompetenciesList.map((c) => ({
                                                                                     value: String(c.id),
-                                                                                    label: `[${c.code}] ${c.name} • ${CLASSIFICATION_GUIDANCE[c.category]?.title || c.category} (Lv.${c.min_level}-${c.max_level})${c.is_critical_col ? ' [COL]' : ''}`,
+                                                                                    label: `[${c.code}] ${c.name} • ${CLASSIFICATION_GUIDANCE[c.category]?.title || c.category} (Lv.${c.min_level}-${c.max_level})${c.is_critical_col ? ' [COL]' : ''}${isCompetencyForUserRumpun(c) ? ' • [Sesuai Rumpun Anda]' : ''}${SE_LAN_PRIORITY_MAP[c.code] ? ` ★ Prioritas SE LAN 9/2025 (${SE_LAN_PRIORITY_MAP[c.code]})` : ''}`,
                                                                                 }))}
                                                                                 onChange={(val) => {
                                                                                     const c = (workspace?.competencies || []).find((x) => String(x.id) === String(val));
